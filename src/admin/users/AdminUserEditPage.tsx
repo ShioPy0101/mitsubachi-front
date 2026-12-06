@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { Button } from "../../components/Button";
+import { AiMembershipSettings } from "../../aiMaterials/AiMembershipSettings";
 import { useToast } from "../../components/ToastProvider";
 import {
   adminKeys,
@@ -58,6 +59,9 @@ export function AdminUserEditPage() {
           />
         )}
       </QueryState>
+      {organizationId && query.data ? (
+        <AiMembershipSettings organizationId={organizationId} userId={query.data.id} />
+      ) : null}
     </AdminFrame>
   );
 }

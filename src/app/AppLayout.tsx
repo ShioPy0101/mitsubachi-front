@@ -20,6 +20,7 @@ import { canUseAdmin, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
+import { useOrganizationFlags } from "../featureFlags/api";
 import {
   applyColorMode,
   getInitialColorMode,
@@ -213,6 +214,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
+  const featureFlags = useOrganizationFlags(organizationId);
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
@@ -239,6 +241,16 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ
         </NavLink>
+        {organizationId &&
+        (featureFlags.data?.ai_materials.upload ||
+          featureFlags.data?.ai_materials.split) ? (
+          <NavLink
+            to={`/organizations/${organizationId}/ai-materials`}
+            onClick={onNavigate}
+          >
+            音声素材アップロード
+          </NavLink>
+        ) : null}
         <NavLink to={trashPath} onClick={onNavigate}>
           <Trash2 size={18} aria-hidden="true" />
           ゴミ箱
