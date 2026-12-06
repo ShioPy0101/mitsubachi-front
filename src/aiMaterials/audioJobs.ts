@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiRequest } from "../api/client";
 import type { DriveItem } from "../api/schemas";
+import type { BrowserVadResult } from "./browserVad";
 
 export const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
 export const MAX_AUDIO_SOURCES = 20;
@@ -57,12 +58,18 @@ export async function queueAudioJobs(
   ids: number[],
   destination: number | null,
   submission: string,
+  browserVad?: Record<number, BrowserVadResult>,
 ) {
   const reply = await apiRequest<unknown>(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs`,
     {
       method: "POST",
-      body: { source_ids: ids, destination_id: destination, submission_id: submission },
+      body: {
+        source_ids: ids,
+        destination_id: destination,
+        submission_id: submission,
+        browser_vad: browserVad,
+      },
     },
   );
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;

@@ -24,6 +24,7 @@ export function AudioUploadPage() {
         organizationId={organizationId}
         canUpload={access.upload}
         canSplit={access.split}
+        canBrowserVad={flags.data.flags.audio_browser_vad === true}
       />
     </div>
   );

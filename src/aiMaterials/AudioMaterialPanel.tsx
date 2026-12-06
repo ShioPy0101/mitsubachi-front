@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
@@ -13,6 +13,7 @@ import {
   queueAudioJobs,
   readAudioDrop,
 } from "./audioJobs";
+import type { BrowserVadResult } from "./browserVad";
 import "./audioMaterials.css";
 
 type DraftSource = { key: string; name: string; file?: File; itemId?: number };
@@ -28,6 +29,7 @@ export function AudioMaterialPanel({
   organizationId,
   canUpload,
   canSplit,
+  canBrowserVad = false,
   visibleItems = [],
   initialFolder,
   onClose,
@@ -35,6 +37,7 @@ export function AudioMaterialPanel({
   organizationId: number;
   canUpload: boolean;
   canSplit: boolean;
+  canBrowserVad?: boolean;
   visibleItems?: DriveItem[];
   initialFolder?: Folder;
   onClose?: () => void;
@@ -49,6 +52,19 @@ export function AudioMaterialPanel({
   const [progress, setProgress] = useState<number>();
   const [submission, setSubmission] = useState<string>();
   const requestRef = useRef<{ payload: string; id: string } | null>(null);
+  const analysisController = useRef<AbortController | null>(null);
+  const [vadMethod, setVadMethod] = useState<"server" | "browser">("server");
+  const [vadProgress, setVadProgress] = useState<number>();
+  const [vadResults, setVadResults] = useState<BrowserVadResult[]>([]);
+  const browserAvailable =
+    canSplit &&
+    canBrowserVad &&
+    typeof Worker !== "undefined" &&
+    typeof OfflineAudioContext !== "undefined" &&
+    typeof WebAssembly !== "undefined" &&
+    Boolean(globalThis.crypto?.subtle);
+  const browserSelected = browserAvailable && vadMethod === "browser";
+  useEffect(() => () => analysisController.current?.abort(), []);
   const headingId = onClose ? "drive-ai-panel-title" : "ai-audio-title";
   const status = useQuery({
     queryKey: ["ai-audio-jobs", organizationId, submission],
@@ -62,6 +78,29 @@ export function AudioMaterialPanel({
 
   const submit = useMutation({
     mutationFn: async () => {
+      const results: BrowserVadResult[] = [];
+      if (browserSelected) {
+        const controller = new AbortController();
+        analysisController.current = controller;
+        setVadProgress(0);
+        try {
+          const { detectBrowserSpeech } = await import("./browserVad");
+          for (const entry of sources) {
+            results.push(
+              await detectBrowserSpeech(organizationId, entry, controller.signal),
+            );
+            setVadProgress(results.length);
+          }
+          controller.signal.throwIfAborted();
+          setVadResults(results);
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          throw error;
+        } finally {
+          analysisController.current = null;
+          setVadProgress(undefined);
+        }
+      }
       const savedIds: number[] = [];
       for (const entry of sources) {
         if (entry.itemId !== undefined) {
@@ -85,14 +124,23 @@ export function AudioMaterialPanel({
         }
       }
       if (!canSplit) return undefined;
-      const payload = JSON.stringify([savedIds, destination.id]);
+      const vad = browserSelected
+        ? Object.fromEntries(savedIds.map((id, index) => [id, results[index]]))
+        : undefined;
+      const payload = JSON.stringify([savedIds, destination.id, vad]);
       const request =
         requestRef.current?.payload === payload
           ? requestRef.current
           : { payload, id: crypto.randomUUID() };
       requestRef.current = request;
-      await queueAudioJobs(organizationId, savedIds, destination.id, request.id);
+      if (vad)
+        await queueAudioJobs(organizationId, savedIds, destination.id, request.id, vad);
+      else await queueAudioJobs(organizationId, savedIds, destination.id, request.id);
       return request.id;
+    },
+    onError: (error) => {
+      if (error.name === "AbortError")
+        setMessage("発話区間の検出をキャンセルしました。");
     },
     onSuccess: (requestId) => {
       setSources([]);
@@ -106,6 +154,7 @@ export function AudioMaterialPanel({
   function add(accepted: DraftSource[], rejected: boolean) {
     if (submit.isPending) return;
     submit.reset();
+    setVadResults([]);
     const existing = new Set(sources.map((source) => source.key));
     const fresh = accepted.filter((source) => {
       if (existing.has(source.key)) return false;
@@ -245,11 +294,12 @@ export function AudioMaterialPanel({
                 variant="secondary"
                 aria-label={`${source.name}を取り除く`}
                 disabled={submit.isPending}
-                onClick={() =>
+                onClick={() => {
+                  setVadResults([]);
                   setSources((current) =>
                     current.filter(({ key }) => key !== source.key),
-                  )
-                }
+                  );
+                }}
               >
                 取り除く
               </Button>
@@ -257,9 +307,58 @@ export function AudioMaterialPanel({
           ))}
         </ul>
       ) : null}
+      {browserAvailable ? (
+        <label className="field">
+          <span>発話区間の検出方式</span>
+          <select
+            value={vadMethod}
+            disabled={submit.isPending}
+            onChange={(event) => {
+              setVadMethod(
+                event.currentTarget.value === "browser" ? "browser" : "server",
+              );
+              setVadResults([]);
+            }}
+          >
+            <option value="server">サーバーで無音を検出</option>
+            <option value="browser">端末で発話を検出</option>
+          </select>
+        </label>
+      ) : null}
+      {browserSelected ? (
+        <p>端末での検出は1ファイルにつき32 MB、5分までです。</p>
+      ) : null}
+      {vadProgress !== undefined ? (
+        <>
+          <progress
+            aria-label="発話区間の検出進捗"
+            max={sources.length}
+            value={vadProgress}
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => analysisController.current?.abort()}
+          >
+            発話検出をキャンセル
+          </Button>
+        </>
+      ) : null}
+      {vadResults.length ? (
+        <p role="status">
+          発話区間 {vadResults.reduce((sum, result) => sum + result.segment_count, 0)}
+          件、 合計{" "}
+          {(
+            vadResults.reduce((sum, result) => sum + result.speech_ms, 0) / 1000
+          ).toFixed(1)}
+          秒
+        </p>
+      ) : null}
       {message ? <p role="status">{message}</p> : null}
-      {submit.isError ? <p role="alert">{submit.error.message}</p> : null}
-      {submit.isPending ? (
+      {submit.isError && submit.error.name !== "AbortError" ? (
+        <p role="alert">{submit.error.message}</p>
+      ) : null}
+      {submit.isPending && vadProgress === undefined ? (
         <progress aria-label="アップロード進捗" max={100} value={progress} />
       ) : null}
       <Button
@@ -269,6 +368,7 @@ export function AudioMaterialPanel({
         onClick={() => {
           setMessage("");
           setProgress(undefined);
+          setVadResults([]);
           submit.mutate();
         }}
       >

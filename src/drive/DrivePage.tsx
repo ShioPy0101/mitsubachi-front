@@ -164,9 +164,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const hasOrganization = organizationId == null || Number.isFinite(organizationId);
   const folderId = params.folderId ? Number(params.folderId) : null;
   const [aiPanelOrganization, setAiPanelOrganization] = useState<number | null>(null);
-  const aiAccess = useOrganizationFlags(
+  const organizationFlags = useOrganizationFlags(
     mode === "drive" && hasOrganization ? organizationId : null,
-  ).data?.ai_materials;
+  ).data;
+  const aiAccess = organizationFlags?.ai_materials;
   const canOpenAi = organizationId !== null && (aiAccess?.upload || aiAccess?.split);
   const aiPanelOpen = Boolean(canOpenAi && aiPanelOrganization === organizationId);
   const driveRootPath = driveUiPath(organizationId);
@@ -2156,6 +2157,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         organizationId={organizationId}
         canUpload={aiAccess.upload}
         canSplit={aiAccess.split}
+        canBrowserVad={organizationFlags?.flags.audio_browser_vad === true}
         visibleItems={items}
         initialFolder={{ id: folderId, name: folderQuery.data?.name ?? "共有ドライブ" }}
         onClose={() => setAiPanelOrganization(null)}
