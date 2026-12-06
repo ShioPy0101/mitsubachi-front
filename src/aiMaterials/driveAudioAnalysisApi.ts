@@ -25,6 +25,8 @@ const analysis = z.object({
   summary: summary.nullable(),
   summary_model: z.string().nullable(),
   error_code: z.string().nullable(),
+  transcribed_at: z.string().nullish(),
+  summarized_at: z.string().nullish(),
 });
 const segment = z.object({
   id: z.number(),
@@ -80,4 +82,12 @@ export async function requestDriveAudioAnalysis(
       body,
     }),
   ).data;
+}
+
+export async function fetchDriveAudioDetails(org: number, item: number) {
+  return z
+    .object({ data: analysis.nullable() })
+    .parse(
+      await apiRequest(`/api/v1/organizations/${org}/drive_items/${item}/ai_analysis`),
+    ).data;
 }

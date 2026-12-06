@@ -26,6 +26,8 @@ type CreateDirectoryInput = {
 
 const mocks = vi.hoisted(() => ({
   fetchDriveItems: vi.fn(),
+  fetchAudioJobs: vi.fn(),
+  queueAudioJobs: vi.fn(),
   fetchDriveItem: vi.fn(),
   fetchTrash: vi.fn(),
   uploadFile: vi.fn<(input: UploadFileInput) => Promise<unknown>>(),
@@ -86,6 +88,12 @@ vi.mock("./api", () => ({
 vi.mock("../externalShares/api", () => ({
   createExternalShare: mocks.createExternalShare,
   regenerateExternalSharePassword: mocks.regenerateExternalSharePassword,
+}));
+
+vi.mock("../aiMaterials/audioJobs", async (original) => ({
+  ...(await original<typeof import("../aiMaterials/audioJobs")>()),
+  fetchAudioJobs: mocks.fetchAudioJobs,
+  queueAudioJobs: mocks.queueAudioJobs,
 }));
 
 describe("DrivePage drag and drop upload", () => {
@@ -1631,61 +1639,84 @@ describe("DrivePage drag and drop upload", () => {
     });
   });
 
-  it("adds a Drive audio item to the drawer without moving or uploading it", async () => {
+  it.each(["selection", "row menu", "context menu"])(
+    "organizes existing audio from the %s without uploading it",
+    async (entry) => {
+      mocks.fetchDriveItems.mockResolvedValue([
+        { id: 41, parent_id: 42, name: "放送", item_type: "file", extension: "mp3" },
+        { id: 42, parent_id: 42, name: "案内", item_type: "file", extension: "wav" },
+      ]);
+      const job = {
+        id: 55,
+        source_id: 41,
+        source_name: "放送",
+        state: "queued",
+        error_code: null,
+        output_folder_id: null,
+        processing_options: { transcription: "none", gemini: false },
+      };
+      mocks.fetchAudioJobs.mockResolvedValue([]);
+      mocks.queueAudioJobs.mockImplementation(() => {
+        mocks.fetchAudioJobs.mockResolvedValue([job]);
+        return Promise.resolve([job]);
+      });
+      const { queryClient } = renderDrivePage("/organizations/13/drive/folder/42");
+      queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
+        audio_organizing: {
+          detection: "silence",
+          transcription: "none",
+          gemini: false,
+        },
+      });
+      const selection = await screen.findByLabelText("放送を選択");
+      if (entry !== "row menu") {
+        fireEvent.click(selection);
+        fireEvent.click(screen.getByLabelText("案内を選択"));
+      }
+      if (entry === "row menu")
+        fireEvent.click(screen.getByRole("button", { name: "放送の操作メニュー" }));
+      if (entry === "context menu") fireEvent.contextMenu(selection.closest("tr")!);
+      fireEvent.click(
+        await screen.findByRole(entry === "selection" ? "button" : "menuitem", {
+          name: "AIで素材を整理",
+        }),
+      );
+
+      const ids = entry === "row menu" ? [41] : [41, 42];
+      await waitFor(() =>
+        expect(mocks.queueAudioJobs).toHaveBeenCalledWith(
+          13,
+          ids,
+          null,
+          expect.any(String),
+          undefined,
+          true,
+        ),
+      );
+      expect(
+        await screen.findByRole("region", { name: "AI素材整理の進捗" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mocks.bulkMove).not.toHaveBeenCalled();
+      expect(mocks.uploadFile).not.toHaveBeenCalled();
+    },
+  );
+
+  it("disables audio organizing for a mixed selection and explains why", async () => {
     mocks.fetchDriveItems.mockResolvedValue([
-      { id: 41, parent_id: 42, name: "放送", item_type: "file", extension: "mp3" },
+      { id: 41, name: "放送", item_type: "file", extension: "mp3" },
+      { id: 42, name: "文書", item_type: "file", extension: "txt" },
     ]);
-    const { container, queryClient } = renderDrivePage(
-      "/organizations/13/drive/folder/42?audio=1",
-    );
+    mocks.fetchAudioJobs.mockResolvedValue([]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
-      flags: { ai_material_management: true },
-      ai_materials: {
-        view: true,
-        upload: true,
-        split: true,
-        analyze: false,
-        search: false,
-      },
+      audio_organizing: { detection: "silence", transcription: "none", gemini: false },
     });
-    const drawer = await screen.findByRole("region", { name: "音声素材アップロード" });
-    const selection = await screen.findByLabelText("放送を選択");
-    fireEvent.click(selection);
-    const list = container.querySelector(".file-list-viewport")!;
-    list.scrollTop = 30;
-
-    const dataTransfer = driveItemDataTransfer();
-    fireEvent.dragStart(driveItemDragAreaByName("放送.mp3"), { dataTransfer });
-    fireEvent.drop(drawer, { dataTransfer });
+    fireEvent.click(await screen.findByLabelText("放送を選択"));
+    fireEvent.click(screen.getByLabelText("文書を選択"));
     expect(
-      within(drawer).getByRole("button", { name: /放送.*を取り除く/ }),
-    ).toBeInTheDocument();
-    expect(mocks.bulkMove).not.toHaveBeenCalled();
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
-
-    fireEvent.click(within(drawer).getByRole("button", { name: "閉じる" }));
-    expect(drawer).not.toBeInTheDocument();
-    expect(screen.getByLabelText("放送を選択")).toBe(selection);
-    expect(selection).toBeChecked();
-    expect(container.querySelector(".file-list-viewport")).toBe(list);
-    expect(list.scrollTop).toBe(30);
-  });
-
-  it("explains missing member permissions when the tenant flag is enabled", async () => {
-    const { queryClient } = renderDrivePage("/organizations/13/drive?audio=1");
-    queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
-      flags: { ai_material_management: true },
-      ai_materials: {
-        view: false,
-        upload: false,
-        split: false,
-        analyze: false,
-        search: false,
-      },
-    });
-    const panel = await screen.findByRole("region", { name: "AI素材管理" });
-    expect(panel).toHaveTextContent("ログイン中のアカウントには");
-    expect(within(panel).queryByText("端末のファイルを選択")).not.toBeInTheDocument();
+      screen.getByRole("button", { name: /AIで素材を整理.*ファイルだけ/ }),
+    ).toBeDisabled();
   });
 
   it("selects and clears every current item from the header checkbox", async () => {

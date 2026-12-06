@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Share2,
+  Sparkles,
   Trash2,
   UploadCloud,
   X,
@@ -33,8 +34,14 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 
 import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
-import { AudioMaterialPanel } from "../aiMaterials/AudioMaterialPanel";
-import { DRIVE_ITEM_MIME } from "../aiMaterials/audioJobs";
+import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
+import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
+import { useAudioOrganizing } from "../aiMaterials/useAudioOrganizing";
+import {
+  DRIVE_ITEM_MIME,
+  isAudioItem,
+  MAX_AUDIO_SOURCES,
+} from "../aiMaterials/audioJobs";
 import { AuthContext } from "../auth/AuthContext";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -166,19 +173,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const organizationFlags = useOrganizationFlags(
     mode === "drive" && hasOrganization ? organizationId : null,
   ).data;
-  const aiAccess = organizationFlags?.ai_materials;
-  const canUseAi = aiAccess?.upload || aiAccess?.split || aiAccess?.analyze;
-  const [searchParams, setSearchParams] = useSearchParams();
-  const aiPanelOpen = Boolean(
-    organizationId !== null &&
-    organizationFlags?.flags.ai_material_management &&
-    searchParams.get("audio") === "1",
+  const organizing = useAudioOrganizing(
+    organizationId,
+    auth?.user?.id,
+    organizationFlags?.audio_organizing,
   );
-  function closeAiPanel() {
-    const next = new URLSearchParams(searchParams);
-    next.delete("audio");
-    setSearchParams(next, { replace: true, preventScrollReset: true });
-  }
+  const canOrganize = mode === "drive" && !!organizationFlags?.audio_organizing;
+  const [searchParams, setSearchParams] = useSearchParams();
   const driveRootPath = driveUiPath(organizationId);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -1448,16 +1449,11 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       }
       const ids = selectedIds.includes(item.id) ? selectedIds : [item.id];
       setDraggingIds(ids);
-      event.dataTransfer.effectAllowed = aiPanelOpen ? "copyMove" : "move";
-      event.dataTransfer.setData(
-        DRIVE_ITEM_MIME,
-        JSON.stringify(
-          aiPanelOpen ? { itemIds: ids, organizationId } : { itemIds: ids },
-        ),
-      );
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(DRIVE_ITEM_MIME, JSON.stringify({ itemIds: ids }));
       event.dataTransfer.setData("text/plain", `${ids.length}件を移動`);
     },
-    [mode, selectedIds, aiPanelOpen, organizationId],
+    [mode, selectedIds],
   );
 
   const endItemDrag = useCallback(() => {
@@ -1738,6 +1734,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   <Download size={16} aria-hidden="true" />
                   <span className="selection-action-label">ダウンロード</span>
                 </Button>
+                {canOrganize ? (
+                  <AudioOrganizeAction
+                    items={selectedItems}
+                    busy={organizing.busy}
+                    onOrganize={organizing.start}
+                  />
+                ) : null}
                 <Button
                   type="button"
                   variant="secondary"
@@ -1789,6 +1792,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               ),
             )
           }
+        />
+      ) : null}
+      {canOrganize && organizationId !== null ? (
+        <AudioOrganizingProgress
+          organizationId={organizationId}
+          controller={organizing}
         />
       ) : null}
       {visibleError ? (
@@ -1875,6 +1884,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           dragOverFolderId={dragOverFolderId}
           trash={mode === "trash"}
           searchMode={Boolean(searchTerm)}
+          onOrganize={canOrganize ? organizing.start : undefined}
+          organizing={organizing.busy}
         />
       ) : null}
       {items.length > 0 && mode === "drive" && viewMode === "media" ? (
@@ -2097,7 +2108,17 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         onClose={() => setDialog(null)}
       >
         {dialog === "preview" && activeItem ? (
-          <Preview organizationId={organizationId} item={activeItem} />
+          <>
+            <Preview organizationId={organizationId} item={activeItem} />
+            {organizationId !== null &&
+            organizationFlags?.ai_materials.view &&
+            isAudioItem(activeItem) ? (
+              <AudioAnalysisDetails
+                organizationId={organizationId}
+                itemId={activeItem.id}
+              />
+            ) : null}
+          </>
         ) : null}
       </Modal>
       <Modal
@@ -2137,55 +2158,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       </Modal>
     </section>
   );
-  return (
-    <div
-      className={aiPanelOpen ? "drive-ai-layout has-audio-panel" : "drive-ai-layout"}
-    >
-      {aiPanelOpen && canUseAi && aiAccess && organizationId !== null ? (
-        <AudioMaterialPanel
-          key={organizationId}
-          organizationId={organizationId}
-          canUpload={aiAccess.upload}
-          canSplit={aiAccess.split}
-          canAnalyze={
-            aiAccess.analyze &&
-            organizationFlags?.flags.audio_material_management === true &&
-            !!(
-              organizationFlags.flags.audio_browser_transcription ||
-              organizationFlags.flags.audio_cloud_transcription ||
-              organizationFlags.flags.audio_ai_summary
-            )
-          }
-          canBrowserVad={organizationFlags?.flags.audio_browser_vad === true}
-          visibleItems={items}
-          initialFolder={{
-            id: folderId,
-            name: folderQuery.data?.name ?? "共有ドライブ",
-          }}
-          onClose={closeAiPanel}
-        />
-      ) : aiPanelOpen ? (
-        <section
-          className="ai-audio-panel ai-audio-panel-mounted"
-          aria-label="AI素材管理"
-        >
-          <div className="ai-audio-panel-heading">
-            <h1>AI素材管理</h1>
-            <Button type="button" variant="secondary" onClick={closeAiPanel}>
-              閉じる
-            </Button>
-          </div>
-          <p>
-            この組織ではAI素材管理が有効です。ログイン中のアカウントには、アップロード・分割・解析の利用権限がありません。
-          </p>
-          <p>
-            この組織の利用権限を持つアカウントでログインするか、組織管理者に確認してください。
-          </p>
-        </section>
-      ) : null}
-      {driveContent}
-    </div>
-  );
+  return driveContent;
 }
 
 function FileTable({
@@ -2208,6 +2181,8 @@ function FileTable({
   draggingIds,
   dragOverFolderId,
   downloadingItemId,
+  onOrganize,
+  organizing,
 }: {
   items: DriveItem[];
   selectedIds: number[];
@@ -2228,12 +2203,15 @@ function FileTable({
   draggingIds: number[];
   dragOverFolderId: number | null;
   downloadingItemId: number | null;
+  onOrganize?: (items: DriveItem[]) => void;
+  organizing: boolean;
 }) {
   const listViewportRef = useRef<HTMLDivElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [openMenu, setOpenMenu] = useState<{
     id: number;
-    anchor: HTMLButtonElement;
+    anchor: HTMLElement;
+    pointer?: { x: number; y: number };
   } | null>(null);
   const pointerStartRef = useRef<{
     id: number;
@@ -2373,6 +2351,15 @@ function FileTable({
                     .filter(Boolean)
                     .join(" ")}
                   tabIndex={0}
+                  onContextMenu={(event) => {
+                    if (trash) return;
+                    event.preventDefault();
+                    setOpenMenu({
+                      id: item.id,
+                      anchor: event.currentTarget,
+                      pointer: { x: event.clientX, y: event.clientY },
+                    });
+                  }}
                   onDragOver={(event) => {
                     if (item.item_type !== "directory" || draggingIds.length === 0)
                       return;
@@ -2493,6 +2480,14 @@ function FileTable({
                               onMove={onMove}
                               onRename={onRename}
                               onExternalShare={onExternalShare}
+                              pointer={openMenu.pointer}
+                              organizeItems={
+                                openMenu.pointer && selectedIds.includes(item.id)
+                                  ? items.filter((row) => selectedIds.includes(row.id))
+                                  : [item]
+                              }
+                              onOrganize={onOrganize}
+                              organizing={organizing}
                             />
                           ) : null}
                         </>
@@ -2732,6 +2727,46 @@ function handleMenuKeyDown(
   menuItems[nextIndex]?.focus();
 }
 
+function AudioOrganizeAction({
+  items,
+  busy,
+  inMenu,
+  onOrganize,
+}: {
+  items: DriveItem[];
+  busy: boolean;
+  inMenu?: boolean;
+  onOrganize: (items: DriveItem[]) => void;
+}) {
+  const reason =
+    items.length > MAX_AUDIO_SOURCES
+      ? "一度に整理できる音声は20件までです"
+      : items.some((item) => !isAudioItem(item))
+        ? "MP3・WAV・FLACのファイルだけを選択してください"
+        : undefined;
+  if (items.length === 1 && reason) return null;
+  const action = (
+    <>
+      <Sparkles size={16} aria-hidden="true" />
+      <span>AIで素材を整理{reason && <small>（{reason}）</small>}</span>
+    </>
+  );
+  const props = {
+    title: reason,
+    disabled: busy || !!reason,
+    onClick: () => onOrganize(items),
+  };
+  return inMenu ? (
+    <button type="button" role="menuitem" {...props}>
+      {action}
+    </button>
+  ) : (
+    <Button type="button" variant="secondary" {...props}>
+      {action}
+    </Button>
+  );
+}
+
 function ItemActionMenu({
   anchor,
   item,
@@ -2739,8 +2774,16 @@ function ItemActionMenu({
   onMove,
   onRename,
   onExternalShare,
+  pointer,
+  organizeItems,
+  onOrganize,
+  organizing,
 }: {
-  anchor: HTMLButtonElement;
+  anchor: HTMLElement;
+  pointer?: { x: number; y: number };
+  organizeItems: DriveItem[];
+  onOrganize?: (items: DriveItem[]) => void;
+  organizing: boolean;
   item: DriveItem;
   onClose: () => void;
   onMove: (item: DriveItem) => void;
@@ -2758,7 +2801,13 @@ function ItemActionMenu({
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
-    const anchorRect = anchor.getBoundingClientRect();
+    const anchorRect = pointer
+      ? {
+          top: pointer.y,
+          bottom: pointer.y,
+          right: pointer.x + menu.getBoundingClientRect().width,
+        }
+      : anchor.getBoundingClientRect();
     const menuRect = menu.getBoundingClientRect();
     const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
     const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
@@ -2783,7 +2832,7 @@ function ItemActionMenu({
       placement: opensUp ? "top" : "bottom",
       ready: true,
     });
-  }, [anchor]);
+  }, [anchor, pointer]);
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
@@ -2817,6 +2866,17 @@ function ItemActionMenu({
         visibility: position.ready ? "visible" : "hidden",
       }}
     >
+      {onOrganize && (organizeItems.length > 1 || isAudioItem(item)) ? (
+        <AudioOrganizeAction
+          items={organizeItems}
+          busy={organizing}
+          inMenu
+          onOrganize={(selected) => {
+            onClose();
+            onOrganize(selected);
+          }}
+        />
+      ) : null}
       <button
         type="button"
         role="menuitem"

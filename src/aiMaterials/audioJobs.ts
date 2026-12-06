@@ -17,32 +17,6 @@ export function isAudioItem(item: DriveItem) {
   );
 }
 
-export function isLocalAudio(file: File) {
-  return file.size > 0 && audioExtensions.test(file.name.split(".").pop() ?? "");
-}
-
-const driveDrop = z.object({
-  organizationId: z.number().int().positive(),
-  itemIds: z.array(z.number().int().positive()),
-});
-
-export function readAudioDrop(transfer: DataTransfer, organizationId: number) {
-  const raw = transfer.getData(DRIVE_ITEM_MIME);
-  if (raw || Array.from(transfer.types).includes(DRIVE_ITEM_MIME)) {
-    try {
-      const result = driveDrop.parse(JSON.parse(raw) as unknown);
-      return {
-        kind: "drive" as const,
-        ids:
-          result.organizationId === organizationId ? [...new Set(result.itemIds)] : [],
-      };
-    } catch {
-      return { kind: "drive" as const, ids: [] };
-    }
-  }
-  return { kind: "local" as const, files: Array.from(transfer.files) };
-}
-
 const jobSchema = z.object({
   id: z.number(),
   source_id: z.number(),
@@ -50,6 +24,16 @@ const jobSchema = z.object({
   state: z.enum(["queued", "running", "completed", "failed"]),
   error_code: z.string().nullable(),
   output_folder_id: z.number().nullable(),
+  processing_options: z
+    .object({
+      transcription: z.enum(["none", "browser", "cloud"]),
+      gemini: z.boolean(),
+    })
+    .nullish(),
+  generated_count: z.number().optional(),
+  analyzed_count: z.number().optional(),
+  failed_count: z.number().optional(),
+  analysis_running: z.boolean().optional(),
 });
 
 export type AudioJob = z.infer<typeof jobSchema>;
@@ -60,6 +44,7 @@ export async function queueAudioJobs(
   destination: number | null,
   submission: string,
   browserVad?: Record<number, BrowserVadResult>,
+  organize = false,
 ) {
   const reply = await apiRequest<unknown>(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs`,
@@ -70,6 +55,7 @@ export async function queueAudioJobs(
         destination_id: destination,
         submission_id: submission,
         browser_vad: browserVad,
+        ...(organize ? { organize: true } : {}),
       },
     },
   );
@@ -82,4 +68,17 @@ export async function fetchAudioJobs(organizationId: number, submission?: string
     `/api/v1/organizations/${organizationId}/ai_audio_jobs${query}`,
   );
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;
+}
+
+export type AudioOrganizingOptions = {
+  detection: "silence" | "browser_vad";
+  transcription: "none" | "browser" | "cloud";
+  gemini: boolean;
+};
+
+export async function retryAudioSplit(organizationId: number, jobId: number) {
+  await apiRequest(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_split`,
+    { method: "POST" },
+  );
 }
