@@ -3,7 +3,7 @@ import { z } from "zod";
 import { QueryState } from "../admin/components/AdminScaffold";
 import { apiRequest } from "../api/client";
 import { Button } from "../components/Button";
-import { useOrganizationFlags } from "../featureFlags/api";
+import { useAudioPreferences } from "./audioPreferences";
 
 const units = {
   cloud_audio_daily_ms: { label: "クラウド音声 日次（秒）", divisor: 1000 },
@@ -40,10 +40,8 @@ export function AiUsageLimits({
   organizationId: number;
   userId?: number;
 }) {
-  const flags = useOrganizationFlags(organizationId);
-  const enabled =
-    flags.data?.flags.ai_material_management === true &&
-    flags.data.flags.audio_material_management === true;
+  const flags = useAudioPreferences(organizationId);
+  const enabled = flags.data?.enabled === true;
   const path = `/api/v1/organizations/${organizationId}/admin/${
     userId === undefined
       ? "ai_material_tenant_settings"
