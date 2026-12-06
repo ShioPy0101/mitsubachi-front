@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { authKeys, fetchCurrentUser, verifyEmailToken } from "./api";
-import { AUTH_RETURN_PATH_KEY } from "./LoginPage";
+import { AUTH_RETURN_PATH_KEY, authReturnPath } from "./returnPath";
 
 export function VerifyPage() {
   const [params] = useSearchParams();
@@ -27,10 +27,8 @@ export function VerifyPage() {
       });
     },
     onSuccess: () => {
-      const returnPath = localStorage.getItem(AUTH_RETURN_PATH_KEY);
-      if (returnPath) {
-        localStorage.removeItem(AUTH_RETURN_PATH_KEY);
-      }
+      const returnPath = authReturnPath(localStorage.getItem(AUTH_RETURN_PATH_KEY));
+      localStorage.removeItem(AUTH_RETURN_PATH_KEY);
       void navigate(returnPath ?? "/drive", { replace: true });
     },
   });
