@@ -18,6 +18,7 @@ const limits = z.object({
 });
 const reply = z.object({
   data: z.object({
+    audio_only_uploads: z.boolean(),
     processing_options: z.object({
       enabled: z.boolean(),
       detection: z.enum(["silence", "browser_vad"]),
@@ -51,24 +52,31 @@ export function AudioOrganizationSettings({
       reply.parse(await apiRequest(path, { method: "PATCH", body })).data,
     onSuccess: (data) => {
       client.setQueryData(key, data);
-      void client.invalidateQueries({ queryKey: ["organization-feature-flags"] });
+      void client.invalidateQueries({ queryKey: ["organization-audio-preferences"] });
     },
   });
   return (
     <section className="admin-section">
       <h2>AI素材整理の処理設定</h2>
-      <p>
-        ブラウザ発話検出、ブラウザ文字起こし、Workers
-        AIの利用可否は、機能フラグで設定します。
-      </p>
       <QueryState query={query}>
-        {({ processing_options: options, models, limits: current, maximums }) => (
+        {({
+          processing_options: options,
+          models,
+          limits: current,
+          maximums,
+          audio_only_uploads,
+        }) => (
           <form
-            key={JSON.stringify(options) + JSON.stringify(current)}
+            key={
+              JSON.stringify(options) +
+              JSON.stringify(current) +
+              String(audio_only_uploads)
+            }
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
               save.mutate({
+                audio_only_uploads: data.get("upload_formats") === "audio",
                 processing_options: {
                   enabled: data.has("enabled"),
                   detection: data.get("detection"),
@@ -88,6 +96,16 @@ export function AudioOrganizationSettings({
               });
             }}
           >
+            <label className="field">
+              <span>通常アップロードで許可するファイル形式</span>
+              <select
+                name="upload_formats"
+                defaultValue={audio_only_uploads ? "audio" : "all"}
+              >
+                <option value="all">すべてのファイル形式</option>
+                <option value="audio">対応する音声形式のみ（MP3・WAV・FLAC）</option>
+              </select>
+            </label>
             <label className="field">
               <span>AI素材整理を有効にする</span>
               <input name="enabled" type="checkbox" defaultChecked={options.enabled} />

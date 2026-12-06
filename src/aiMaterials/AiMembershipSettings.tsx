@@ -3,7 +3,7 @@ import { z } from "zod";
 import { QueryState } from "../admin/components/AdminScaffold";
 import { apiRequest } from "../api/client";
 import { useToast } from "../components/ToastProvider";
-import { useOrganizationFlags } from "../featureFlags/api";
+import { useAudioPreferences } from "./audioPreferences";
 
 const fields = {
   enabled: "AI素材管理の利用",
@@ -27,8 +27,8 @@ export function AiMembershipSettings({
   organizationId: number;
   userId: number;
 }) {
-  const flags = useOrganizationFlags(organizationId);
-  const provided = flags.data?.flags.ai_material_management === true;
+  const flags = useAudioPreferences(organizationId);
+  const provided = flags.data?.enabled === true;
   const toast = useToast();
   const client = useQueryClient();
   const key = ["ai-membership-settings", organizationId, userId] as const;
