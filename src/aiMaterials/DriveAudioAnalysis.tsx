@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import { ApiError } from "../api/errors";
 import { Button } from "../components/Button";
 import type { BrowserTranscriptionLanguage } from "./browserTranscription";
 import { driveKeys } from "../drive/api";
@@ -10,6 +11,8 @@ import {
 } from "./driveAudioAnalysisApi";
 
 const active = (state?: string) => state === "queued" || state === "running";
+const unavailable = (error: unknown) =>
+  error instanceof ApiError && [401, 403, 404].includes(error.status);
 
 export function DriveAudioAnalysis({
   organizationId,
@@ -140,6 +143,14 @@ export function DriveAudioAnalysis({
       <Button type="button" variant="secondary" onClick={() => setOpened(true)}>
         文字起こし・要約
       </Button>
+    );
+  }
+
+  if (unavailable(query.error) || unavailable(submit.error)) {
+    return (
+      <p className="ai-audio-analysis" role="alert">
+        この解析を表示できません。ログイン中のアカウントと選択中の組織を確認してください。
+      </p>
     );
   }
 
