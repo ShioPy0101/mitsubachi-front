@@ -1,0 +1,273 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "../components/Button";
+import {
+  fetchDriveAudioAnalyses,
+  requestDriveAudioAnalysis,
+  type AudioAnalysisRequest,
+} from "./driveAudioAnalysisApi";
+
+const active = (state?: string) => state === "queued" || state === "running";
+
+export function DriveAudioAnalysis({
+  organizationId,
+  jobId,
+}: {
+  organizationId: number;
+  jobId: number;
+}) {
+  const labelId = useId();
+  const client = useQueryClient();
+  const queryKey = ["drive-audio-analyses", organizationId, jobId];
+  const [opened, setOpened] = useState(false);
+  const [selection, setSelection] = useState<number>();
+  const [method, setMethod] = useState<"browser" | "cloud">();
+  const [progress, setProgress] = useState<string>();
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const query = useQuery({
+    queryKey,
+    queryFn: () => fetchDriveAudioAnalyses(organizationId, jobId),
+    enabled: opened,
+    refetchInterval: (query) =>
+      query.state.data?.data.some(
+        ({ analysis }) =>
+          active(analysis?.transcription_state) || active(analysis?.summary_state),
+      )
+        ? 2000
+        : false,
+  });
+  const selectionData =
+    query.data?.data.find(({ id }) => id === selection) ?? query.data?.data[0];
+  const saved = selectionData?.analysis;
+  const browser =
+    query.data?.available.browser_transcription &&
+    typeof Worker !== "undefined" &&
+    typeof OfflineAudioContext !== "undefined" &&
+    Boolean(globalThis.crypto?.subtle);
+  const cloud = query.data?.available.transcription;
+  const chosen =
+    method === "browser" && browser
+      ? "browser"
+      : method === "cloud" && cloud
+        ? "cloud"
+        : browser
+          ? "browser"
+          : cloud
+            ? "cloud"
+            : undefined;
+
+  const submit = useMutation({
+    mutationFn: ({
+      segmentId,
+      driveItemId,
+      operation,
+    }: {
+      segmentId: number;
+      driveItemId: number;
+      operation: AudioAnalysisRequest["operation"];
+    }) => {
+      if (operation !== "browser_transcription") {
+        return requestDriveAudioAnalysis(organizationId, jobId, {
+          operation,
+          segment_id: segmentId,
+        });
+      }
+      return saveBrowserResult(segmentId, driveItemId);
+    },
+    onSettled: () => client.invalidateQueries({ queryKey }),
+  });
+
+  async function saveBrowserResult(segmentId: number, driveItemId: number) {
+    const abort = new AbortController();
+    controller.current = abort;
+    setProgress("端末の文字起こしを準備しています。");
+    try {
+      const { transcribeInBrowser } = await import("./browserTranscription");
+      const result = await transcribeInBrowser(
+        organizationId,
+        driveItemId,
+        abort.signal,
+        setProgress,
+      );
+      abort.signal.throwIfAborted();
+      return await requestDriveAudioAnalysis(organizationId, jobId, {
+        ...result,
+        operation: "browser_transcription",
+        segment_id: segmentId,
+      });
+    } finally {
+      controller.current = null;
+      setProgress(undefined);
+    }
+  }
+
+  const busy =
+    submit.isPending ||
+    active(saved?.transcription_state) ||
+    active(saved?.summary_state);
+  function trigger(operation: AudioAnalysisRequest["operation"]) {
+    if (selectionData) {
+      submit.mutate({
+        segmentId: selectionData.id,
+        driveItemId: selectionData.drive_item_id,
+        operation,
+      });
+    }
+  }
+
+  if (!opened) {
+    return (
+      <Button type="button" variant="secondary" onClick={() => setOpened(true)}>
+        文字起こし・要約
+      </Button>
+    );
+  }
+
+  return (
+    <section className="ai-audio-analysis" aria-label="文字起こしと要約">
+      {query.isPending ? <p role="status">分割済み素材を取得しています。</p> : null}
+      {query.isError ? <p role="alert">{query.error.message}</p> : null}
+      {query.data?.data.length === 0 ? <p>分割済み音声がありません。</p> : null}
+      {selectionData ? (
+        <>
+          <label className="field" htmlFor={labelId}>
+            解析する分割済みMP3
+          </label>
+          <select
+            id={labelId}
+            value={selectionData.id}
+            disabled={submit.isPending}
+            onChange={(event) => {
+              setSelection(Number(event.currentTarget.value));
+              submit.reset();
+            }}
+          >
+            {query.data?.data.map(({ id, name, start_ms, end_ms }) => (
+              <option key={id} value={id}>
+                {name}（{(start_ms / 1000).toFixed(1)}〜{(end_ms / 1000).toFixed(1)}秒）
+              </option>
+            ))}
+          </select>
+          {chosen ? (
+            <>
+              <label className="field" htmlFor={labelId + "-method"}>
+                文字起こし方式
+              </label>
+              <select
+                id={labelId + "-method"}
+                value={chosen}
+                disabled={busy}
+                onChange={(event) => {
+                  setMethod(event.currentTarget.value as "browser" | "cloud");
+                }}
+              >
+                {browser ? <option value="browser">端末で実行</option> : null}
+                {cloud ? <option value="cloud">Workers AIで実行</option> : null}
+              </select>
+              {chosen === "browser" ? (
+                <p>初回はWhisperモデルを読み込みます。</p>
+              ) : (
+                <p>
+                  送信する音声の目安{" "}
+                  {(
+                    Math.ceil((selectionData.end_ms - selectionData.start_ms) / 100) /
+                    10
+                  ).toFixed(1)}
+                  秒
+                </p>
+              )}
+              <Button
+                type="button"
+                disabled={
+                  busy ||
+                  (chosen === "cloud" &&
+                    saved?.transcription_state === "succeeded" &&
+                    saved.transcription_method === "cloud")
+                }
+                onClick={() =>
+                  trigger(
+                    chosen === "browser" ? "browser_transcription" : "transcription",
+                  )
+                }
+              >
+                {saved?.transcription_state === "failed"
+                  ? "文字起こしを再試行"
+                  : "文字起こしを実行"}
+              </Button>
+            </>
+          ) : null}
+          {query.data?.available.summary &&
+          saved?.transcription &&
+          saved.summary_state !== "succeeded" ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => trigger("summary")}
+            >
+              {saved.summary_state === "failed" ? "要約だけ再試行" : "Geminiで要約"}
+            </Button>
+          ) : null}
+        </>
+      ) : null}
+      {progress ? (
+        <div>
+          <p role="status">{progress}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => controller.current?.abort()}
+          >
+            キャンセル
+          </Button>
+        </div>
+      ) : null}
+      {active(saved?.transcription_state) ? (
+        <p role="status">
+          {saved?.transcription_state === "queued"
+            ? "文字起こしを待機しています。"
+            : "文字起こし中です。"}
+        </p>
+      ) : null}
+      {active(saved?.summary_state) ? (
+        <p role="status">
+          {saved?.summary_state === "queued"
+            ? "要約を待機しています。"
+            : "要約を生成しています。"}
+        </p>
+      ) : null}
+      {submit.isError && submit.error.name !== "AbortError" ? (
+        <p role="alert">{submit.error.message}</p>
+      ) : null}
+      {saved?.error_code ? (
+        <p role="alert">処理に失敗しました。必要な段階を再試行できます。</p>
+      ) : null}
+      {saved?.transcription_state === "succeeded" ? (
+        <>
+          <h3>文字起こし</h3>
+          <p>{saved.transcription_model}</p>
+          <p>{saved.transcription || "認識できた発話はありません。"}</p>
+        </>
+      ) : null}
+      {saved?.summary ? (
+        <>
+          <h3>要約</h3>
+          <p>{saved.summary_model}</p>
+          <p>{saved.summary.summary}</p>
+          <p>カテゴリ {saved.summary.category || "—"}</p>
+          <p>キーワード {saved.summary.keywords.join("、") || "—"}</p>
+          <p>固有表現 {saved.summary.entities.join("、") || "—"}</p>
+        </>
+      ) : null}
+      {query.data ? (
+        <p>
+          今月のクラウド送信時間 本人{" "}
+          {Math.ceil(query.data.usage.monthly.membership_audio_ms / 1000)}秒 / 組織{" "}
+          {Math.ceil(query.data.usage.monthly.organization_audio_ms / 1000)}秒
+        </p>
+      ) : null}
+    </section>
+  );
+}

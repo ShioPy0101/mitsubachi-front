@@ -6,6 +6,7 @@ import { createAppQueryClient } from "../api/queryClient";
 import { AudioUploadPage } from "../aiMaterials/AudioUploadPage";
 import { DriveItemAccessLogDetailPage } from "../admin/drive-item-access-logs/DriveItemAccessLogDetailPage";
 import { DriveItemAccessLogsPage } from "../admin/drive-item-access-logs/DriveItemAccessLogsPage";
+import { AiAuditPage } from "../admin/ai-audit/AiAuditPage";
 import { OperationLogDetailPage } from "../admin/operation-logs/OperationLogDetailPage";
 import { OperationLogsPage } from "../admin/operation-logs/OperationLogsPage";
 import { SystemEventDetailPage } from "../admin/system-events/SystemEventDetailPage";
@@ -127,6 +128,10 @@ const router = createBrowserRouter([
                 element: <AdminDriveItemDetailPage />,
               },
               {
+                path: "/organizations/:organizationId/admin/ai-audit-logs",
+                element: <AiAuditPage />,
+              },
+              {
                 path: "/organizations/:organizationId/admin/operation-logs",
                 element: <OperationLogsPage />,
               },
@@ -187,6 +192,7 @@ const router = createBrowserRouter([
                 path: "/system-admin/drive-items/:driveItemId",
                 element: <AdminDriveItemDetailPage />,
               },
+              { path: "/system-admin/ai-audit-logs", element: <AiAuditPage /> },
               {
                 path: "/system-admin/operation-logs",
                 element: <OperationLogsPage />,

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { Button } from "../../components/Button";
+import { AiUsageLimits } from "../../aiMaterials/AiUsageLimits";
 import { AiMembershipSettings } from "../../aiMaterials/AiMembershipSettings";
 import { useToast } from "../../components/ToastProvider";
 import {
@@ -60,7 +61,13 @@ export function AdminUserEditPage() {
         )}
       </QueryState>
       {organizationId && query.data ? (
-        <AiMembershipSettings organizationId={organizationId} userId={query.data.id} />
+        <>
+          <AiMembershipSettings
+            organizationId={organizationId}
+            userId={query.data.id}
+          />
+          <AiUsageLimits organizationId={organizationId} userId={query.data.id} />
+        </>
       ) : null}
     </AdminFrame>
   );

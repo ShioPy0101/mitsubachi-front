@@ -168,7 +168,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     mode === "drive" && hasOrganization ? organizationId : null,
   ).data;
   const aiAccess = organizationFlags?.ai_materials;
-  const canOpenAi = organizationId !== null && (aiAccess?.upload || aiAccess?.split);
+  const canOpenAi =
+    organizationId !== null &&
+    (aiAccess?.upload || aiAccess?.split || aiAccess?.analyze);
   const aiPanelOpen = Boolean(canOpenAi && aiPanelOrganization === organizationId);
   const driveRootPath = driveUiPath(organizationId);
   const queryClient = useQueryClient();
@@ -2157,6 +2159,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         organizationId={organizationId}
         canUpload={aiAccess.upload}
         canSplit={aiAccess.split}
+        canAnalyze={
+          aiAccess.analyze &&
+          organizationFlags?.flags.audio_material_management === true &&
+          !!(
+            organizationFlags.flags.audio_browser_transcription ||
+            organizationFlags.flags.audio_cloud_transcription ||
+            organizationFlags.flags.audio_ai_summary
+          )
+        }
         canBrowserVad={organizationFlags?.flags.audio_browser_vad === true}
         visibleItems={items}
         initialFolder={{ id: folderId, name: folderQuery.data?.name ?? "共有ドライブ" }}

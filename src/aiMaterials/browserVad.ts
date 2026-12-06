@@ -1,4 +1,4 @@
-import { apiFetch } from "../api/client";
+import { decodeBrowserAudio } from "./browserAudio";
 
 export type BrowserVadResult = {
   schema_version: 1;
@@ -11,85 +11,12 @@ export type BrowserVadResult = {
   source_sha256: string;
 };
 
-const maxBytes = 32 * 1024 * 1024;
-const maxSeconds = 300;
-const sampleRate = 16000;
-const limitMessage = "ブラウザで検出できる音声は32 MBかつ5分までです。";
-
-async function loadAudio(organizationId: number, itemId: number, signal: AbortSignal) {
-  const response = await apiFetch(
-    `/api/v1/organizations/${organizationId}/drive_items/${itemId}/stream`,
-    { signal },
-  );
-  if (!response.ok || !response.body) throw new Error("素材を取得できませんでした。");
-  const reader = response.body.getReader();
-  const parts: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) throw new Error(limitMessage);
-      parts.push(new Uint8Array(value));
-    }
-    return new Blob(parts, { type: response.headers.get("Content-Type") ?? "" });
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
-}
-
-async function checkDuration(blob: Blob, signal: AbortSignal) {
-  const url = URL.createObjectURL(blob);
-  const audio = new Audio();
-  let abort: (() => void) | undefined;
-  try {
-    audio.preload = "metadata";
-    await new Promise<void>((resolve, reject) => {
-      signal.throwIfAborted();
-      audio.onloadedmetadata = () => resolve();
-      audio.onerror = () =>
-        reject(new Error("この音声を端末でデコードできませんでした。"));
-      abort = () => reject(new DOMException("Speech detection canceled", "AbortError"));
-      signal.addEventListener("abort", abort, { once: true });
-      audio.src = url;
-    });
-    if (
-      !Number.isFinite(audio.duration) ||
-      audio.duration <= 0 ||
-      audio.duration > maxSeconds
-    ) {
-      throw new Error(limitMessage);
-    }
-  } finally {
-    if (abort) signal.removeEventListener("abort", abort);
-    audio.removeAttribute("src");
-    audio.load();
-    URL.revokeObjectURL(url);
-  }
-}
-
 export async function detectBrowserSpeech(
   organizationId: number,
   source: { file?: File; itemId?: number },
   signal: AbortSignal,
 ): Promise<BrowserVadResult> {
-  const blob =
-    source.file ??
-    (source.itemId === undefined
-      ? null
-      : await loadAudio(organizationId, source.itemId, signal));
-  if (!blob?.size || blob.size > maxBytes) throw new Error(limitMessage);
-  await checkDuration(blob, signal);
-  const bytes = await blob.arrayBuffer();
-  const checksum = await crypto.subtle.digest("SHA-256", bytes);
-  signal.throwIfAborted();
-
-  const context = new OfflineAudioContext(1, 1, sampleRate);
-  const audio = await context.decodeAudioData(bytes);
-  signal.throwIfAborted();
-  if (audio.duration <= 0 || audio.duration > maxSeconds) throw new Error(limitMessage);
+  const { audio, checksum } = await decodeBrowserAudio(organizationId, source, signal);
   const samples = new Float32Array(audio.length);
   const channels = Array.from({ length: audio.numberOfChannels }, (_, channel) =>
     audio.getChannelData(channel),

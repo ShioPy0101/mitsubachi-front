@@ -15,7 +15,8 @@ export function AudioUploadPage() {
       <ErrorState message={flags.error.message} onRetry={() => void flags.refetch()} />
     );
   const access = flags.data.ai_materials;
-  if (!access.upload && !access.split) return <Navigate to="/403" replace />;
+  if (!access.upload && !access.split && !access.analyze)
+    return <Navigate to="/403" replace />;
   return (
     <div className="ai-audio-screen">
       <Link to={`/organizations/${organizationId}/drive`}>共有ドライブへ戻る</Link>
@@ -24,6 +25,15 @@ export function AudioUploadPage() {
         organizationId={organizationId}
         canUpload={access.upload}
         canSplit={access.split}
+        canAnalyze={
+          access.analyze &&
+          flags.data.flags.audio_material_management === true &&
+          !!(
+            flags.data.flags.audio_browser_transcription ||
+            flags.data.flags.audio_cloud_transcription ||
+            flags.data.flags.audio_ai_summary
+          )
+        }
         canBrowserVad={flags.data.flags.audio_browser_vad === true}
       />
     </div>
