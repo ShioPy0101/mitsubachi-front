@@ -343,7 +343,7 @@ export function AudioMaterialPanel({
         </label>
       ) : null}
       {browserSelected ? (
-        <p>端末での検出は1ファイルにつき32 MB、5分までです。</p>
+        <p>端末での発話検出は1ファイルにつき100 MB、2時間までです。</p>
       ) : null}
       {vadProgress !== undefined ? (
         <>

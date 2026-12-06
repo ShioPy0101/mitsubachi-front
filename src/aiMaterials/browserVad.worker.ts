@@ -1,4 +1,8 @@
-import { NonRealTimeVAD } from "@ricky0123/vad-web";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny";
+import * as ort from "onnxruntime-web/wasm";
+import type { BrowserVadResult } from "./browserVad";
+import { maxVadSeconds, SpeechRanges, VadFrames } from "./vadFrames";
 
 const modelURL = new URL(
   "../../node_modules/@ricky0123/vad-web/dist/silero_vad_legacy.onnx",
@@ -13,35 +17,135 @@ const mjs = new URL(
   import.meta.url,
 ).href;
 
-self.onmessage = async ({
-  data,
-}: MessageEvent<{
-  samples: Float32Array;
-  pcm: Float32Array[];
-  duration: number;
-}>) => {
+class VadError extends Error {}
+
+async function detect(file: File): Promise<BrowserVadResult> {
+  const input = new Input({
+    formats: [MP3, WAVE, FLAC],
+    source: new BlobSource(file, { maxCacheSize: 4 * 1024 * 1024 }),
+  });
   try {
-    const { samples, pcm, duration } = data;
-    for (const channel of pcm) {
-      for (let i = 0; i < samples.length; i += 1) samples[i] += channel[i] / pcm.length;
+    const track = await input.getPrimaryAudioTrack();
+    if (!track || !(await track.canDecode())) {
+      throw new VadError("この端末ではこの音声形式をデコードできません。");
     }
-    const vad = await NonRealTimeVAD.new({
-      modelURL,
-      ortConfig(ort) {
-        ort.env.wasm.numThreads = 1;
-        ort.env.wasm.wasmPaths = { wasm, mjs };
-      },
+    const ranges = new SpeechRanges();
+    const sampleRate = await track.getSampleRate();
+    if (!Number.isSafeInteger(sampleRate) || sampleRate <= 0) {
+      throw new VadError("音声のサンプリングレートを取得できませんでした。");
+    }
+    const resampler = new VadFrames(sampleRate);
+    ort.env.wasm.numThreads = 1;
+    ort.env.wasm.wasmPaths = { wasm, mjs };
+    const session = await ort.InferenceSession.create(modelURL, {
+      executionProviders: ["wasm"],
     });
-    const segments: [number, number][] = [];
-    for await (const { start, end } of vad.run(samples, 16000)) {
-      const last = segments.at(-1);
-      const startMs = Math.max(last?.[1] ?? 0, Math.round(start));
-      const endMs = Math.min(duration, Math.round(end));
-      if (endMs > startMs) segments.push([startMs, endMs]);
-      if (segments.length > 100) throw new Error("too many speech segments");
+    let h: ort.Tensor = new ort.Tensor("float32", new Float32Array(128), [2, 1, 64]);
+    let c: ort.Tensor = new ort.Tensor("float32", new Float32Array(128), [2, 1, 64]);
+    const sr = new ort.Tensor("int64", BigInt64Array.of(16000n), [1]);
+    let cursor = 0;
+    async function classify(frame: Float32Array) {
+      const tensor = new ort.Tensor("float32", frame, [1, frame.length]);
+      try {
+        const { output, hn, cn } = await session.run({ input: tensor, h, c, sr });
+        ranges.push(Number(output.data[0]));
+        output.dispose();
+        h.dispose();
+        c.dispose();
+        h = hn;
+        c = cn;
+        if (ranges.ranges.length > 100)
+          throw new VadError("検出した区間は1ファイルにつき100件まで登録できます。");
+      } finally {
+        tensor.dispose();
+      }
     }
-    self.postMessage({ segments });
-  } catch {
-    self.postMessage({});
+    try {
+      for await (const sample of new AudioSampleSink(track).samples(0)) {
+        try {
+          const start = Math.round(sample.timestamp * sampleRate);
+          const end = start + sample.numberOfFrames;
+          if (!Number.isSafeInteger(end))
+            throw new VadError("音声の時刻を取得できませんでした。");
+          if (end > maxVadSeconds * sampleRate)
+            throw new VadError("端末での発話区間検出は2時間までです。");
+          if (sample.sampleRate !== sampleRate)
+            throw new VadError(
+              "途中でサンプリングレートが変わる音声には対応していません。",
+            );
+          if (end <= cursor) continue;
+
+          const frameOffset = Math.max(0, cursor - start);
+          const frameCount = sample.numberOfFrames - frameOffset;
+          const mono = new Float32Array(frameCount);
+          const channel = new Float32Array(frameCount);
+          for (let planeIndex = 0; planeIndex < sample.numberOfChannels; planeIndex++) {
+            sample.copyTo(channel, {
+              planeIndex,
+              format: "f32-planar",
+              frameOffset,
+              frameCount,
+            });
+            for (let index = 0; index < channel.length; index++) {
+              mono[index] += channel[index] / sample.numberOfChannels;
+            }
+          }
+          for (const frame of resampler.push(mono, Math.max(0, start - cursor)))
+            await classify(frame);
+          cursor = end;
+        } finally {
+          sample.close();
+        }
+      }
+      const finalFrame = resampler.last();
+      if (finalFrame) await classify(finalFrame);
+    } finally {
+      h.dispose();
+      c.dispose();
+      sr.dispose();
+      await session.release();
+    }
+    const duration = Math.round((cursor * 1000) / sampleRate);
+    if (!duration) throw new VadError("発話検出に使える音声がありません。");
+    ranges.finish(duration);
+    if (ranges.ranges.length > 100)
+      throw new VadError("検出した区間は1ファイルにつき100件まで登録できます。");
+    const segments: [number, number][] = ranges.ranges.map(([start, end]) => [
+      start,
+      Math.min(duration, end),
+    ]);
+    const digest = sha256.create();
+    await file.stream().pipeTo(
+      new WritableStream({
+        write(bytes) {
+          digest.update(bytes);
+        },
+      }),
+    );
+    return {
+      schema_version: 1,
+      method: "browser",
+      model: "silero-vad-legacy",
+      duration_ms: duration,
+      speech_ms: segments.reduce((total, [start, end]) => total + end - start, 0),
+      segment_count: segments.length,
+      segments,
+      source_sha256: Array.from(digest.digest(), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join(""),
+    };
+  } finally {
+    input.dispose();
+  }
+}
+
+self.onmessage = async ({ data }: MessageEvent<File>) => {
+  try {
+    self.postMessage({ result: await detect(data) });
+  } catch (error) {
+    self.postMessage({
+      error:
+        error instanceof VadError ? error.message : "発話区間を検出できませんでした。",
+    });
   }
 };
