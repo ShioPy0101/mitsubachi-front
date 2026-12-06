@@ -50,7 +50,10 @@ export function AdminOrganizationDetailPage() {
             >
               この組織に切り替えて共有ドライブを開く
             </Link>
-            <FeatureFlagSettings organizationId={organization.id} />
+            <FeatureFlagSettings
+              organizationId={organization.id}
+              organizationName={organization.name}
+            />
           </div>
         )}
       </QueryState>

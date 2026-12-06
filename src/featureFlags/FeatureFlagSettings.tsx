@@ -11,7 +11,13 @@ import {
   updateFlagDefinition,
 } from "./api";
 
-export function FeatureFlagSettings({ organizationId }: { organizationId: number }) {
+export function FeatureFlagSettings({
+  organizationId,
+  organizationName,
+}: {
+  organizationId: number;
+  organizationName: string;
+}) {
   const [newKey, setNewKey] = useState("");
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -33,6 +39,9 @@ export function FeatureFlagSettings({ organizationId }: { organizationId: number
   return (
     <section className="admin-section" aria-labelledby="feature-flags-heading">
       <h2 id="feature-flags-heading">機能フラグ</h2>
+      <p>
+        設定対象の組織 <strong>{organizationName}</strong>
+      </p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -42,7 +51,7 @@ export function FeatureFlagSettings({ organizationId }: { organizationId: number
         }}
       >
         <label className="field">
-          <span>新しい機能キー</span>
+          <span>新しい全組織共通の機能キー</span>
           <input
             required
             pattern="[a-z][a-z0-9_]*"
@@ -65,6 +74,16 @@ export function FeatureFlagSettings({ organizationId }: { organizationId: number
                 <li key={flag.key}>
                   <fieldset disabled={mutation.isPending}>
                     <legend>{flag.key}</legend>
+                    <p>
+                      この組織での適用状況{" "}
+                      <strong>
+                        {flag.emergency_disabled
+                          ? "緊急停止中"
+                          : (flag.override ?? flag.default_enabled)
+                            ? "有効"
+                            : "無効"}
+                      </strong>
+                    </p>
                     <label>
                       この組織での提供
                       <select
@@ -85,37 +104,40 @@ export function FeatureFlagSettings({ organizationId }: { organizationId: number
                         <option value="false">無効</option>
                       </select>
                     </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={flag.default_enabled}
-                        disabled={flag.key === "ai_material_management"}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          mutation.mutate(() =>
-                            updateFlagDefinition(flag.key, {
-                              default_enabled: checked,
-                            }),
-                          );
-                        }}
-                      />
-                      全組織のデフォルトで有効
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={flag.emergency_disabled}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          mutation.mutate(() =>
-                            updateFlagDefinition(flag.key, {
-                              emergency_disabled: checked,
-                            }),
-                          );
-                        }}
-                      />
-                      全組織で緊急停止
-                    </label>
+                    <details>
+                      <summary>全組織に適用する設定</summary>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={flag.default_enabled}
+                          disabled={flag.key === "ai_material_management"}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            mutation.mutate(() =>
+                              updateFlagDefinition(flag.key, {
+                                default_enabled: checked,
+                              }),
+                            );
+                          }}
+                        />
+                        全組織のデフォルトで有効
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={flag.emergency_disabled}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            mutation.mutate(() =>
+                              updateFlagDefinition(flag.key, {
+                                emergency_disabled: checked,
+                              }),
+                            );
+                          }}
+                        />
+                        全組織で緊急停止
+                      </label>
+                    </details>
                   </fieldset>
                 </li>
               ))}

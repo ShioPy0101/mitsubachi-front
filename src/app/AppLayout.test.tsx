@@ -17,7 +17,7 @@ describe("AppLayout organization navigation", () => {
   it("shows organization switcher and navigates to selected organization drive", () => {
     renderLayout();
 
-    fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
+    fireEvent.change(screen.getByLabelText("組織を切り替え"), {
       target: { value: "2" },
     });
 
@@ -44,7 +44,7 @@ describe("AppLayout organization navigation", () => {
       }),
     });
 
-    const switcher = screen.getByLabelText("Organizationを切り替え");
+    const switcher = screen.getByLabelText("組織を切り替え");
     expect(switcher).toHaveClass("organization-switcher");
     expect(switcher).toHaveValue("1");
     expect(screen.getByText("Mitsubachi Drive")).toHaveClass("brand-name");
@@ -53,7 +53,7 @@ describe("AppLayout organization navigation", () => {
   it("drops the previous folder id when switching organizations", () => {
     renderLayout({ initialEntry: "/organizations/1/drive/folder/99" });
 
-    fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
+    fireEvent.change(screen.getByLabelText("組織を切り替え"), {
       target: { value: "2" },
     });
 
@@ -96,7 +96,7 @@ describe("AppLayout organization navigation", () => {
       expect(screen.getByTestId("location").textContent).toEqual(
         "/organizations/1/drive/folder/99?q=audio",
       );
-      fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
+      fireEvent.change(screen.getByLabelText("組織を切り替え"), {
         target: { value: "2" },
       });
       await waitFor(() => {
@@ -168,6 +168,20 @@ describe("AppLayout organization navigation", () => {
       "href",
       "/system-admin/operation-logs",
     );
+  });
+
+  it("keeps the managed organization selected when a system admin is not a member", () => {
+    const { unmount } = renderLayout({
+      initialEntry: "/organizations/13/drive",
+      user: authUser({ role: "system_admin" }),
+    });
+    expect(screen.getByLabelText("組織を切り替え")).toHaveValue("13");
+    expect(screen.getByRole("link", { name: "共有ドライブ" })).toHaveAttribute(
+      "href",
+      "/organizations/13/drive",
+    );
+    expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("13");
+    unmount();
   });
 
   it("toggles and persists the color mode", () => {
