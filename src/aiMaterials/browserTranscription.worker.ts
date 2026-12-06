@@ -3,7 +3,10 @@ import {
   isInvalidBrowserTranscript,
   normalizeBrowserTranscript,
 } from "./browserTranscriptQuality";
-import type { BrowserTranscriptionLanguage } from "./browserTranscription";
+import type {
+  BrowserTranscriptionLanguage,
+  SpeechSegment,
+} from "./browserTranscription";
 
 const modelId = "onnx-community/whisper-base";
 const modelRevision = "1846881";
@@ -37,6 +40,7 @@ self.onmessage = async ({
       revision: modelRevision,
     });
     let transcription: string;
+    const segments: SpeechSegment[] = [];
     try {
       self.postMessage({ progress: "端末で文字起こしを実行しています。" });
       const output = await recognizer(samples, {
@@ -44,9 +48,24 @@ self.onmessage = async ({
         task: "transcribe",
         chunk_length_s: 30,
         stride_length_s: 4,
+        return_timestamps: true,
       });
       if (Array.isArray(output)) throw new Error("Unexpected transcription");
       transcription = normalizeBrowserTranscript(output.text);
+      const duration = samples.length / 16000;
+      let bytes = 0;
+      const encoder = new TextEncoder();
+      for (const chunk of output.chunks ?? []) {
+        const [start, end] = chunk.timestamp;
+        const text = normalizeBrowserTranscript(chunk.text);
+        if (!text || !Number.isFinite(start) || start < 0 || start >= duration)
+          continue;
+        const segment = { start, end: Math.min(end ?? duration, duration), text };
+        if (!Number.isFinite(segment.end) || segment.end < start) continue;
+        bytes += encoder.encode(JSON.stringify(segment)).length + 1;
+        if (segments.length === 256 || bytes > 30 * 1024) break;
+        segments.push(segment);
+      }
     } finally {
       await recognizer.dispose();
     }
@@ -57,7 +76,11 @@ self.onmessage = async ({
       });
       return;
     }
-    self.postMessage({ transcription, model: modelId });
+    self.postMessage({
+      transcription,
+      model: modelId,
+      segments: transcription ? segments : [],
+    });
   } catch {
     self.postMessage({
       error:

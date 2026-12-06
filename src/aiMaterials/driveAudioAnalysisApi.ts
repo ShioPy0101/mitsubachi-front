@@ -5,6 +5,10 @@ import type { BrowserTranscription } from "./browserTranscription";
 const state = z.enum(["idle", "queued", "running", "succeeded", "failed"]);
 const summary = z.object({
   filename_title: z.string().nullable().optional(),
+  correction_status: z
+    .enum(["applied", "not_applied", "non_transit"])
+    .nullable()
+    .optional(),
   summary: z.string(),
   category: z.string(),
   keywords: z.array(z.string()),
@@ -17,6 +21,7 @@ const analysis = z.object({
   transcription_model: z.string().nullable(),
   transcription: z.string().nullable(),
   transcription_invalid: z.boolean().optional(),
+  corrected_transcription: z.string().nullable().optional(),
   summary: summary.nullable(),
   summary_model: z.string().nullable(),
   error_code: z.string().nullable(),
@@ -53,8 +58,16 @@ export async function fetchDriveAudioAnalyses(org: number, job: number) {
 }
 
 export type AudioAnalysisRequest =
-  | { operation: "transcription" | "summary"; segment_id: number }
-  | ({ operation: "browser_transcription"; segment_id: number } & BrowserTranscription);
+  | {
+      operation: "transcription" | "summary";
+      segment_id: number;
+      correct_transcription?: boolean;
+    }
+  | ({
+      operation: "browser_transcription";
+      segment_id: number;
+      correct_transcription?: boolean;
+    } & BrowserTranscription);
 
 export async function requestDriveAudioAnalysis(
   org: number,
