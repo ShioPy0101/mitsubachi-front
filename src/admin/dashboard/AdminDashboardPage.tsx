@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { AiUsageLimits } from "../../aiMaterials/AiUsageLimits";
 import { useParams } from "react-router-dom";
 import { adminKeys, adminOrganizationIdFromParam, fetchDashboard } from "../api";
 import { AdminFrame, QueryState } from "../components/AdminScaffold";
@@ -24,6 +25,7 @@ export function AdminDashboardPage() {
           </div>
         )}
       </QueryState>
+      {organizationId ? <AiUsageLimits organizationId={organizationId} /> : null}
     </AdminFrame>
   );
 }

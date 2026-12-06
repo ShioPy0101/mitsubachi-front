@@ -5,6 +5,7 @@ import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
 import { uploadAiAudio } from "../drive/api";
 import { AudioDrivePicker, type Folder } from "./AudioDrivePicker";
+import { DriveAudioAnalysis } from "./DriveAudioAnalysis";
 import {
   fetchAudioJobs,
   isAudioItem,
@@ -30,6 +31,7 @@ export function AudioMaterialPanel({
   canUpload,
   canSplit,
   canBrowserVad = false,
+  canAnalyze = false,
   visibleItems = [],
   initialFolder,
   onClose,
@@ -38,6 +40,7 @@ export function AudioMaterialPanel({
   canUpload: boolean;
   canSplit: boolean;
   canBrowserVad?: boolean;
+  canAnalyze?: boolean;
   visibleItems?: DriveItem[];
   initialFolder?: Folder;
   onClose?: () => void;
@@ -68,8 +71,8 @@ export function AudioMaterialPanel({
   const headingId = onClose ? "drive-ai-panel-title" : "ai-audio-title";
   const status = useQuery({
     queryKey: ["ai-audio-jobs", organizationId, submission],
-    enabled: Boolean(submission),
-    queryFn: () => fetchAudioJobs(organizationId, submission ?? ""),
+    enabled: canSplit || canAnalyze,
+    queryFn: () => fetchAudioJobs(organizationId, submission),
     refetchInterval: (query) =>
       query.state.data?.some(({ state }) => state === "queued" || state === "running")
         ? 2500
@@ -377,14 +380,20 @@ export function AudioMaterialPanel({
       {status.data?.length ? (
         <ul className="ai-audio-sources" aria-label="分割状況">
           {status.data.map((job) => (
-            <li key={job.id}>
-              <span>{labels[job.state]}</span>
+            <li key={job.id} className="ai-audio-result">
+              <span>
+                {job.source_name ? `${job.source_name} · ` : ""}
+                {labels[job.state]}
+              </span>
               {job.output_folder_id ? (
                 <Link
                   to={`/organizations/${organizationId}/drive/folder/${job.output_folder_id}`}
                 >
                   生成素材を開く
                 </Link>
+              ) : null}
+              {canAnalyze && job.state === "completed" && job.output_folder_id ? (
+                <DriveAudioAnalysis organizationId={organizationId} jobId={job.id} />
               ) : null}
             </li>
           ))}

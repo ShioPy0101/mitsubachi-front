@@ -1,0 +1,68 @@
+import { z } from "zod";
+import { apiRequest } from "../api/client";
+import type { BrowserTranscription } from "./browserTranscription";
+
+const state = z.enum(["idle", "queued", "running", "succeeded", "failed"]);
+const summary = z.object({
+  summary: z.string(),
+  category: z.string(),
+  keywords: z.array(z.string()),
+  entities: z.array(z.string()),
+});
+const analysis = z.object({
+  transcription_state: state,
+  summary_state: state,
+  transcription_method: z.string().nullable(),
+  transcription_model: z.string().nullable(),
+  transcription: z.string().nullable(),
+  summary: summary.nullable(),
+  summary_model: z.string().nullable(),
+  error_code: z.string().nullable(),
+});
+const segment = z.object({
+  id: z.number(),
+  drive_item_id: z.number(),
+  name: z.string(),
+  start_ms: z.number(),
+  end_ms: z.number(),
+  analysis: analysis.nullable(),
+});
+const usageWindow = z.object({
+  organization_audio_ms: z.number(),
+  membership_audio_ms: z.number(),
+  organization: z.record(z.string(), z.number()),
+  membership: z.record(z.string(), z.number()),
+});
+const data = z.object({
+  data: z.array(segment),
+  available: z.object({
+    browser_transcription: z.boolean(),
+    transcription: z.boolean(),
+    summary: z.boolean(),
+  }),
+  usage: z.object({ daily: usageWindow, monthly: usageWindow }),
+});
+
+const endpoint = (org: number, job: number) =>
+  `/api/v1/organizations/${org}/ai_audio_jobs/${job}/analyses`;
+
+export async function fetchDriveAudioAnalyses(org: number, job: number) {
+  return data.parse(await apiRequest(endpoint(org, job)));
+}
+
+export type AudioAnalysisRequest =
+  | { operation: "transcription" | "summary"; segment_id: number }
+  | ({ operation: "browser_transcription"; segment_id: number } & BrowserTranscription);
+
+export async function requestDriveAudioAnalysis(
+  org: number,
+  job: number,
+  body: AudioAnalysisRequest,
+) {
+  return z.object({ data: analysis }).parse(
+    await apiRequest(endpoint(org, job), {
+      method: "POST",
+      body,
+    }),
+  ).data;
+}

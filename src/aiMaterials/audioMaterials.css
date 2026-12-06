@@ -87,3 +87,18 @@
     background: var(--color-surface);
   }
 }
+
+.ai-audio-sources > .ai-audio-result {
+  flex-wrap: wrap;
+}
+
+.ai-audio-analysis {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-block: 0.6rem;
+}
+
+.ai-audio-analysis p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

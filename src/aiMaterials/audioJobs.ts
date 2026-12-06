@@ -46,6 +46,7 @@ export function readAudioDrop(transfer: DataTransfer, organizationId: number) {
 const jobSchema = z.object({
   id: z.number(),
   source_id: z.number(),
+  source_name: z.string().optional(),
   state: z.enum(["queued", "running", "completed", "failed"]),
   error_code: z.string().nullable(),
   output_folder_id: z.number().nullable(),
@@ -75,9 +76,10 @@ export async function queueAudioJobs(
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;
 }
 
-export async function fetchAudioJobs(organizationId: number, submission: string) {
+export async function fetchAudioJobs(organizationId: number, submission?: string) {
+  const query = submission ? `?submission_id=${encodeURIComponent(submission)}` : "";
   const reply = await apiRequest<unknown>(
-    `/api/v1/organizations/${organizationId}/ai_audio_jobs?submission_id=${encodeURIComponent(submission)}`,
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs${query}`,
   );
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;
 }
