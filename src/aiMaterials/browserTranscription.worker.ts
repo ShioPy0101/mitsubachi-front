@@ -10,14 +10,6 @@ import type {
 
 const modelId = "onnx-community/whisper-base";
 const modelRevision = "1846881";
-const runtimeWasm = new URL(
-  "../../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.wasm",
-  import.meta.url,
-).href;
-const runtimeModule = new URL(
-  "../../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs",
-  import.meta.url,
-).href;
 
 self.onmessage = async ({
   data: { samples, language },
@@ -30,7 +22,16 @@ self.onmessage = async ({
     const wasm = env.backends.onnx.wasm;
     if (wasm) {
       wasm.numThreads = 1;
-      wasm.wasmPaths = { wasm: runtimeWasm, mjs: runtimeModule };
+      wasm.wasmPaths = {
+        wasm: new URL(
+          "../../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.wasm",
+          import.meta.url,
+        ).href,
+        mjs: new URL(
+          "../../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs",
+          import.meta.url,
+        ).href,
+      };
     }
     self.postMessage({ progress: "Whisperモデルを読み込んでいます。" });
     // WebGPU の q8 デコーダーには例外を出さずに壊れた文字列を返す既知の不具合がある。
@@ -43,15 +44,35 @@ self.onmessage = async ({
     const segments: SpeechSegment[] = [];
     try {
       self.postMessage({ progress: "端末で文字起こしを実行しています。" });
-      const output = await recognizer(samples, {
-        language,
-        task: "transcribe",
-        chunk_length_s: 30,
-        stride_length_s: 4,
-        return_timestamps: true,
-      });
-      if (Array.isArray(output)) throw new Error("Unexpected transcription");
+      const decode = async (retry: boolean) => {
+        const result = await recognizer(samples, {
+          language,
+          task: "transcribe",
+          chunk_length_s: retry ? 15 : 30,
+          stride_length_s: retry ? 2 : 4,
+          return_timestamps: true,
+          ...(retry ? { no_repeat_ngram_size: 6 } : {}),
+        });
+        if (Array.isArray(result)) throw new Error("Unexpected transcription");
+        return result;
+      };
+      let output = await decode(false);
       transcription = normalizeBrowserTranscript(output.text);
+      if (isInvalidBrowserTranscript(transcription)) {
+        // デコーダーのループは同じ設定の再実行でも起き得るため、短い窓と生成制約で再試行する。
+        self.postMessage({
+          progress: "異常な出力を検出したため、短い区間で再認識しています。",
+        });
+        output = await decode(true);
+        transcription = normalizeBrowserTranscript(output.text);
+        if (!transcription || isInvalidBrowserTranscript(transcription)) {
+          self.postMessage({
+            error:
+              "端末で有効な文字起こしを取得できませんでした。音声を確認し、必要ならクラウド方式を選択してください。",
+          });
+          return;
+        }
+      }
       const duration = samples.length / 16000;
       let bytes = 0;
       const encoder = new TextEncoder();
@@ -68,13 +89,6 @@ self.onmessage = async ({
       }
     } finally {
       await recognizer.dispose();
-    }
-    if (isInvalidBrowserTranscript(transcription)) {
-      self.postMessage({
-        error:
-          "端末の文字起こしで異常な繰り返しや文字化けを検出しました。もう一度実行してください。",
-      });
-      return;
     }
     self.postMessage({
       transcription,

@@ -1639,7 +1639,7 @@ describe("DrivePage drag and drop upload", () => {
       "/organizations/13/drive/folder/42?audio=1",
     );
     queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
-      flags: {},
+      flags: { ai_material_management: true },
       ai_materials: {
         view: true,
         upload: true,
@@ -1669,6 +1669,23 @@ describe("DrivePage drag and drop upload", () => {
     expect(selection).toBeChecked();
     expect(container.querySelector(".file-list-viewport")).toBe(list);
     expect(list.scrollTop).toBe(30);
+  });
+
+  it("explains missing member permissions when the tenant flag is enabled", async () => {
+    const { queryClient } = renderDrivePage("/organizations/13/drive?audio=1");
+    queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
+      flags: { ai_material_management: true },
+      ai_materials: {
+        view: false,
+        upload: false,
+        split: false,
+        analyze: false,
+        search: false,
+      },
+    });
+    const panel = await screen.findByRole("region", { name: "AI素材管理" });
+    expect(panel).toHaveTextContent("ログイン中のアカウントには");
+    expect(within(panel).queryByText("端末のファイルを選択")).not.toBeInTheDocument();
   });
 
   it("selects and clears every current item from the header checkbox", async () => {

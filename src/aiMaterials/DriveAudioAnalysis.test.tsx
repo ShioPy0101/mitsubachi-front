@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { ApiError } from "../api/errors";
 import { DriveAudioAnalysis } from "./DriveAudioAnalysis";
 import {
   fetchDriveAudioAnalyses,
@@ -19,6 +20,24 @@ const usageWindow = {
   membership: {},
   organization: {},
 };
+
+it("shows an organization access message when the analysis API returns not found", async () => {
+  vi.mocked(fetchDriveAudioAnalyses).mockRejectedValue(
+    new ApiError(404, "Couldn't find OrganizationMembership"),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <DriveAudioAnalysis organizationId={2} jobId={7} />
+    </QueryClientProvider>,
+  );
+
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "文字起こし・要約" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("選択中の組織を確認");
+  expect(screen.queryByText(/OrganizationMembership/)).not.toBeInTheDocument();
+});
 
 it("requests Agent correction with transcription and displays the corrected text above the raw text", async () => {
   type Reply = Awaited<ReturnType<typeof fetchDriveAudioAnalyses>>;

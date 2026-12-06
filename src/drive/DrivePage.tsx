@@ -167,11 +167,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     mode === "drive" && hasOrganization ? organizationId : null,
   ).data;
   const aiAccess = organizationFlags?.ai_materials;
-  const canOpenAi =
-    organizationId !== null &&
-    (aiAccess?.upload || aiAccess?.split || aiAccess?.analyze);
+  const canUseAi = aiAccess?.upload || aiAccess?.split || aiAccess?.analyze;
   const [searchParams, setSearchParams] = useSearchParams();
-  const aiPanelOpen = Boolean(canOpenAi && searchParams.get("audio") === "1");
+  const aiPanelOpen = Boolean(
+    organizationId !== null &&
+    organizationFlags?.flags.ai_material_management &&
+    searchParams.get("audio") === "1",
+  );
   function closeAiPanel() {
     const next = new URLSearchParams(searchParams);
     next.delete("audio");
@@ -2139,7 +2141,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     <div
       className={aiPanelOpen ? "drive-ai-layout has-audio-panel" : "drive-ai-layout"}
     >
-      {aiPanelOpen && aiAccess && organizationId !== null ? (
+      {aiPanelOpen && canUseAi && aiAccess && organizationId !== null ? (
         <AudioMaterialPanel
           key={organizationId}
           organizationId={organizationId}
@@ -2162,6 +2164,24 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           }}
           onClose={closeAiPanel}
         />
+      ) : aiPanelOpen ? (
+        <section
+          className="ai-audio-panel ai-audio-panel-mounted"
+          aria-label="AI素材管理"
+        >
+          <div className="ai-audio-panel-heading">
+            <h1>AI素材管理</h1>
+            <Button type="button" variant="secondary" onClick={closeAiPanel}>
+              閉じる
+            </Button>
+          </div>
+          <p>
+            この組織ではAI素材管理が有効です。ログイン中のアカウントには、アップロード・分割・解析の利用権限がありません。
+          </p>
+          <p>
+            この組織の利用権限を持つアカウントでログインするか、組織管理者に確認してください。
+          </p>
+        </section>
       ) : null}
       {driveContent}
     </div>
