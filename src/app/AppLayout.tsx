@@ -297,6 +297,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <NavLink to="/system-admin/drive-items" onClick={onNavigate}>
             ファイル
           </NavLink>
+          <NavLink to="/system-admin/ai-audit-logs" onClick={onNavigate}>
+            AI監査ログ
+          </NavLink>
           <NavLink to="/system-admin/operation-logs" onClick={onNavigate}>
             操作履歴
           </NavLink>

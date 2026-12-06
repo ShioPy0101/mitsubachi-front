@@ -82,6 +82,9 @@ export function AdminLayout() {
           ) : null}
           <NavLink to={adminUiPath(organizationId, "/users")}>ユーザー</NavLink>
           <NavLink to={adminUiPath(organizationId, "/drive-items")}>ファイル</NavLink>
+          <NavLink to={adminUiPath(organizationId, "/ai-audit-logs")}>
+            AI監査ログ
+          </NavLink>
           <NavLink to={adminUiPath(organizationId, "/operation-logs")}>
             操作履歴
           </NavLink>
