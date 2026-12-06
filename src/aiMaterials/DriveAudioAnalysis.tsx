@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../components/Button";
+import { driveKeys } from "../drive/api";
 import {
   fetchDriveAudioAnalyses,
   requestDriveAudioAnalysis,
@@ -41,6 +42,12 @@ export function DriveAudioAnalysis({
   const selectionData =
     query.data?.data.find(({ id }) => id === selection) ?? query.data?.data[0];
   const saved = selectionData?.analysis;
+  const completedName =
+    saved?.summary_state === "succeeded" ? selectionData?.name : null;
+  useEffect(() => {
+    if (completedName)
+      void client.invalidateQueries({ queryKey: driveKeys.all(organizationId) });
+  }, [client, completedName, organizationId]);
   const browser =
     query.data?.available.browser_transcription &&
     typeof Worker !== "undefined" &&
@@ -207,7 +214,9 @@ export function DriveAudioAnalysis({
               disabled={busy}
               onClick={() => trigger("summary")}
             >
-              {saved.summary_state === "failed" ? "要約だけ再試行" : "Geminiで要約"}
+              {saved.summary_state === "failed"
+                ? "命名・要約を再試行"
+                : "Geminiで命名・要約"}
             </Button>
           ) : null}
         </>
@@ -234,8 +243,8 @@ export function DriveAudioAnalysis({
       {active(saved?.summary_state) ? (
         <p role="status">
           {saved?.summary_state === "queued"
-            ? "要約を待機しています。"
-            : "要約を生成しています。"}
+            ? "命名・要約を待機しています。"
+            : "ファイル名と要約を生成しています。"}
         </p>
       ) : null}
       {submit.isError && submit.error.name !== "AbortError" ? (
