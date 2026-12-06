@@ -91,6 +91,11 @@ describe("AppLayout organization navigation", () => {
       expect(screen.getByTestId("location")).toHaveTextContent(
         "/organizations/1/drive/folder/99?q=audio&audio=1",
       );
+      fireEvent.click(tab);
+      expect(tab).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByTestId("location").textContent).toEqual(
+        "/organizations/1/drive/folder/99?q=audio",
+      );
       fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
         target: { value: "2" },
       });

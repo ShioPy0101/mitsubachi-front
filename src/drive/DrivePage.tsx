@@ -2139,7 +2139,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     <div
       className={aiPanelOpen ? "drive-ai-layout has-audio-panel" : "drive-ai-layout"}
     >
-      {driveContent}
       {aiPanelOpen && aiAccess && organizationId !== null ? (
         <AudioMaterialPanel
           key={organizationId}
@@ -2164,6 +2163,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           onClose={closeAiPanel}
         />
       ) : null}
+      {driveContent}
     </div>
   );
 }
