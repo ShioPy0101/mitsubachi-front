@@ -1,12 +1,14 @@
 import { decodeBrowserAudio } from "./browserAudio";
 
 export type BrowserTranscriptionLanguage = "ja" | "en";
+export type SpeechSegment = { start: number; end: number; text: string };
 
 export type BrowserTranscription = {
   schema_version: 1;
   model: string;
   transcription: string;
   language: BrowserTranscriptionLanguage;
+  transcription_segments?: SpeechSegment[];
   duration_ms: number;
   source_sha256: string;
 };
@@ -62,6 +64,7 @@ export async function transcribeInBrowser(
       progress?: string;
       model?: string;
       transcription?: string;
+      segments?: SpeechSegment[];
     }>) => {
       if (data.progress) {
         progress(data.progress);
@@ -80,6 +83,7 @@ export async function transcribeInBrowser(
           model,
           transcription,
           language,
+          transcription_segments: data.segments,
           duration_ms: Math.round(audio.duration * 1000),
           source_sha256: Array.from(new Uint8Array(checksum), (byte) =>
             byte.toString(16).padStart(2, "0"),

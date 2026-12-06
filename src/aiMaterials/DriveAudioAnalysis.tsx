@@ -46,6 +46,8 @@ export function DriveAudioAnalysis({
     query.data?.data.find(({ id }) => id === selection) ?? query.data?.data[0];
   const saved = selectionData?.analysis;
   const invalidTranscript = saved?.transcription_invalid === true;
+  const canCorrect = query.data?.available.summary === true;
+  const correctionStatus = saved?.summary?.correction_status;
   const completedName =
     saved?.summary_state === "succeeded" ? selectionData?.name : null;
   useEffect(() => {
@@ -83,6 +85,9 @@ export function DriveAudioAnalysis({
         return requestDriveAudioAnalysis(organizationId, jobId, {
           operation,
           segment_id: segmentId,
+          ...(operation === "transcription" && canCorrect
+            ? { correct_transcription: true }
+            : {}),
         });
       }
       return saveBrowserResult(segmentId, driveItemId);
@@ -108,6 +113,7 @@ export function DriveAudioAnalysis({
         ...result,
         operation: "browser_transcription",
         segment_id: segmentId,
+        ...(canCorrect ? { correct_transcription: true } : {}),
       });
     } finally {
       controller.current = null;
@@ -223,25 +229,33 @@ export function DriveAudioAnalysis({
               >
                 {invalidTranscript || saved?.transcription_state === "failed"
                   ? "文字起こしを再試行"
-                  : "文字起こしを実行"}
+                  : canCorrect
+                    ? "文字起こし・鉄道補正を実行"
+                    : "文字起こしを実行"}
               </Button>
+              {canCorrect ? (
+                <p>
+                  文字起こし後、Geminiにテキストを送り、鉄道放送の補正・命名・要約を行います。
+                </p>
+              ) : null}
             </>
           ) : null}
           {query.data?.available.summary &&
           !invalidTranscript &&
           saved?.transcription_state === "succeeded" &&
           saved?.transcription &&
-          (saved.summary_state !== "succeeded" ||
-            saved.summary?.filename_title === undefined) ? (
+          !active(saved.summary_state) &&
+          correctionStatus !== "applied" &&
+          correctionStatus !== "non_transit" ? (
             <Button
               type="button"
               variant="secondary"
               disabled={busy}
               onClick={() => trigger("summary")}
             >
-              {saved.summary_state === "failed"
-                ? "命名・要約を再試行"
-                : "Geminiで命名・要約"}
+              {saved.summary_state === "failed" || correctionStatus === "not_applied"
+                ? "鉄道補正・命名・要約を再試行"
+                : "鉄道補正・命名・要約を実行"}
             </Button>
           ) : null}
         </>
@@ -268,15 +282,19 @@ export function DriveAudioAnalysis({
       {active(saved?.summary_state) ? (
         <p role="status">
           {saved?.summary_state === "queued"
-            ? "命名・要約を待機しています。"
-            : "ファイル名と要約を生成しています。"}
+            ? "鉄道補正を待機しています。"
+            : "鉄道補正・命名・要約を実行しています。"}
         </p>
       ) : null}
       {submit.isError && submit.error.name !== "AbortError" ? (
         <p role="alert">{submit.error.message}</p>
       ) : null}
       {saved?.error_code ? (
-        <p role="alert">処理に失敗しました。必要な段階を再試行できます。</p>
+        <p role="alert">
+          {saved.error_code === "analysis_limit"
+            ? "Geminiの利用上限に達しました。文字起こしの原文を表示しています。"
+            : "処理に失敗しました。必要な段階を再試行できます。"}
+        </p>
       ) : null}
       {invalidTranscript ? (
         <p role="alert">
@@ -287,7 +305,20 @@ export function DriveAudioAnalysis({
         <>
           <h3>文字起こし</h3>
           <p>{saved.transcription_model}</p>
-          <p>{saved.transcription || "認識できた発話はありません。"}</p>
+          <p>
+            {saved.corrected_transcription ||
+              saved.transcription ||
+              "認識できた発話はありません。"}
+          </p>
+          {saved.corrected_transcription ? (
+            <details>
+              <summary>Whisperの原文</summary>
+              <p>{saved.transcription}</p>
+            </details>
+          ) : null}
+          {correctionStatus === "not_applied" ? (
+            <p role="status">鉄道補正を適用できなかったため、原文を表示しています。</p>
+          ) : null}
         </>
       ) : null}
       {!invalidTranscript && saved?.summary ? (

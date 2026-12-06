@@ -20,7 +20,7 @@ const usageWindow = {
   organization: {},
 };
 
-it("uses the selected Drive segment and shows the persisted transcript and summary", async () => {
+it("requests Agent correction with transcription and displays the corrected text above the raw text", async () => {
   type Reply = Awaited<ReturnType<typeof fetchDriveAudioAnalyses>>;
   const reply: Reply = {
     data: [
@@ -45,21 +45,20 @@ it("uses the selected Drive segment and shows the persisted transcript and summa
       transcription_state: "succeeded" as const,
       transcription_method: "cloud",
       transcription_model: "mock",
-      transcription: "Platform one.",
+      transcription: "東経行き、1番線です。",
+      corrected_transcription: "東京行きの列車は1番線です。",
       error_code: null,
-      summary_state:
-        body.operation === "summary" ? ("succeeded" as const) : ("idle" as const),
-      summary_model: body.operation === "summary" ? "mock" : null,
-      summary:
-        body.operation === "summary"
-          ? {
-              summary: "1番線の案内",
-              keywords: ["番線"],
-              entities: [],
-              category: "鉄道",
-            }
-          : null,
+      summary_state: "succeeded" as const,
+      summary_model: "mock",
+      summary: {
+        summary: "1番線の案内",
+        keywords: ["番線"],
+        entities: ["東京"],
+        category: "鉄道",
+        correction_status: "applied" as const,
+      },
     };
+    expect(body.correct_transcription).toBe(true);
     reply.data[0].analysis = saved;
     return Promise.resolve(saved);
   });
@@ -73,18 +72,20 @@ it("uses the selected Drive segment and shows the persisted transcript and summa
 
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "文字起こし・要約" }));
-  await user.click(await screen.findByRole("button", { name: "文字起こしを実行" }));
-  expect(await screen.findByText("Platform one.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Geminiで命名・要約" }));
+  await user.click(
+    await screen.findByRole("button", { name: "文字起こし・鉄道補正を実行" }),
+  );
+  expect(await screen.findByText("東京行きの列車は1番線です。")).toBeInTheDocument();
+  expect(screen.getByText("Whisperの原文").closest("details")).toHaveTextContent(
+    "東経行き、1番線です。",
+  );
   expect(await screen.findByText("1番線の案内")).toBeInTheDocument();
   expect(requestDriveAudioAnalysis).toHaveBeenNthCalledWith(1, 2, 7, {
     operation: "transcription",
     segment_id: 41,
+    correct_transcription: true,
   });
-  expect(requestDriveAudioAnalysis).toHaveBeenNthCalledWith(2, 2, 7, {
-    operation: "summary",
-    segment_id: 41,
-  });
+  expect(requestDriveAudioAnalysis).toHaveBeenCalledTimes(1);
 });
 
 it("offers a retry for an invalid saved browser transcript without offering Gemini", async () => {
@@ -128,7 +129,7 @@ it("offers a retry for an invalid saved browser transcript without offering Gemi
   );
   expect(screen.getByRole("button", { name: "文字起こしを再試行" })).toBeEnabled();
   expect(
-    screen.queryByRole("button", { name: "Geminiで命名・要約" }),
+    screen.queryByRole("button", { name: "鉄道補正・命名・要約を実行" }),
   ).not.toBeInTheDocument();
   expect(requestDriveAudioAnalysis).not.toHaveBeenCalled();
 });
