@@ -1,4 +1,6 @@
-import { decodeBrowserAudio } from "./browserAudio";
+import { apiFetch } from "../api/client";
+
+export const maxVadBytes = 100 * 1024 * 1024;
 
 export type BrowserVadResult = {
   schema_version: 1;
@@ -11,33 +13,51 @@ export type BrowserVadResult = {
   source_sha256: string;
 };
 
+type WorkerReply = { result: BrowserVadResult } | { error: string };
+
 export async function detectBrowserSpeech(
   organizationId: number,
   source: { file?: File; itemId?: number },
   signal: AbortSignal,
 ): Promise<BrowserVadResult> {
-  const { audio, checksum } = await decodeBrowserAudio(organizationId, source, signal);
-  const samples = new Float32Array(audio.length);
-  const channels = Array.from({ length: audio.numberOfChannels }, (_, channel) =>
-    audio.getChannelData(channel),
-  );
-  return runWorker(
-    samples,
-    channels,
-    Math.round(audio.duration * 1000),
-    checksum,
-    signal,
-  );
+  if (source.file) return runWorker(source.file, signal);
+  if (source.itemId === undefined) throw new Error("音声素材がありません。");
+  if (!navigator.storage?.getDirectory) {
+    throw new Error("このブラウザでは既存素材の一時保存を利用できません。");
+  }
+
+  // Drive の認可付きレスポンスを一度だけ取得し、全体をメモリへ保持せず端末内に一時保存する。
+  const root = await navigator.storage.getDirectory();
+  const temporaryName = `mitsubachi-vad-${crypto.randomUUID()}`;
+  const handle = await root.getFileHandle(temporaryName, { create: true });
+  try {
+    const response = await apiFetch(
+      `/api/v1/organizations/${organizationId}/drive_items/${source.itemId}/stream`,
+      { signal },
+    );
+    if (!response.ok || !response.body) throw new Error("素材を取得できませんでした。");
+    let size = 0;
+    await response.body
+      .pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            size += chunk.byteLength;
+            if (size > maxVadBytes) throw new Error("音声素材は100 MBまでです。");
+            controller.enqueue(chunk);
+          },
+        }),
+      )
+      .pipeTo(await handle.createWritable(), { signal });
+    return await runWorker(await handle.getFile(), signal);
+  } finally {
+    await root.removeEntry(temporaryName).catch(() => undefined);
+  }
 }
 
-function runWorker(
-  samples: Float32Array<ArrayBuffer>,
-  channels: Float32Array[],
-  duration: number,
-  checksum: ArrayBuffer,
-  signal: AbortSignal,
-): Promise<BrowserVadResult> {
+function runWorker(file: File, signal: AbortSignal): Promise<BrowserVadResult> {
   signal.throwIfAborted();
+  if (!file.size || file.size > maxVadBytes)
+    throw new Error("音声素材は100 MBまでです。");
   const worker = new Worker(new URL("./browserVad.worker.ts", import.meta.url), {
     type: "module",
   });
@@ -47,7 +67,7 @@ function runWorker(
     const timeout = setTimeout(
       () =>
         finish(() => reject(new Error("発話区間の検出が時間内に完了しませんでした。"))),
-      120_000,
+      15 * 60_000,
     );
     const finish = (complete: () => void) => {
       clearTimeout(timeout);
@@ -58,35 +78,10 @@ function runWorker(
     signal.addEventListener("abort", cancel, { once: true });
     worker.onerror = () =>
       finish(() => reject(new Error("発話区間を検出できませんでした。")));
-    worker.onmessage = (event: MessageEvent<{ segments?: [number, number][] }>) => {
-      if (!event.data.segments) {
-        finish(() => reject(new Error("発話区間を検出できませんでした。")));
-        return;
-      }
-      const segments = event.data.segments;
-      finish(() =>
-        resolve({
-          schema_version: 1,
-          method: "browser",
-          model: "silero-vad-legacy",
-          duration_ms: duration,
-          speech_ms: segments.reduce((total, [start, end]) => total + end - start, 0),
-          segment_count: segments.length,
-          segments,
-          source_sha256: Array.from(new Uint8Array(checksum), (byte) =>
-            byte.toString(16).padStart(2, "0"),
-          ).join(""),
-        }),
-      );
+    worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+      if ("result" in data) finish(() => resolve(data.result));
+      else finish(() => reject(new Error(data.error)));
     };
-    // Web Audio owns the decoded buffers. Copy before transferring buffers to the worker.
-    const pcm =
-      channels.length === 1
-        ? [channels[0].slice()]
-        : channels.map((channel) => channel.slice());
-    worker.postMessage({ samples, pcm, duration }, [
-      samples.buffer,
-      ...pcm.map(({ buffer }) => buffer),
-    ]);
+    worker.postMessage(file);
   });
 }
