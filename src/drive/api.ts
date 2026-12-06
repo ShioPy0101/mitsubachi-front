@@ -248,20 +248,36 @@ export function uploadFile(input: {
   return uploadFileWithProgress({ ...input, onProgress: input.onProgress });
 }
 
-async function uploadFileWithProgress(input: {
+export function uploadAiAudio(input: {
+  organizationId: number;
   file: File;
   name: string;
   parentId: number | null;
-  nameConflictAction?: "auto_rename";
-  uploadPolicy?: UploadResolutionPolicy;
-  operationId?: string;
-  signal?: AbortSignal;
-  organizationId: number | null;
-  uploadSessionId?: string;
-  clientUploadId?: string;
   onProgress: (progress: UploadProgress) => void;
-  onRequestId?: (requestId: string) => void;
-}): Promise<DriveItem> {
+}) {
+  return uploadFileWithProgress(
+    input,
+    `/api/v1/organizations/${input.organizationId}/ai_audio_uploads`,
+  );
+}
+
+async function uploadFileWithProgress(
+  input: {
+    file: File;
+    name: string;
+    parentId: number | null;
+    nameConflictAction?: "auto_rename";
+    uploadPolicy?: UploadResolutionPolicy;
+    operationId?: string;
+    signal?: AbortSignal;
+    organizationId: number | null;
+    uploadSessionId?: string;
+    clientUploadId?: string;
+    onProgress: (progress: UploadProgress) => void;
+    onRequestId?: (requestId: string) => void;
+  },
+  path = drivePath(input.organizationId),
+): Promise<DriveItem> {
   const form = new FormData();
   form.append("name", input.name);
   form.append("item_type", "file");
@@ -270,7 +286,7 @@ async function uploadFileWithProgress(input: {
   form.append("file", input.file);
 
   const csrfToken = await getCsrfToken();
-  const url = apiUrl(drivePath(input.organizationId));
+  const url = apiUrl(path);
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -60,6 +60,49 @@ describe("AppLayout organization navigation", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/organizations/2/drive");
     expect(screen.getByTestId("location")).not.toHaveTextContent("folder/99");
     expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("2");
+  });
+
+  it("shows the audio upload link only in the organization that grants it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        const allowed = url.endsWith("/organizations/1/feature_flags");
+        return Promise.resolve(
+          Response.json({
+            data: {
+              flags: { ai_material_management: allowed },
+              ai_materials: {
+                view: allowed,
+                upload: allowed,
+                split: false,
+                analyze: false,
+                search: false,
+              },
+            },
+          }),
+        );
+      }),
+    );
+    try {
+      renderLayout();
+      expect(
+        await screen.findByRole("link", { name: "音声素材アップロード" }),
+      ).toHaveAttribute("href", "/organizations/1/ai-materials");
+      fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
+        target: { value: "2" },
+      });
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("link", { name: "音声素材アップロード" }),
+        ).not.toBeInTheDocument();
+      });
+      expect(screen.getByRole("link", { name: "共有ドライブ" })).toHaveAttribute(
+        "href",
+        "/organizations/2/drive",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("shows organization management only for the current managed organization", () => {
