@@ -1,0 +1,89 @@
+.ai-audio-panel,
+.ai-drive-picker {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.ai-drive-picker {
+  border: 1px solid var(--color-border);
+  padding: 0.75rem;
+}
+
+.ai-audio-panel-heading,
+.ai-audio-sources > li,
+.ai-drive-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.ai-audio-sources {
+  list-style: none;
+  padding: 0;
+}
+
+.ai-audio-sources > li {
+  padding-block: 0.375rem;
+}
+
+.ai-drive-picker-item {
+  justify-content: flex-start;
+  min-height: 44px;
+}
+
+.ai-audio-drop-hint {
+  padding: 0.75rem;
+  border: 1px dashed var(--color-border);
+}
+
+.drive-ai-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+  gap: 1rem;
+  align-items: start;
+}
+
+.ai-audio-panel-mounted {
+  border-inline-start: 1px solid var(--color-border);
+  padding: 0.75rem;
+}
+
+.ai-audio-screen {
+  max-width: 50rem;
+  margin-inline: auto;
+  padding: 1rem;
+}
+
+.drive-page .ai-launch-mobile {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .drive-page .ai-launch-mobile {
+    display: inline-flex;
+  }
+
+  .drive-page .ai-launch-desktop,
+  .ai-audio-drop-hint {
+    display: none;
+  }
+
+  .drive-ai-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ai-audio-screen,
+  .ai-audio-panel-mounted {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-width: none;
+    background: var(--color-surface);
+  }
+}

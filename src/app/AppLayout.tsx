@@ -241,7 +241,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ
         </NavLink>
-        {organizationId && featureFlags.data?.ai_materials.upload ? (
+        {organizationId &&
+        (featureFlags.data?.ai_materials.upload ||
+          featureFlags.data?.ai_materials.split) ? (
           <NavLink
             to={`/organizations/${organizationId}/ai-materials`}
             onClick={onNavigate}

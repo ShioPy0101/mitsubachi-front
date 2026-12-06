@@ -33,6 +33,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 
 import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
+import { AudioMaterialPanel } from "../aiMaterials/AudioMaterialPanel";
+import { DRIVE_ITEM_MIME } from "../aiMaterials/audioJobs";
 import { AuthContext } from "../auth/AuthContext";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -52,6 +54,7 @@ import {
   type ExternalShare,
 } from "../externalShares/api";
 import { normalizeAppError, type AppError } from "../errors/appError";
+import { useOrganizationFlags } from "../featureFlags/api";
 import {
   bulkMove,
   bulkDelete,
@@ -86,7 +89,6 @@ import {
 import { UploadObservation } from "./uploadObservation";
 
 type DriveMode = "drive" | "trash";
-const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
 const DRIVE_OPEN_DISTANCE_THRESHOLD = 5;
 const FILE_LIST_INITIAL_VIEWPORT_HEIGHT = 640;
 const MENU_VIEWPORT_PADDING = 8;
@@ -161,6 +163,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     : (auth?.user?.organization?.id ?? null);
   const hasOrganization = organizationId == null || Number.isFinite(organizationId);
   const folderId = params.folderId ? Number(params.folderId) : null;
+  const [aiPanelOrganization, setAiPanelOrganization] = useState<number | null>(null);
+  const aiAccess = useOrganizationFlags(
+    mode === "drive" && hasOrganization ? organizationId : null,
+  ).data?.ai_materials;
+  const canOpenAi = organizationId !== null && (aiAccess?.upload || aiAccess?.split);
+  const aiPanelOpen = Boolean(canOpenAi && aiPanelOrganization === organizationId);
   const driveRootPath = driveUiPath(organizationId);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -1431,11 +1439,16 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       }
       const ids = selectedIds.includes(item.id) ? selectedIds : [item.id];
       setDraggingIds(ids);
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData(DRIVE_ITEM_MIME, JSON.stringify({ itemIds: ids }));
+      event.dataTransfer.effectAllowed = aiPanelOpen ? "copyMove" : "move";
+      event.dataTransfer.setData(
+        DRIVE_ITEM_MIME,
+        JSON.stringify(
+          aiPanelOpen ? { itemIds: ids, organizationId } : { itemIds: ids },
+        ),
+      );
       event.dataTransfer.setData("text/plain", `${ids.length}件を移動`);
     },
-    [mode, selectedIds],
+    [mode, selectedIds, aiPanelOpen, organizationId],
   );
 
   const endItemDrag = useCallback(() => {
@@ -1458,7 +1471,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     };
   }, []);
 
-  return (
+  const driveContent = (
     <section
       className={`drive-page ${isDraggingFiles ? "drag-active" : ""} ${
         selectedIds.length > 0 ? "has-selection" : ""
@@ -1520,6 +1533,25 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         <h1>
           {mode === "trash" ? "ゴミ箱" : (folderQuery.data?.name ?? "共有ドライブ")}
         </h1>
+        {canOpenAi ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              className="ai-launch-desktop"
+              aria-expanded={aiPanelOpen}
+              onClick={() => setAiPanelOrganization(organizationId)}
+            >
+              AI素材パネルを開く
+            </Button>
+            <Link
+              className="button button-secondary ai-launch-mobile"
+              to={`/organizations/${organizationId}/ai-materials`}
+            >
+              音声素材アップロード
+            </Link>
+          </>
+        ) : null}
       </div>
       {mode === "drive" ? (
         <form
@@ -2114,6 +2146,21 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         ) : null}
       </Modal>
     </section>
+  );
+  if (!aiPanelOpen || !aiAccess || organizationId === null) return driveContent;
+  return (
+    <div className="drive-ai-layout">
+      {driveContent}
+      <AudioMaterialPanel
+        key={organizationId}
+        organizationId={organizationId}
+        canUpload={aiAccess.upload}
+        canSplit={aiAccess.split}
+        visibleItems={items}
+        initialFolder={{ id: folderId, name: folderQuery.data?.name ?? "共有ドライブ" }}
+        onClose={() => setAiPanelOrganization(null)}
+      />
+    </div>
   );
 }
 

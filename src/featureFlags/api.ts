@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { useContext } from "react";
 import { z } from "zod";
 import { apiRequest } from "../api/client";
-import { useAuth } from "../auth/useAuth";
+import { AuthContext } from "../auth/AuthContext";
 
 const aiCapabilities = z.object({
   view: z.boolean(),
@@ -31,10 +32,10 @@ const adminPath = (organizationId: number) =>
   `${systemPrefix}/organizations/${organizationId}/feature_flags`;
 
 export function useOrganizationFlags(organizationId: number | null) {
-  const auth = useAuth();
+  const auth = useContext(AuthContext);
   return useQuery({
-    queryKey: ["organization-feature-flags", auth.user?.id, organizationId],
-    enabled: organizationId !== null && auth.status === "authenticated",
+    queryKey: ["organization-feature-flags", auth?.user?.id, organizationId],
+    enabled: organizationId !== null && auth?.status === "authenticated",
     retry: false,
     queryFn: async () => {
       const response = await apiRequest<unknown>(
