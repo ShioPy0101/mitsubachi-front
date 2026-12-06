@@ -74,7 +74,7 @@ it("uses the selected Drive segment and shows the persisted transcript and summa
   await user.click(screen.getByRole("button", { name: "文字起こし・要約" }));
   await user.click(await screen.findByRole("button", { name: "文字起こしを実行" }));
   expect(await screen.findByText("Platform one.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Geminiで要約" }));
+  await user.click(screen.getByRole("button", { name: "Geminiで命名・要約" }));
   expect(await screen.findByText("1番線の案内")).toBeInTheDocument();
   expect(requestDriveAudioAnalysis).toHaveBeenNthCalledWith(1, 2, 7, {
     operation: "transcription",
