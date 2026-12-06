@@ -60,7 +60,7 @@ it("uses the selected Drive segment and shows the persisted transcript and summa
           : null,
     };
     reply.data[0].analysis = saved;
-    return saved;
+    return Promise.resolve(saved);
   });
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
