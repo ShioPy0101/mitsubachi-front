@@ -12,7 +12,11 @@ import { FieldError } from "../components/FieldError";
 import { useToast } from "../components/ToastProvider";
 import { login, registerByInvite } from "./api";
 
-export const AUTH_RETURN_PATH_KEY = "mitsubachi.auth.returnPath";
+import {
+  AUTH_RETURN_PATH_KEY,
+  aiMaterialsReturnPath,
+  authReturnPath,
+} from "./returnPath";
 
 const authSchema = z.object({
   email: z.string().email("メールアドレスを入力してください。"),
@@ -64,7 +68,8 @@ export function LoginPage() {
       });
     },
   });
-  const returnPath = invitationReturnPathFrom(location.state);
+  const from = (location.state as { from?: { pathname?: unknown } } | null)?.from;
+  const returnPath = authReturnPath(from?.pathname);
 
   useEffect(() => {
     if (!returnPath) return;
@@ -79,9 +84,11 @@ export function LoginPage() {
         </div>
         <h1 id="auth-title">{mode === "login" ? "ログイン" : "招待コードで登録"}</h1>
         <p>
-          {returnPath
-            ? "ログイン後に招待確認画面へ戻ります。"
-            : "入力したメールアドレスに確認メールを送信します。"}
+          {returnPath && aiMaterialsReturnPath(returnPath)
+            ? "ログイン後にAI素材管理画面へ戻ります。"
+            : returnPath
+              ? "ログイン後に招待確認画面へ戻ります。"
+              : "入力したメールアドレスに確認メールを送信します。"}
         </p>
         <form
           onSubmit={(event) => {
@@ -159,12 +166,4 @@ export function LoginPage() {
       </section>
     </main>
   );
-}
-
-function invitationReturnPathFrom(state: unknown) {
-  const from = (state as { from?: { pathname?: unknown } } | null)?.from;
-  return typeof from?.pathname === "string" &&
-    from.pathname.startsWith("/organization-invitations/")
-    ? from.pathname
-    : null;
 }

@@ -1,4 +1,4 @@
-import { Link, Navigate, Outlet } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { API_BASE_URL } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
@@ -10,6 +10,7 @@ import {
   type Role,
 } from "./permissions";
 import { useAuth } from "./useAuth";
+import { aiMaterialsReturnPath } from "./returnPath";
 
 export function RequireAuth({
   admin = false,
@@ -21,6 +22,7 @@ export function RequireAuth({
   allowedRoles?: Role[];
 }) {
   const auth = useAuth();
+  const location = useLocation();
 
   if (auth.status === "checking") {
     return <LoadingIndicator label="認証状態を確認しています" />;
@@ -57,6 +59,13 @@ export function RequireAuth({
   }
 
   if (auth.status === "unauthenticated") {
+    const returnPath = aiMaterialsReturnPath(location.pathname);
+    if (returnPath) {
+      return (
+        <Navigate to="/login" replace state={{ from: { pathname: returnPath } }} />
+      );
+    }
+
     return (
       <main className="state-page" aria-live="polite">
         <section className="error-state session-expired-state" role="status">

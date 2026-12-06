@@ -89,6 +89,7 @@ export function FeatureFlagSettings({ organizationId }: { organizationId: number
                       <input
                         type="checkbox"
                         checked={flag.default_enabled}
+                        disabled={flag.key === "ai_material_management"}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           mutation.mutate(() =>
