@@ -8,35 +8,37 @@ self.onmessage = async ({ data: samples }: MessageEvent<Float32Array>) => {
     env.allowLocalModels = false;
     const wasm = env.backends.onnx.wasm;
     if (wasm) wasm.numThreads = 1;
-    const load = (device: "webgpu" | "wasm") =>
-      pipeline("automatic-speech-recognition", modelId, {
+    const recognize = async (device: "webgpu" | "wasm") => {
+      self.postMessage({ progress: "Whisperモデルを読み込んでいます。" });
+      const recognizer = await pipeline("automatic-speech-recognition", modelId, {
         device,
         dtype: "q8",
         revision: modelRevision,
       });
-    self.postMessage({ progress: "Whisperモデルを読み込んでいます。" });
-    let recognizer;
+      try {
+        self.postMessage({ progress: "端末で文字起こしを実行しています。" });
+        const output = await recognizer(samples, {
+          task: "transcribe",
+          chunk_length_s: 30,
+          stride_length_s: 4,
+        });
+        if (Array.isArray(output)) throw new Error("Unexpected transcription");
+        return output.text.trim();
+      } finally {
+        await recognizer.dispose();
+      }
+    };
+    let transcription: string;
     if ("gpu" in navigator) {
       try {
-        recognizer = await load("webgpu");
+        transcription = await recognize("webgpu");
       } catch {
-        recognizer = await load("wasm");
+        transcription = await recognize("wasm");
       }
     } else {
-      recognizer = await load("wasm");
+      transcription = await recognize("wasm");
     }
-    self.postMessage({ progress: "端末で文字起こしを実行しています。" });
-    try {
-      const output = await recognizer(samples, {
-        task: "transcribe",
-        chunk_length_s: 30,
-        stride_length_s: 4,
-      });
-      if (Array.isArray(output)) throw new Error("Unexpected transcription");
-      self.postMessage({ transcription: output.text.trim(), model: modelId });
-    } finally {
-      await recognizer.dispose();
-    }
+    self.postMessage({ transcription, model: modelId });
   } catch {
     self.postMessage({
       error:
