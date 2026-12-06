@@ -16,15 +16,6 @@ const maxSeconds = 300;
 const sampleRate = 16000;
 const limitMessage = "ブラウザで検出できる音声は32 MBかつ5分までです。";
 
-export function supportsBrowserVad() {
-  return (
-    typeof Worker !== "undefined" &&
-    typeof OfflineAudioContext !== "undefined" &&
-    typeof WebAssembly !== "undefined" &&
-    Boolean(globalThis.crypto?.subtle)
-  );
-}
-
 async function loadAudio(organizationId: number, itemId: number, signal: AbortSignal) {
   const response = await apiFetch(
     `/api/v1/organizations/${organizationId}/drive_items/${itemId}/stream`,
@@ -52,6 +43,7 @@ async function loadAudio(organizationId: number, itemId: number, signal: AbortSi
 async function checkDuration(blob: Blob, signal: AbortSignal) {
   const url = URL.createObjectURL(blob);
   const audio = new Audio();
+  let abort: (() => void) | undefined;
   try {
     audio.preload = "metadata";
     await new Promise<void>((resolve, reject) => {
@@ -59,7 +51,8 @@ async function checkDuration(blob: Blob, signal: AbortSignal) {
       audio.onloadedmetadata = () => resolve();
       audio.onerror = () =>
         reject(new Error("この音声を端末でデコードできませんでした。"));
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      abort = () => reject(new DOMException("Speech detection canceled", "AbortError"));
+      signal.addEventListener("abort", abort, { once: true });
       audio.src = url;
     });
     if (
@@ -70,6 +63,7 @@ async function checkDuration(blob: Blob, signal: AbortSignal) {
       throw new Error(limitMessage);
     }
   } finally {
+    if (abort) signal.removeEventListener("abort", abort);
     audio.removeAttribute("src");
     audio.load();
     URL.revokeObjectURL(url);
@@ -121,7 +115,8 @@ function runWorker(
     type: "module",
   });
   return new Promise((resolve, reject) => {
-    const cancel = () => finish(() => reject(signal.reason));
+    const cancel = () =>
+      finish(() => reject(new DOMException("Speech detection canceled", "AbortError")));
     const timeout = setTimeout(
       () =>
         finish(() => reject(new Error("発話区間の検出が時間内に完了しませんでした。"))),
