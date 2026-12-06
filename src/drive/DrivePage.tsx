@@ -163,7 +163,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     : (auth?.user?.organization?.id ?? null);
   const hasOrganization = organizationId == null || Number.isFinite(organizationId);
   const folderId = params.folderId ? Number(params.folderId) : null;
-  const [aiPanelOrganization, setAiPanelOrganization] = useState<number | null>(null);
   const organizationFlags = useOrganizationFlags(
     mode === "drive" && hasOrganization ? organizationId : null,
   ).data;
@@ -171,7 +170,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const canOpenAi =
     organizationId !== null &&
     (aiAccess?.upload || aiAccess?.split || aiAccess?.analyze);
-  const aiPanelOpen = Boolean(canOpenAi && aiPanelOrganization === organizationId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const aiPanelOpen = Boolean(canOpenAi && searchParams.get("audio") === "1");
+  function closeAiPanel() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("audio");
+    setSearchParams(next, { replace: true, preventScrollReset: true });
+  }
   const driveRootPath = driveUiPath(organizationId);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -183,7 +188,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const uploadProgressPatchesRef = useRef(new Map<string, Partial<UploadTask>>());
   const uploadProgressFlushTimerRef = useRef<number | null>(null);
   const uploadObservationRef = useRef<UploadObservation | null>(null);
-  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [viewMode, setViewMode] = useState<"files" | "media">("files");
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -1536,25 +1540,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         <h1>
           {mode === "trash" ? "ゴミ箱" : (folderQuery.data?.name ?? "共有ドライブ")}
         </h1>
-        {canOpenAi ? (
-          <>
-            <Button
-              type="button"
-              variant="secondary"
-              className="ai-launch-desktop"
-              aria-expanded={aiPanelOpen}
-              onClick={() => setAiPanelOrganization(organizationId)}
-            >
-              AI素材パネルを開く
-            </Button>
-            <Link
-              className="button button-secondary ai-launch-mobile"
-              to={`/organizations/${organizationId}/ai-materials`}
-            >
-              音声素材アップロード
-            </Link>
-          </>
-        ) : null}
       </div>
       {mode === "drive" ? (
         <form
@@ -2150,29 +2135,35 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       </Modal>
     </section>
   );
-  if (!aiPanelOpen || !aiAccess || organizationId === null) return driveContent;
   return (
-    <div className="drive-ai-layout">
+    <div
+      className={aiPanelOpen ? "drive-ai-layout has-audio-panel" : "drive-ai-layout"}
+    >
       {driveContent}
-      <AudioMaterialPanel
-        key={organizationId}
-        organizationId={organizationId}
-        canUpload={aiAccess.upload}
-        canSplit={aiAccess.split}
-        canAnalyze={
-          aiAccess.analyze &&
-          organizationFlags?.flags.audio_material_management === true &&
-          !!(
-            organizationFlags.flags.audio_browser_transcription ||
-            organizationFlags.flags.audio_cloud_transcription ||
-            organizationFlags.flags.audio_ai_summary
-          )
-        }
-        canBrowserVad={organizationFlags?.flags.audio_browser_vad === true}
-        visibleItems={items}
-        initialFolder={{ id: folderId, name: folderQuery.data?.name ?? "共有ドライブ" }}
-        onClose={() => setAiPanelOrganization(null)}
-      />
+      {aiPanelOpen && aiAccess && organizationId !== null ? (
+        <AudioMaterialPanel
+          key={organizationId}
+          organizationId={organizationId}
+          canUpload={aiAccess.upload}
+          canSplit={aiAccess.split}
+          canAnalyze={
+            aiAccess.analyze &&
+            organizationFlags?.flags.audio_material_management === true &&
+            !!(
+              organizationFlags.flags.audio_browser_transcription ||
+              organizationFlags.flags.audio_cloud_transcription ||
+              organizationFlags.flags.audio_ai_summary
+            )
+          }
+          canBrowserVad={organizationFlags?.flags.audio_browser_vad === true}
+          visibleItems={items}
+          initialFolder={{
+            id: folderId,
+            name: folderQuery.data?.name ?? "共有ドライブ",
+          }}
+          onClose={closeAiPanel}
+        />
+      ) : null}
     </div>
   );
 }

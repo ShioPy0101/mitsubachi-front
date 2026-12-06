@@ -3,7 +3,6 @@ import { Navigate, RouterProvider, createBrowserRouter } from "react-router-dom"
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import { createAppQueryClient } from "../api/queryClient";
-import { AudioUploadPage } from "../aiMaterials/AudioUploadPage";
 import { DriveItemAccessLogDetailPage } from "../admin/drive-item-access-logs/DriveItemAccessLogDetailPage";
 import { DriveItemAccessLogsPage } from "../admin/drive-item-access-logs/DriveItemAccessLogsPage";
 import { AiAuditPage } from "../admin/ai-audit/AiAuditPage";
@@ -67,7 +66,7 @@ const router = createBrowserRouter([
           { path: "/organizations/:organizationId/drive", element: <DrivePage /> },
           {
             path: "/organizations/:organizationId/ai-materials",
-            element: <AudioUploadPage />,
+            element: <Navigate to="../drive?audio=1" relative="path" replace />,
           },
           {
             path: "/organizations/:organizationId/drive/folder/:folderId",
