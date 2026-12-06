@@ -51,6 +51,10 @@ export function DriveAudioAnalysis({
   const invalidTranscript = saved?.transcription_invalid === true;
   const canCorrect = query.data?.available.summary === true;
   const correctionStatus = saved?.summary?.correction_status;
+  const correctedTranscript = saved?.corrected_transcription;
+  const showCorrection = Boolean(
+    correctedTranscript || canCorrect || (saved && saved.summary_state !== "idle"),
+  );
   const completedName =
     saved?.summary_state === "succeeded" ? selectionData?.name : null;
   useEffect(() => {
@@ -303,7 +307,7 @@ export function DriveAudioAnalysis({
       {saved?.error_code ? (
         <p role="alert">
           {saved.error_code === "analysis_limit"
-            ? "Geminiの利用上限に達しました。文字起こしの原文を表示しています。"
+            ? "Geminiの利用上限に達しました。"
             : "処理に失敗しました。必要な段階を再試行できます。"}
         </p>
       ) : null}
@@ -314,22 +318,37 @@ export function DriveAudioAnalysis({
       ) : null}
       {!invalidTranscript && saved?.transcription_state === "succeeded" ? (
         <>
-          <h3>文字起こし</h3>
-          <p>{saved.transcription_model}</p>
-          <p>
-            {saved.corrected_transcription ||
-              saved.transcription ||
-              "認識できた発話はありません。"}
-          </p>
-          {saved.corrected_transcription ? (
-            <details>
-              <summary>Whisperの原文</summary>
-              <p>{saved.transcription}</p>
-            </details>
-          ) : null}
-          {correctionStatus === "not_applied" ? (
-            <p role="status">鉄道補正を適用できなかったため、原文を表示しています。</p>
-          ) : null}
+          {showCorrection ? (
+            <>
+              <h3>文字起こし（Gemini補正後）</h3>
+              {correctedTranscript ? (
+                <p>{correctedTranscript}</p>
+              ) : !active(saved.summary_state) ? (
+                <p role="status">
+                  {!saved.transcription
+                    ? "認識できた発話はありません。"
+                    : correctionStatus === "non_transit"
+                      ? "鉄道放送と判定されなかったため、補正後の本文はありません。"
+                      : correctionStatus === "not_applied"
+                        ? "鉄道補正を適用できませんでした。"
+                        : "Gemini補正後の本文はまだありません。"}
+                </p>
+              ) : null}
+              {saved.transcription ? (
+                <details>
+                  <summary>Whisperの原文</summary>
+                  <p>{saved.transcription_model}</p>
+                  <p>{saved.transcription}</p>
+                </details>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <h3>文字起こし（Whisperの原文）</h3>
+              <p>{saved.transcription_model}</p>
+              <p>{saved.transcription || "認識できた発話はありません。"}</p>
+            </>
+          )}
         </>
       ) : null}
       {!invalidTranscript && saved?.summary ? (
