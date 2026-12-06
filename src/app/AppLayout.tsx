@@ -213,11 +213,17 @@ export function AppLayout() {
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
   const featureFlags = useOrganizationFlags(organizationId);
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
+  const onDrive = /^(?:\/organizations\/\d+)?\/drive(?:\/folder\/\d+)?\/?$/.test(
+    location.pathname,
+  );
+  const audioOpen =
+    onDrive && new URLSearchParams(location.search).get("audio") === "1";
   const trashPath = organizationId
     ? `/organizations/${organizationId}/trash`
     : "/trash";
@@ -243,13 +249,28 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </NavLink>
         {organizationId &&
         (featureFlags.data?.ai_materials.upload ||
-          featureFlags.data?.ai_materials.split) ? (
-          <NavLink
-            to={`/organizations/${organizationId}/ai-materials`}
-            onClick={onNavigate}
+          featureFlags.data?.ai_materials.split ||
+          featureFlags.data?.ai_materials.analyze) ? (
+          <button
+            type="button"
+            className="sidebar-action"
+            aria-expanded={audioOpen}
+            onClick={() => {
+              const search = new URLSearchParams(onDrive ? location.search : "");
+              if (audioOpen) search.delete("audio");
+              else search.set("audio", "1");
+              void navigate(
+                {
+                  pathname: onDrive ? location.pathname : drivePath,
+                  search: search.toString(),
+                },
+                { replace: onDrive, preventScrollReset: true },
+              );
+              onNavigate?.();
+            }}
           >
-            音声素材アップロード
-          </NavLink>
+            AI素材管理
+          </button>
         ) : null}
         <NavLink to={trashPath} onClick={onNavigate}>
           <Trash2 size={18} aria-hidden="true" />

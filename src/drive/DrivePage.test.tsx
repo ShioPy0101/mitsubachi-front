@@ -1631,6 +1631,46 @@ describe("DrivePage drag and drop upload", () => {
     });
   });
 
+  it("adds a Drive audio item to the drawer without moving or uploading it", async () => {
+    mocks.fetchDriveItems.mockResolvedValue([
+      { id: 41, parent_id: 42, name: "放送", item_type: "file", extension: "mp3" },
+    ]);
+    const { container, queryClient } = renderDrivePage(
+      "/organizations/13/drive/folder/42?audio=1",
+    );
+    queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
+      flags: {},
+      ai_materials: {
+        view: true,
+        upload: true,
+        split: true,
+        analyze: false,
+        search: false,
+      },
+    });
+    const drawer = await screen.findByRole("region", { name: "音声素材アップロード" });
+    const selection = await screen.findByLabelText("放送を選択");
+    fireEvent.click(selection);
+    const list = container.querySelector(".file-list-viewport")!;
+    list.scrollTop = 30;
+
+    const dataTransfer = driveItemDataTransfer();
+    fireEvent.dragStart(driveItemDragAreaByName("放送.mp3"), { dataTransfer });
+    fireEvent.drop(drawer, { dataTransfer });
+    expect(
+      within(drawer).getByRole("button", { name: /放送.*を取り除く/ }),
+    ).toBeInTheDocument();
+    expect(mocks.bulkMove).not.toHaveBeenCalled();
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "閉じる" }));
+    expect(drawer).not.toBeInTheDocument();
+    expect(screen.getByLabelText("放送を選択")).toBe(selection);
+    expect(selection).toBeChecked();
+    expect(container.querySelector(".file-list-viewport")).toBe(list);
+    expect(list.scrollTop).toBe(30);
+  });
+
   it("selects and clears every current item from the header checkbox", async () => {
     mocks.fetchDriveItems.mockResolvedValue([
       { id: 1, parent_id: null, name: "a", item_type: "file", extension: "txt" },

@@ -299,6 +299,7 @@ a {
 }
 
 .sidebar a,
+.sidebar .sidebar-action,
 .admin-tabs a {
   display: flex;
   align-items: center;
@@ -313,9 +314,20 @@ a {
 .sidebar a.active,
 .admin-tabs a.active,
 .sidebar a:hover,
+.sidebar .sidebar-action:hover,
+.sidebar .sidebar-action[aria-expanded="true"],
 .admin-tabs a:hover {
   color: var(--color-text-primary);
   background: var(--color-surface-hover);
+}
+
+.sidebar .sidebar-action {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
 .sidebar .nav-create {

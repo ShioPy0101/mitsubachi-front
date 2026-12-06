@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { UploadCloud } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
@@ -46,6 +47,7 @@ export function AudioMaterialPanel({
   onClose?: () => void;
 }) {
   const client = useQueryClient();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [sources, setSources] = useState<DraftSource[]>([]);
   const [destination, setDestination] = useState<Folder>(
     initialFolder ?? { id: null, name: "共有ドライブ" },
@@ -237,9 +239,21 @@ export function AudioMaterialPanel({
       </div>
       <p className="ai-audio-drop-hint">音声ファイルをここにドロップできます。</p>
       {canUpload ? (
-        <label className="field">
-          <span>端末の音声ファイル（MP3・WAV・FLAC）</span>
+        <div className="field">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submit.isPending}
+            onClick={() => fileInput.current?.click()}
+          >
+            <UploadCloud size={16} aria-hidden="true" />
+            端末のファイルを選択
+          </Button>
+          <span className="muted">MP3・WAV・FLAC</span>
           <input
+            ref={fileInput}
+            hidden
+            aria-label="端末の音声ファイル（MP3・WAV・FLAC）"
             type="file"
             multiple
             accept=".mp3,.wav,.flac"
@@ -249,7 +263,7 @@ export function AudioMaterialPanel({
               event.currentTarget.value = "";
             }}
           />
-        </label>
+        </div>
       ) : null}
       {canSplit ? (
         <Button

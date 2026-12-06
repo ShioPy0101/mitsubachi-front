@@ -62,7 +62,7 @@ describe("AppLayout organization navigation", () => {
     expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("2");
   });
 
-  it("shows the audio upload link only in the organization that grants it", async () => {
+  it("opens AI material management alongside the current folder only in an eligible organization", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string) => {
@@ -84,16 +84,24 @@ describe("AppLayout organization navigation", () => {
       }),
     );
     try {
-      renderLayout();
-      expect(
-        await screen.findByRole("link", { name: "音声素材アップロード" }),
-      ).toHaveAttribute("href", "/organizations/1/ai-materials");
+      renderLayout({ initialEntry: "/organizations/1/drive/folder/99?q=audio" });
+      const tab = await screen.findByRole("button", { name: "AI素材管理" });
+      fireEvent.click(tab);
+      expect(tab).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/organizations/1/drive/folder/99?q=audio&audio=1",
+      );
+      fireEvent.click(tab);
+      expect(tab).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByTestId("location").textContent).toEqual(
+        "/organizations/1/drive/folder/99?q=audio",
+      );
       fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
         target: { value: "2" },
       });
       await waitFor(() => {
         expect(
-          screen.queryByRole("link", { name: "音声素材アップロード" }),
+          screen.queryByRole("button", { name: "AI素材管理" }),
         ).not.toBeInTheDocument();
       });
       expect(screen.getByRole("link", { name: "共有ドライブ" })).toHaveAttribute(
@@ -233,5 +241,10 @@ function authUser(
 
 function LocationProbe() {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname}</div>;
+  return (
+    <div data-testid="location">
+      {location.pathname}
+      {location.search}
+    </div>
+  );
 }
