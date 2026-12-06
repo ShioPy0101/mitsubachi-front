@@ -222,6 +222,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const onDrive = /^(?:\/organizations\/\d+)?\/drive(?:\/folder\/\d+)?\/?$/.test(
     location.pathname,
   );
+  const audioOpen =
+    onDrive && new URLSearchParams(location.search).get("audio") === "1";
   const trashPath = organizationId
     ? `/organizations/${organizationId}/trash`
     : "/trash";
@@ -252,12 +254,11 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <button
             type="button"
             className="sidebar-action"
-            aria-expanded={
-              onDrive && new URLSearchParams(location.search).get("audio") === "1"
-            }
+            aria-expanded={audioOpen}
             onClick={() => {
               const search = new URLSearchParams(onDrive ? location.search : "");
-              search.set("audio", "1");
+              if (audioOpen) search.delete("audio");
+              else search.set("audio", "1");
               void navigate(
                 {
                   pathname: onDrive ? location.pathname : drivePath,
