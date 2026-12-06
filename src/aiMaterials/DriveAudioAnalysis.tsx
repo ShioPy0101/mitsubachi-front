@@ -207,7 +207,8 @@ export function DriveAudioAnalysis({
           ) : null}
           {query.data?.available.summary &&
           saved?.transcription &&
-          saved.summary_state !== "succeeded" ? (
+          (saved.summary_state !== "succeeded" ||
+            saved.summary?.filename_title === undefined) ? (
             <Button
               type="button"
               variant="secondary"

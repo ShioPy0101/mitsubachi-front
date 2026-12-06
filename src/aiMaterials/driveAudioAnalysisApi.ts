@@ -4,6 +4,7 @@ import type { BrowserTranscription } from "./browserTranscription";
 
 const state = z.enum(["idle", "queued", "running", "succeeded", "failed"]);
 const summary = z.object({
+  filename_title: z.string().nullable().optional(),
   summary: z.string(),
   category: z.string(),
   keywords: z.array(z.string()),
