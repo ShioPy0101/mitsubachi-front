@@ -13,14 +13,15 @@ vi.mock("./driveAudioAnalysisApi", () => ({
   requestDriveAudioAnalysis: vi.fn(),
 }));
 
+const usageWindow = {
+  membership_audio_ms: 0,
+  organization_audio_ms: 0,
+  membership: {},
+  organization: {},
+};
+
 it("uses the selected Drive segment and shows the persisted transcript and summary", async () => {
   type Reply = Awaited<ReturnType<typeof fetchDriveAudioAnalyses>>;
-  const window = {
-    membership_audio_ms: 0,
-    organization_audio_ms: 0,
-    membership: {},
-    organization: {},
-  };
   const reply: Reply = {
     data: [
       {
@@ -33,7 +34,7 @@ it("uses the selected Drive segment and shows the persisted transcript and summa
       },
     ],
     available: { browser_transcription: false, transcription: true, summary: true },
-    usage: { daily: window, monthly: window },
+    usage: { daily: usageWindow, monthly: usageWindow },
   };
 
   vi.mocked(fetchDriveAudioAnalyses).mockImplementation(() =>
@@ -84,4 +85,50 @@ it("uses the selected Drive segment and shows the persisted transcript and summa
     operation: "summary",
     segment_id: 41,
   });
+});
+
+it("offers a retry for an invalid saved browser transcript without offering Gemini", async () => {
+  vi.mocked(requestDriveAudioAnalysis).mockClear();
+  vi.mocked(fetchDriveAudioAnalyses).mockResolvedValue({
+    data: [
+      {
+        id: 41,
+        drive_item_id: 53,
+        name: "segment_001.mp3",
+        start_ms: 0,
+        end_ms: 3000,
+        analysis: {
+          transcription_state: "succeeded",
+          transcription_method: "browser",
+          transcription_model: "mock",
+          transcription_invalid: true,
+          transcription: null,
+          summary_state: "idle",
+          summary: null,
+          summary_model: null,
+          error_code: null,
+        },
+      },
+    ],
+    available: { browser_transcription: false, transcription: true, summary: true },
+    usage: { daily: usageWindow, monthly: usageWindow },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <DriveAudioAnalysis organizationId={2} jobId={7} />
+    </QueryClientProvider>,
+  );
+
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "文字起こし・要約" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "以前の端末文字起こしに異常",
+  );
+  expect(screen.getByRole("button", { name: "文字起こしを再試行" })).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Geminiで命名・要約" }),
+  ).not.toBeInTheDocument();
+  expect(requestDriveAudioAnalysis).not.toHaveBeenCalled();
 });
