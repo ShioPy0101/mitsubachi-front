@@ -53,6 +53,110 @@ const operations: Record<string, string> = {
   membership_settings: "ユーザー設定",
 };
 
+const failureSources = {
+  mitsubachi: "Mitsubachi",
+  gateway: "AI Gateway",
+  gemini: "Gemini",
+  workers_ai: "Workers AI",
+} as const;
+const failureDetails = z.object({
+  failure_source: z.enum(["mitsubachi", "gateway", "gemini", "workers_ai"]),
+  failure_code: z.string(),
+  provider_status: z.number().optional(),
+  gateway_status: z.number().optional(),
+  gateway_request_id: z.string().optional(),
+});
+const failureReasons: Record<string, string> = {
+  prepare_failed: "解析の準備に失敗",
+  save_failed: "解析結果の保存に失敗",
+  connection_failed: "Gatewayに接続できませんでした",
+  invalid_response: "Gatewayからの応答を読み取れませんでした",
+  gateway_http_error: "GatewayからHTTPエラーが返りました",
+  usage_limit: "Gatewayの使用量上限",
+  development_limit: "開発環境のリクエスト回数上限",
+  gateway_monthly_cost: "Gatewayの月額費用上限",
+  gateway_daily_gemini_calls: "GatewayのGemini日次呼び出し回数上限",
+  gateway_daily_audio: "Gatewayの日次音声時間上限",
+  gateway_rate: "Gatewayの毎分リクエスト数上限",
+  gateway_concurrency: "Gatewayの同時実行数上限",
+  gateway_duplicate_request: "Gatewayで処理中のリクエストと重複",
+  provider_limit: "提供元のリクエスト制限",
+  provider_error: "提供元で推論処理に失敗",
+  provider_safety_block: "提供元の安全性チェックで停止",
+  provider_timeout: "提供元の応答がタイムアウト",
+};
+
+type FailureDetails = z.infer<typeof failureDetails>;
+function InferenceFailureDetail({ failure }: { failure: FailureDetails }) {
+  return (
+    <>
+      <strong>{failureReasons[failure.failure_code] ?? "解析に失敗"}</strong>
+      {failure.provider_status !== undefined ? (
+        <div>提供元 HTTP {failure.provider_status}</div>
+      ) : null}
+      {failure.gateway_status !== undefined ? (
+        <div>Gateway HTTP {failure.gateway_status}</div>
+      ) : null}
+      {failure.gateway_request_id ? (
+        <div>リクエストID {failure.gateway_request_id}</div>
+      ) : null}
+    </>
+  );
+}
+
+const usageLimit = z.object({
+  limit_scope: z.enum(["system", "organization", "membership"]),
+  limit_period: z.enum(["daily", "monthly"]),
+  limit_unit: z.enum(["estimated_cost_micro_usd", "audio_ms", "request_count"]),
+  limit_maximum: z.number(),
+  limit_used: z.number().optional(),
+  limit_requested: z.number(),
+});
+
+function UsageLimitDetail({ details }: { details: Record<string, unknown> }) {
+  const parsed = usageLimit.safeParse(details);
+  if (!parsed.success) return <>拒否時の上限種別は未記録です</>;
+
+  const limit = parsed.data;
+  const scope = {
+    system: "システム全体",
+    organization: "組織",
+    membership: "ユーザー",
+  }[limit.limit_scope];
+  const period = limit.limit_period === "daily" ? "日次" : "月次";
+  const measure = {
+    estimated_cost_micro_usd: "費用",
+    audio_ms: "音声時間",
+    request_count: "リクエスト回数",
+  }[limit.limit_unit];
+  function amount(value: number) {
+    switch (limit.limit_unit) {
+      case "estimated_cost_micro_usd":
+        return `${(value / 1_000_000).toLocaleString("ja-JP", { maximumFractionDigits: 6 })} USD`;
+      case "audio_ms":
+        return `${(value / 1000).toLocaleString("ja-JP", { maximumFractionDigits: 3 })}秒`;
+      case "request_count":
+        return `${value.toLocaleString("ja-JP")}回`;
+    }
+  }
+
+  return (
+    <>
+      <strong>
+        {scope}の{period}
+        {measure}上限
+      </strong>
+      <div>
+        上限 {amount(limit.limit_maximum)}
+        {limit.limit_used === undefined
+          ? ""
+          : ` · 計上済み ${amount(limit.limit_used)}`}
+        {` · 今回の予約 ${amount(limit.limit_requested)}`}
+      </div>
+    </>
+  );
+}
+
 export function AiAuditPage() {
   const org = adminOrganizationIdFromParam(useParams().organizationId);
   const [params] = useSearchParams();
@@ -94,33 +198,54 @@ export function AiAuditPage() {
                   <th>ユーザーID</th>
                   <th>操作</th>
                   <th>結果</th>
+                  <th>発生元</th>
                   <th>ジョブID</th>
                   <th>解析ID</th>
                   <th>詳細</th>
                 </tr>
               </thead>
               <tbody>
-                {data.map((row) => (
-                  <tr key={row.id}>
-                    <td>{formatCompactDateTime(row.created_at)}</td>
-                    <td>{row.organization_id ?? "—"}</td>
-                    <td>{row.actor_user_id ?? "—"}</td>
-                    <td>{operations[row.operation] ?? row.operation}</td>
-                    <td>{events[row.event] ?? row.event}</td>
-                    <td>{row.audio_job_id ?? "—"}</td>
-                    <td>{row.analysis_id ?? "—"}</td>
-                    <td>
-                      {Object.keys(row.details).length ? (
-                        <details>
-                          <summary>詳細</summary>
-                          <pre>{JSON.stringify(row.details, null, 2)}</pre>
-                        </details>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {data.map((row) => {
+                  const failure = failureDetails.safeParse(row.details);
+                  const budgetRejection =
+                    !failure.success &&
+                    (row.event === "usage_rejected" ||
+                      row.details.reason === "analysis_limit");
+                  return (
+                    <tr key={row.id}>
+                      <td>{formatCompactDateTime(row.created_at)}</td>
+                      <td>{row.organization_id ?? "—"}</td>
+                      <td>{row.actor_user_id ?? "—"}</td>
+                      <td>{operations[row.operation] ?? row.operation}</td>
+                      <td>{events[row.event] ?? row.event}</td>
+                      <td>
+                        {failure.success
+                          ? failureSources[failure.data.failure_source]
+                          : budgetRejection
+                            ? "Mitsubachi"
+                            : row.event === "failed"
+                              ? "未記録"
+                              : "—"}
+                      </td>
+                      <td>{row.audio_job_id ?? "—"}</td>
+                      <td>{row.analysis_id ?? "—"}</td>
+                      <td>
+                        {failure.success ? (
+                          <InferenceFailureDetail failure={failure.data} />
+                        ) : budgetRejection ? (
+                          <UsageLimitDetail details={row.details} />
+                        ) : Object.keys(row.details).length ? (
+                          <details>
+                            <summary>詳細</summary>
+                            <pre>{JSON.stringify(row.details, null, 2)}</pre>
+                          </details>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
