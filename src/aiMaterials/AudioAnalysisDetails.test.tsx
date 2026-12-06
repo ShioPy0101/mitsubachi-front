@@ -6,7 +6,7 @@ import { fetchDriveAudioDetails } from "./driveAudioAnalysisApi";
 
 vi.mock("./driveAudioAnalysisApi", () => ({ fetchDriveAudioDetails: vi.fn() }));
 
-it("shows saved Gemini text and title while keeping the recognized text in its own disclosure", async () => {
+it("shows the corrected text and title without displaying the original or provider names", async () => {
   vi.mocked(fetchDriveAudioDetails).mockResolvedValue({
     transcription_method: "browser",
     transcription_state: "succeeded",
@@ -34,8 +34,7 @@ it("shows saved Gemini text and title while keeping the recognized text in its o
 
   expect(await screen.findByText("東京です。")).toBeInTheDocument();
   expect(screen.getByText("東京の案内")).toBeInTheDocument();
-  expect(screen.getByText("東経です").closest("details")).toContainElement(
-    screen.getByText("音声認識の原文"),
-  );
+  expect(screen.queryByText("東経です")).not.toBeInTheDocument();
+  expect(screen.queryByText("Gemini")).not.toBeInTheDocument();
   expect(fetchDriveAudioDetails).toHaveBeenCalledWith(13, 24);
 });

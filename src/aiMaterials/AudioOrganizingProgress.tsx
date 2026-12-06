@@ -1,23 +1,68 @@
-import { ChevronUp, Minus, X } from "lucide-react";
+import { Check, LoaderCircle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "../components/Button";
-import { IconButton } from "../components/IconButton";
 import type { AudioJob } from "./audioJobs";
-import type { useAudioOrganizing } from "./useAudioOrganizing";
+import { audioJobActive, type useAudioOrganizing } from "./useAudioOrganizing";
 import "./audioOrganizing.css";
 
-function stage(job: AudioJob, failure: string | undefined) {
-  if (job.state === "queued") return "分割待ち";
-  if (job.state === "running") return "音声を分割中";
-  if (job.state === "failed") return "音声の分割に失敗";
-  if (job.analysis_running) return "文字起こし・Gemini補正中";
-  if (failure || job.failed_count) return "一部の解析に失敗";
-  if (
-    job.processing_options?.transcription === "browser" &&
-    (job.analyzed_count ?? 0) < (job.generated_count ?? 0)
-  )
-    return "端末での解析待ち";
-  return "完了";
+const labels = ["発話検出", "素材分割", "文字起こし", "自動命名"];
+
+function AudioSteps({ job }: { job: AudioJob }) {
+  const total = job.generated_count ?? 0;
+  const transcribed = job.transcribed_count ?? 0;
+  const named = job.naming_count ?? 0;
+  const detectionDone =
+    job.processing_options?.detection === "browser_vad" ||
+    job.split_stage === "generating" ||
+    job.state === "completed";
+  const phase =
+    job.state === "queued" || job.state === "running"
+      ? detectionDone
+        ? 1
+        : 0
+      : transcribed < total
+        ? 2
+        : 3;
+  const running = audioJobActive(job);
+  return (
+    <ol className="audio-organizing-steps" aria-label="処理工程">
+      {labels.map((label, index) => {
+        const optional =
+          (index === 2 && job.processing_options?.transcription === "none") ||
+          (index === 3 && !job.processing_options?.gemini);
+        const skipped =
+          optional || (job.state === "completed" && total === 0 && index > 0);
+        const completed = [
+          detectionDone,
+          job.state === "completed",
+          total > 0 && transcribed === total,
+          total > 0 && named === total,
+        ];
+        const done = !skipped && completed[index];
+        const active = running && index === phase && !skipped && !done;
+        const count =
+          total > 0 && index >= 2 && !skipped
+            ? `（${index === 2 ? transcribed : named} / ${total}件）`
+            : "";
+        return (
+          <li key={label} aria-current={active ? "step" : undefined}>
+            {done ? (
+              <Check size={14} aria-hidden="true" />
+            ) : active ? (
+              <LoaderCircle size={14} className="spin" aria-hidden="true" />
+            ) : null}
+            <span>
+              {label}
+              {count}
+              <span className="visually-hidden">
+                {done ? " 完了" : active ? " 処理中" : skipped ? " 対象外" : ""}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 export function AudioOrganizingProgress({
@@ -29,6 +74,7 @@ export function AudioOrganizingProgress({
 }) {
   const {
     jobs,
+    detecting,
     working,
     visibility,
     setVisibility,
@@ -38,52 +84,64 @@ export function AudioOrganizingProgress({
     retry,
     busy,
   } = controller;
-  if (!jobs.length && !sourceFailures.length && !working && !busy) return null;
+  if (!jobs.length && !sourceFailures.length && !detecting && !working && !busy)
+    return null;
   if (visibility === "closed")
     return (
-      <div className="audio-organizing-launcher">
+      <div className="upload-progress-actions">
         <Button
           type="button"
           variant="secondary"
           onClick={() => setVisibility("expanded")}
         >
-          AI素材整理の進捗を開く
+          詳細を表示
         </Button>
       </div>
     );
+  const expanded = visibility === "expanded";
+  const completed = jobs.filter(
+    (job) => !audioJobActive(job) || !!localFailures[job.id],
+  ).length;
+  const summary = `${completed} / ${jobs.length + sourceFailures.length} 件処理済み`;
   return (
     <section
-      className="audio-organizing-progress upload-progress"
+      className={`upload-progress${expanded ? "" : " upload-progress-compact"}`}
       aria-label="AI素材整理の進捗"
     >
-      <header className="upload-progress-header">
-        <h2>AI素材整理の進捗</h2>
-        <div className="row-actions">
-          <IconButton
-            label={visibility === "expanded" ? "最小化" : "進捗を展開"}
-            onClick={() =>
-              setVisibility(visibility === "expanded" ? "minimized" : "expanded")
-            }
-          >
-            {visibility === "expanded" ? (
-              <Minus size={16} aria-hidden="true" />
-            ) : (
-              <ChevronUp size={16} aria-hidden="true" />
-            )}
-          </IconButton>
-          <IconButton label="進捗を閉じる" onClick={() => setVisibility("closed")}>
-            <X size={16} aria-hidden="true" />
-          </IconButton>
-        </div>
-      </header>
-      {visibility === "expanded" ? (
+      {expanded ? (
         <>
-          {working ? <p role="status">{working}</p> : null}
-          <ul className="audio-organizing-jobs">
+          <div className="upload-progress-header">
+            <div>
+              <h2>AI素材整理の進捗</h2>
+              <span>{summary}</span>
+            </div>
+            <div className="upload-progress-actions">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setVisibility("minimized")}
+              >
+                最小化
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setVisibility("closed")}
+              >
+                閉じる
+              </Button>
+            </div>
+          </div>
+          {(detecting || working) && (
+            <p role="status">{[detecting, working].filter(Boolean).join(" · ")}</p>
+          )}
+          <ul>
             {sourceFailures.map(({ item, reason }) => (
               <li key={`source-${item.id}`}>
-                <strong>{item.name}</strong>
-                <p role="alert">{reason}</p>
+                <div>
+                  <strong>{item.name}</strong>
+                  <span role="alert">{reason}</span>
+                </div>
                 <Button
                   type="button"
                   variant="secondary"
@@ -96,15 +154,26 @@ export function AudioOrganizingProgress({
             ))}
             {jobs.map((job) => {
               const failure = localFailures[job.id];
+              const empty =
+                job.state === "completed" && (job.generated_count ?? 0) === 0;
+              const failed =
+                job.state === "failed" || (job.failed_count ?? 0) > 0 || !!failure;
               return (
                 <li key={job.id}>
-                  <strong>{job.source_name ?? `音声 ${job.source_id}`}</strong>
-                  <p>
-                    {stage(job, failure)} · 素材 {job.generated_count ?? 0}件 · 解析済み{" "}
-                    {job.analyzed_count ?? 0}件
-                  </p>
-                  {failure ? <p role="alert">{failure}</p> : null}
-                  <div className="row-actions">
+                  <div>
+                    <strong>{job.source_name ?? `音声 ${job.source_id}`}</strong>
+                    {empty ? (
+                      <span>
+                        発話区間が見つかりませんでした。素材は生成されていません。
+                      </span>
+                    ) : null}
+                    {failed ? (
+                      <span role="alert">
+                        {failure ?? "一部の処理に失敗しました。"}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="upload-progress-actions">
                     {job.output_folder_id && (
                       <Link
                         to={`/organizations/${organizationId}/drive/folder/${job.output_folder_id}`}
@@ -112,9 +181,7 @@ export function AudioOrganizingProgress({
                         生成先を開く
                       </Link>
                     )}
-                    {job.state === "failed" ||
-                    (job.failed_count ?? 0) > 0 ||
-                    failure ? (
+                    {failed && (
                       <Button
                         type="button"
                         variant="secondary"
@@ -123,14 +190,31 @@ export function AudioOrganizingProgress({
                       >
                         再試行
                       </Button>
-                    ) : null}
+                    )}
                   </div>
+                  <AudioSteps job={job} />
                 </li>
               );
             })}
           </ul>
         </>
-      ) : null}
+      ) : (
+        <>
+          <div>
+            <h2>AI素材整理の進捗</h2>
+            <span>{summary}</span>
+          </div>
+          <div className="upload-progress-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setVisibility("expanded")}
+            >
+              詳細を表示
+            </Button>
+          </div>
+        </>
+      )}
     </section>
   );
 }

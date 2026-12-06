@@ -1661,7 +1661,7 @@ describe("DrivePage drag and drop upload", () => {
         return Promise.resolve([job]);
       });
       const { queryClient } = renderDrivePage("/organizations/13/drive/folder/42");
-      queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
+      queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
         audio_organizing: {
           detection: "silence",
           transcription: "none",
@@ -1702,6 +1702,77 @@ describe("DrivePage drag and drop upload", () => {
     },
   );
 
+  it("uploads through the normal Drive endpoint before organizing an AI intake file", async () => {
+    mocks.fetchAudioJobs.mockResolvedValue([]);
+    mocks.queueAudioJobs.mockResolvedValue([]);
+    mocks.uploadFile.mockResolvedValue({
+      id: 99,
+      name: "新しい音声",
+      item_type: "file",
+      extension: "wav",
+    });
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      ai_materials: { upload: true },
+      audio_organizing: { detection: "silence", transcription: "none", gemini: false },
+    });
+    const input = await screen.findByLabelText("AI素材を選択");
+    expect(input).toHaveAttribute("accept", ".mp3,.wav,.flac");
+    fireEvent.change(input, {
+      target: { files: [new File(["wav"], "new.wav", { type: "audio/wav" })] },
+    });
+    await waitFor(() =>
+      expect(mocks.queueAudioJobs).toHaveBeenCalledWith(
+        13,
+        [99],
+        null,
+        expect.any(String),
+        undefined,
+        true,
+      ),
+    );
+    expect(mocks.uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({ organizeAfterUpload: true }),
+    );
+  });
+
+  it("keeps a different audio file actionable while hiding a duplicate and explains zero-output jobs", async () => {
+    mocks.fetchDriveItems.mockResolvedValue([
+      { id: 41, name: "確認中", item_type: "file", extension: "mp3" },
+      { id: 42, name: "まだ未処理", item_type: "file", extension: "mp3" },
+    ]);
+    mocks.fetchAudioJobs.mockResolvedValue([
+      {
+        id: 51,
+        source_id: 41,
+        source_name: "確認中",
+        state: "running",
+        processing_options: { transcription: "none", gemini: false },
+        generated_count: 0,
+      },
+      {
+        id: 50,
+        source_id: 40,
+        source_name: "環境音",
+        state: "completed",
+        processing_options: { transcription: "none", gemini: false },
+        generated_count: 0,
+      },
+    ]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      audio_organizing: { detection: "silence", transcription: "none", gemini: false },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "詳細を表示" }));
+    expect(await screen.findByText(/素材は生成されていません/)).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    const first = await screen.findByRole("button", { name: "確認中の操作メニュー" });
+    fireEvent.click(first);
+    expect(screen.getByRole("menuitem", { name: "AIで素材を整理" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "まだ未処理の操作メニュー" }));
+    expect(screen.getByRole("menuitem", { name: "AIで素材を整理" })).toBeEnabled();
+  });
+
   it("disables audio organizing for a mixed selection and explains why", async () => {
     mocks.fetchDriveItems.mockResolvedValue([
       { id: 41, name: "放送", item_type: "file", extension: "mp3" },
@@ -1709,7 +1780,7 @@ describe("DrivePage drag and drop upload", () => {
     ]);
     mocks.fetchAudioJobs.mockResolvedValue([]);
     const { queryClient } = renderDrivePage("/organizations/13/drive");
-    queryClient.setQueryData(["organization-feature-flags", undefined, 13], {
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
       audio_organizing: { detection: "silence", transcription: "none", gemini: false },
     });
     fireEvent.click(await screen.findByLabelText("放送を選択"));

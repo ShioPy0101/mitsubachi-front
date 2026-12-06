@@ -222,6 +222,7 @@ export function uploadFile(input: {
   parentId: number | null;
   nameConflictAction?: "auto_rename";
   uploadPolicy?: UploadResolutionPolicy;
+  organizeAfterUpload?: boolean;
   operationId?: string;
   signal?: AbortSignal;
   organizationId: number | null;
@@ -268,6 +269,7 @@ async function uploadFileWithProgress(
     parentId: number | null;
     nameConflictAction?: "auto_rename";
     uploadPolicy?: UploadResolutionPolicy;
+    organizeAfterUpload?: boolean;
     operationId?: string;
     signal?: AbortSignal;
     organizationId: number | null;
@@ -346,9 +348,11 @@ function appendUploadResolutionFields(
   input: {
     nameConflictAction?: "auto_rename";
     uploadPolicy?: UploadResolutionPolicy;
+    organizeAfterUpload?: boolean;
     operationId?: string;
   },
 ) {
+  if (input.organizeAfterUpload) form.append("organize_after_upload", "true");
   if (input.uploadPolicy) {
     form.append("upload_policy", JSON.stringify(input.uploadPolicy));
   }

@@ -4,6 +4,7 @@ import {
   Moon,
   PlusCircle,
   Shield,
+  Sparkles,
   Sun,
   Trash2,
   UploadCloud,
@@ -11,10 +12,11 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { adminKeys, fetchOrganization } from "../admin/api";
+import { useAudioPreferences } from "../aiMaterials/audioPreferences";
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
 import { canUseAdmin, canUseSystemAdmin } from "../auth/permissions";
@@ -231,6 +233,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
+  const audio = useAudioPreferences(organizationId).data;
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
@@ -254,6 +257,29 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <UploadCloud size={18} aria-hidden="true" />
           新規アップロード
         </NavLink>
+        {audio?.audio_organizing && audio.ai_materials.upload ? (
+          <Link
+            to={{
+              pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
+                location.pathname,
+              )
+                ? location.pathname
+                : drivePath,
+              search: "?audioUpload=1",
+            }}
+            onClick={(event) => {
+              const input = document.getElementById("drive-ai-upload");
+              if (input instanceof HTMLInputElement) {
+                event.preventDefault();
+                input.click();
+              }
+              onNavigate?.();
+            }}
+          >
+            <Sparkles size={18} aria-hidden="true" />
+            AI素材アップロード
+          </Link>
+        ) : null}
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ
         </NavLink>

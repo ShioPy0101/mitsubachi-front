@@ -48,18 +48,6 @@ export function AudioAnalysisDetails({
             </dd>
           </>
         )}
-        {result.transcription_model && (
-          <>
-            <dt>音声認識モデル</dt>
-            <dd>{result.transcription_model}</dd>
-          </>
-        )}
-        {result.summary_model && (
-          <>
-            <dt>補正・命名モデル</dt>
-            <dd>{result.summary_model}</dd>
-          </>
-        )}
         {result.summary?.filename_title && (
           <>
             <dt>AI生成タイトル</dt>
@@ -73,14 +61,8 @@ export function AudioAnalysisDetails({
           </>
         )}
       </dl>
-      <h4>文字起こし（Gemini補正後）</h4>
-      <p>{result.corrected_transcription ?? "補正済みの本文はありません。"}</p>
-      {result.transcription && (
-        <details>
-          <summary>音声認識の原文</summary>
-          <p>{result.transcription}</p>
-        </details>
-      )}
+      <h4>文字起こし</h4>
+      <p>{result.corrected_transcription ?? "表示できる文字起こしはありません。"}</p>
     </section>
   );
 }

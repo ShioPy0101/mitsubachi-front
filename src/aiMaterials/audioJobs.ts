@@ -7,6 +7,10 @@ export const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
 export const MAX_AUDIO_SOURCES = 20;
 const audioExtensions = /^(mp3|wav|flac)$/i;
 
+export const audioFileAccept = ".mp3,.wav,.flac";
+export const isSupportedAudioFile = (file: File) =>
+  audioExtensions.test(file.name.match(/\.([^.]+)$/)?.[1] ?? "");
+
 export function isAudioItem(item: DriveItem) {
   return (
     item.item_type === "file" &&
@@ -26,12 +30,16 @@ const jobSchema = z.object({
   output_folder_id: z.number().nullable(),
   processing_options: z
     .object({
+      detection: z.enum(["silence", "browser_vad"]).optional(),
       transcription: z.enum(["none", "browser", "cloud"]),
       gemini: z.boolean(),
     })
     .nullish(),
+  split_stage: z.enum(["detecting", "generating"]).nullish(),
   generated_count: z.number().optional(),
   analyzed_count: z.number().optional(),
+  transcribed_count: z.number().optional(),
+  naming_count: z.number().optional(),
   failed_count: z.number().optional(),
   analysis_running: z.boolean().optional(),
 });

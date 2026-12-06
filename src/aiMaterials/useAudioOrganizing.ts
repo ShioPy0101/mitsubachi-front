@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DriveItem } from "../api/schemas";
 import { useToast } from "../components/ToastProvider";
 import { driveKeys } from "../drive/api";
@@ -16,12 +16,18 @@ import {
 } from "./driveAudioAnalysisApi";
 import type { BrowserVadResult } from "./browserVad";
 
+export const audioJobActive = (job: AudioJob) =>
+  job.state === "queued" ||
+  job.state === "running" ||
+  !!job.analysis_running ||
+  browserPending(job);
+
 function browserPending(job: AudioJob) {
   return (
     job.state === "completed" &&
     job.processing_options?.transcription === "browser" &&
     !job.analysis_running &&
-    (job.generated_count ?? 0) > (job.analyzed_count ?? 0) + (job.failed_count ?? 0)
+    (job.generated_count ?? 0) > (job.transcribed_count ?? job.analyzed_count ?? 0)
   );
 }
 
@@ -36,6 +42,13 @@ export function useAudioOrganizing(
     "closed",
   );
   const [working, setWorking] = useState<string>();
+  const [detecting, setDetecting] = useState<string>();
+  const [pendingSources, setPendingSources] = useState<{
+    org: number;
+    ids: number[];
+  }>();
+  const starting = useRef(new Set<number>());
+  const submissions = useRef<Promise<unknown>>(Promise.resolve());
   const scope = useRef<AbortController | null>(null);
   const attempted = useRef(new Set<number>());
   const refreshed = useRef(new Map<number, string>());
@@ -49,6 +62,8 @@ export function useAudioOrganizing(
     const abort = new AbortController();
     scope.current = abort;
     attempted.current.clear();
+    starting.current.clear();
+    submissions.current = Promise.resolve();
     refreshed.current.clear();
     browserBusy.current = false;
     return () => abort.abort();
@@ -72,21 +87,28 @@ export function useAudioOrganizing(
   });
 
   const start = useMutation({
-    mutationFn: async (items: DriveItem[]) => {
-      if (!org || !options || !scope.current) return;
-      const { signal } = scope.current;
+    mutationFn: async ({
+      items,
+      signal,
+    }: {
+      items: DriveItem[];
+      signal: AbortSignal;
+    }) => {
+      if (!org || !options) return;
+      signal.throwIfAborted();
       setVisibility("expanded");
       setSourceFailures((previous) =>
         previous.filter(({ item }) => !items.some(({ id }) => id === item.id)),
       );
-      try {
+      const submit = async () => {
+        signal.throwIfAborted();
         let results: Record<number, BrowserVadResult> | undefined;
         const accepted: DriveItem[] = [];
         if (options.detection === "browser_vad") {
           const { detectBrowserSpeech } = await import("./browserVad");
           results = {};
           for (const item of items) {
-            setWorking(`${item.name}の発話区間を検出中`);
+            setDetecting(`${item.name}の発話区間を検出中`);
             try {
               results[item.id] = await detectBrowserSpeech(
                 org,
@@ -110,7 +132,7 @@ export function useAudioOrganizing(
           accepted.push(...items);
         }
         if (!accepted.length) return;
-        setWorking("音声素材整理を登録中");
+        setDetecting("音声素材整理を登録中");
         signal.throwIfAborted();
         const submitted = await queueAudioJobs(
           org,
@@ -125,8 +147,18 @@ export function useAudioOrganizing(
           ...previous.filter((job) => !submitted.some(({ id }) => id === job.id)),
         ]);
         void client.invalidateQueries({ queryKey: key });
+      };
+      // 新規アップロードが複数同時に終わっても、発話検出Workerは一度に1件実行する。
+      const next = submissions.current.then(submit, submit);
+      submissions.current = next;
+      try {
+        await next;
       } finally {
-        if (!signal.aborted) setWorking(undefined);
+        if (!signal.aborted) {
+          for (const { id } of items) starting.current.delete(id);
+          if (org !== null) setPendingSources({ org, ids: [...starting.current] });
+          setDetecting(undefined);
+        }
       }
     },
     onError: (error) => {
@@ -134,6 +166,21 @@ export function useAudioOrganizing(
         toast.show({ tone: "danger", message: error.message });
     },
   });
+
+  const submit = start.mutate;
+  const startOrganizing = useCallback(
+    (items: DriveItem[]) => {
+      const signal = scope.current?.signal;
+      if (org === null || !options || !signal || signal.aborted) return;
+      const next = items.filter(({ id }) => !starting.current.has(id));
+      if (!next.length) return;
+      for (const { id } of next) starting.current.add(id);
+      setPendingSources({ org, ids: [...starting.current] });
+      setVisibility("expanded");
+      submit({ items: next, signal });
+    },
+    [org, options, submit],
+  );
 
   const runBrowser = async (
     organization: number,
@@ -150,7 +197,7 @@ export function useAudioOrganizing(
         drive_item_id,
         "ja",
         signal,
-        (message) => setWorking(`${name} ${message}`),
+        () => setWorking(`${name}を文字起こし中`),
       );
       signal.throwIfAborted();
       await requestDriveAudioAnalysis(organization, job.id, {
@@ -196,7 +243,7 @@ export function useAudioOrganizing(
   useEffect(() => {
     if (org === null || !options || !jobs.data) return;
     for (const job of jobs.data) {
-      const state = `${job.output_folder_id ?? ""}:${job.analyzed_count ?? 0}`;
+      const state = `${job.output_folder_id ?? ""}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}`;
       if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
         refreshed.current.set(job.id, state);
         void client.invalidateQueries({ queryKey: driveKeys.all(org) });
@@ -262,7 +309,12 @@ export function useAudioOrganizing(
       ({ organizationId }) => organizationId === org,
     ),
     jobs: jobs.data ?? [],
-    start: start.mutate,
+    start: startOrganizing,
+    activeSources: new Set([
+      ...(pendingSources?.org === org ? (pendingSources?.ids ?? []) : []),
+      ...(jobs.data ?? []).filter(audioJobActive).map(({ source_id }) => source_id),
+    ]),
+    detecting,
     retry: retry.mutate,
     busy: start.isPending || retry.isPending || advance.isPending,
     visibility,
