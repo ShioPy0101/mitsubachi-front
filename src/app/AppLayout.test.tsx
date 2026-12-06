@@ -113,6 +113,35 @@ describe("AppLayout organization navigation", () => {
     }
   });
 
+  it("offers the AI entry in an enabled organization even without member operations", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            data: {
+              flags: { ai_material_management: true },
+              ai_materials: {
+                view: false,
+                upload: false,
+                split: false,
+                analyze: false,
+                search: false,
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    try {
+      renderLayout({ user: authUser({ role: "system_admin" }) });
+      fireEvent.click(await screen.findByRole("button", { name: "AI素材管理" }));
+      expect(screen.getByTestId("location")).toHaveTextContent("?audio=1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows organization management only for the current managed organization", () => {
     const { unmount } = renderLayout();
 
