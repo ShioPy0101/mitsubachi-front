@@ -12,8 +12,9 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { adminKeys, fetchOrganization } from "../admin/api";
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
 import { canUseAdmin, canUseSystemAdmin } from "../auth/permissions";
@@ -50,7 +51,17 @@ export function AppLayout() {
     switchingOrganizationId !== selectedOrganizationId;
   const activeMemberships =
     auth.user?.memberships.filter((membership) => membership.status === "active") ?? [];
-  const organizationName = selectedMembership?.organization.name ?? "Organization";
+  const managedOrganization = useQuery({
+    queryKey: adminKeys.organization(selectedOrganizationId ?? 0),
+    queryFn: () => fetchOrganization(selectedOrganizationId ?? 0),
+    enabled: Boolean(
+      selectedOrganizationId && !selectedMembership && canUseSystemAdmin(auth.user),
+    ),
+  });
+  const organizationName =
+    selectedMembership?.organization.name ??
+    managedOrganization.data?.name ??
+    (selectedOrganizationId ? `組織 #${selectedOrganizationId}` : "組織未選択");
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSettled: async () => {
@@ -100,10 +111,11 @@ export function AppLayout() {
           <span className="brand-name">Mitsubachi Drive</span>
         </div>
         <div className="header-user">
-          {activeMemberships.length ? (
+          {activeMemberships.length || selectedOrganizationId ? (
             <select
               className="organization-switcher"
-              aria-label="Organizationを切り替え"
+              aria-label="組織を切り替え"
+              title={`現在の組織 ${organizationName}`}
               value={selectedOrganizationId ?? ""}
               disabled={isSwitchingOrganization}
               onChange={(event) => {
@@ -118,6 +130,12 @@ export function AppLayout() {
                 void navigate(`/organizations/${nextOrganizationId}/drive`);
               }}
             >
+              {selectedOrganizationId &&
+              !activeMemberships.some(
+                ({ organization }) => organization.id === selectedOrganizationId,
+              ) ? (
+                <option value={selectedOrganizationId}>{organizationName}</option>
+              ) : null}
               {activeMemberships.map((membership) => (
                 <option
                   key={membership.organization.id}
@@ -305,12 +323,14 @@ function selectedOrganizationIdFor(
     window.localStorage.getItem("mitsubachi.currentOrganizationId"),
   );
   if (
-    Number.isFinite(storedOrganizationId) &&
-    user?.memberships.some(
-      (membership) =>
-        membership.status === "active" &&
-        membership.organization.id === storedOrganizationId,
-    )
+    Number.isSafeInteger(storedOrganizationId) &&
+    storedOrganizationId > 0 &&
+    (canUseSystemAdmin(user) ||
+      user?.memberships.some(
+        (membership) =>
+          membership.status === "active" &&
+          membership.organization.id === storedOrganizationId,
+      ))
   ) {
     return storedOrganizationId;
   }
