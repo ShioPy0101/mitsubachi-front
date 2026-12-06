@@ -20,7 +20,6 @@ import { canUseAdmin, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
-import { useOrganizationFlags } from "../featureFlags/api";
 import {
   applyColorMode,
   getInitialColorMode,
@@ -213,17 +212,10 @@ export function AppLayout() {
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
-  const featureFlags = useOrganizationFlags(organizationId);
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
-  const onDrive = /^(?:\/organizations\/\d+)?\/drive(?:\/folder\/\d+)?\/?$/.test(
-    location.pathname,
-  );
-  const audioOpen =
-    onDrive && new URLSearchParams(location.search).get("audio") === "1";
   const trashPath = organizationId
     ? `/organizations/${organizationId}/trash`
     : "/trash";
@@ -247,28 +239,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ
         </NavLink>
-        {organizationId && featureFlags.data?.flags.ai_material_management ? (
-          <button
-            type="button"
-            className="sidebar-action"
-            aria-expanded={audioOpen}
-            onClick={() => {
-              const search = new URLSearchParams(onDrive ? location.search : "");
-              if (audioOpen) search.delete("audio");
-              else search.set("audio", "1");
-              void navigate(
-                {
-                  pathname: onDrive ? location.pathname : drivePath,
-                  search: search.toString(),
-                },
-                { replace: onDrive, preventScrollReset: true },
-              );
-              onNavigate?.();
-            }}
-          >
-            AI素材管理
-          </button>
-        ) : null}
         <NavLink to={trashPath} onClick={onNavigate}>
           <Trash2 size={18} aria-hidden="true" />
           ゴミ箱

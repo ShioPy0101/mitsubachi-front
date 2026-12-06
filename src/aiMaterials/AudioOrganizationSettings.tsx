@@ -1,0 +1,181 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { QueryState } from "../admin/components/AdminScaffold";
+import { apiRequest } from "../api/client";
+import { Button } from "../components/Button";
+
+const fields = {
+  cloud_audio_daily_ms: { label: "クラウド音声 日次（秒）", scale: 1000 },
+  cloud_audio_monthly_ms: { label: "クラウド音声 月次（秒）", scale: 1000 },
+  summary_daily_requests: { label: "Gemini 日次（回）", scale: 1 },
+  summary_monthly_requests: { label: "Gemini 月次（回）", scale: 1 },
+} as const;
+const limits = z.object({
+  cloud_audio_daily_ms: z.number(),
+  cloud_audio_monthly_ms: z.number(),
+  summary_daily_requests: z.number(),
+  summary_monthly_requests: z.number(),
+});
+const reply = z.object({
+  data: z.object({
+    processing_options: z.object({
+      enabled: z.boolean(),
+      detection: z.enum(["silence", "browser_vad"]),
+      transcription: z.enum(["none", "browser", "cloud"]),
+      gemini: z.boolean(),
+      bitrate_kbps: z.number(),
+      minimum_silence_ms: z.number(),
+      noise_db: z.number(),
+      padding_ms: z.number(),
+    }),
+    models: z.object({ browser: z.string(), cloud: z.string() }),
+    limits,
+    maximums: limits,
+  }),
+});
+
+export function AudioOrganizationSettings({
+  organizationId,
+}: {
+  organizationId: number;
+}) {
+  const path = `/api/v1/system_admin/organizations/${organizationId}/ai_audio_settings`;
+  const client = useQueryClient();
+  const key = ["system-admin", "audio-organizing", organizationId];
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async () => reply.parse(await apiRequest(path)).data,
+  });
+  const save = useMutation({
+    mutationFn: async (body: object) =>
+      reply.parse(await apiRequest(path, { method: "PATCH", body })).data,
+    onSuccess: (data) => {
+      client.setQueryData(key, data);
+      void client.invalidateQueries({ queryKey: ["organization-feature-flags"] });
+    },
+  });
+  return (
+    <section className="admin-section">
+      <h2>AI素材整理の処理設定</h2>
+      <p>
+        ブラウザ発話検出、ブラウザ文字起こし、Workers
+        AIの利用可否は、機能フラグで設定します。
+      </p>
+      <QueryState query={query}>
+        {({ processing_options: options, models, limits: current, maximums }) => (
+          <form
+            key={JSON.stringify(options) + JSON.stringify(current)}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              save.mutate({
+                processing_options: {
+                  enabled: data.has("enabled"),
+                  detection: data.get("detection"),
+                  transcription: data.get("transcription"),
+                  gemini: data.has("gemini"),
+                  bitrate_kbps: Number(data.get("bitrate_kbps")),
+                  minimum_silence_ms: Number(data.get("minimum_silence_ms")),
+                  noise_db: Number(data.get("noise_db")),
+                  padding_ms: Number(data.get("padding_ms")),
+                },
+                limits: Object.fromEntries(
+                  Object.entries(fields).map(([name, { scale }]) => [
+                    name,
+                    Math.round(Number(data.get(name)) * scale),
+                  ]),
+                ),
+              });
+            }}
+          >
+            <label className="field">
+              <span>AI素材整理を有効にする</span>
+              <input name="enabled" type="checkbox" defaultChecked={options.enabled} />
+            </label>
+            <label className="field">
+              <span>区間の検出方式</span>
+              <select name="detection" defaultValue={options.detection}>
+                <option value="silence">FFmpeg 無音検出</option>
+                <option value="browser_vad">ブラウザ発話検出（Silero VAD）</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>文字起こし方式・音声認識モデル</span>
+              <select name="transcription" defaultValue={options.transcription}>
+                <option value="none">文字起こしなし</option>
+                <option value="browser">ブラウザ（{models.browser}）</option>
+                <option value="cloud">Workers AI（{models.cloud}）</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Geminiで文字起こしを補正し、分割済みMP3を自動命名する</span>
+              <input name="gemini" type="checkbox" defaultChecked={options.gemini} />
+            </label>
+            <details>
+              <summary>音声分割と使用量上限</summary>
+              <label className="field">
+                <span>MP3ビットレート（kbps）</span>
+                <select name="bitrate_kbps" defaultValue={options.bitrate_kbps}>
+                  {[64, 96, 128, 192].map((rate) => (
+                    <option key={rate}>{rate}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>無音閾値（dB）</span>
+                <input
+                  name="noise_db"
+                  type="number"
+                  min={-80}
+                  max={-10}
+                  required
+                  defaultValue={options.noise_db}
+                />
+              </label>
+              <label className="field">
+                <span>最小無音時間（ms）</span>
+                <input
+                  name="minimum_silence_ms"
+                  type="number"
+                  min={100}
+                  max={5000}
+                  required
+                  defaultValue={options.minimum_silence_ms}
+                />
+              </label>
+              <label className="field">
+                <span>各区間の余白（ms）</span>
+                <input
+                  name="padding_ms"
+                  type="number"
+                  min={0}
+                  max={1000}
+                  required
+                  defaultValue={options.padding_ms}
+                />
+              </label>
+              {(Object.keys(fields) as (keyof typeof fields)[]).map((name) => (
+                <label className="field" key={name}>
+                  <span>{fields[name].label}</span>
+                  <input
+                    name={name}
+                    type="number"
+                    required
+                    min={0}
+                    max={maximums[name] / fields[name].scale}
+                    step={1 / fields[name].scale}
+                    defaultValue={current[name] / fields[name].scale}
+                  />
+                </label>
+              ))}
+            </details>
+            <Button type="submit" disabled={save.isPending}>
+              処理設定を保存
+            </Button>
+            {save.isError && <p role="alert">{save.error.message}</p>}
+          </form>
+        )}
+      </QueryState>
+    </section>
+  );
+}

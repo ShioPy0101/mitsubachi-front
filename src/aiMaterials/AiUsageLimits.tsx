@@ -84,51 +84,41 @@ export function AiUsageLimits({
                 今月のクラウド音声 {Math.floor(seconds / 1000)}秒・Gemini要約{" "}
                 {summaries}回
               </p>
-              <form
-                key={JSON.stringify(limits)}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const fields = new FormData(event.currentTarget);
-                  const values = Object.entries(units).map(
-                    ([name, { divisor }]): [string, number] => [
-                      name,
-                      Math.round(Number(fields.get(name)) * divisor),
-                    ],
-                  );
-                  change.mutate({ limits: Object.fromEntries(values) });
-                }}
-              >
-                {(Object.keys(units) as (keyof typeof units)[]).map((name) => (
-                  <label key={name} className="field">
-                    <span>{units[name].label}</span>
-                    <input
-                      type="number"
-                      name={name}
-                      min={0}
-                      max={maximums[name] / units[name].divisor}
-                      step={1 / units[name].divisor}
-                      defaultValue={limits[name] / units[name].divisor}
-                      required
-                    />
-                  </label>
-                ))}
-                <Button type="submit" disabled={change.isPending}>
-                  利用上限を保存
-                </Button>
-              </form>
-              {analysis_paused !== undefined ? (
-                <label className="field">
-                  <span>AI解析を一時停止</span>
-                  <input
-                    type="checkbox"
-                    checked={analysis_paused}
-                    disabled={change.isPending}
-                    onChange={(event) =>
-                      change.mutate({ analysis_paused: event.target.checked })
-                    }
-                  />
-                </label>
+              {userId !== undefined ? (
+                <form
+                  key={JSON.stringify(limits)}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const fields = new FormData(event.currentTarget);
+                    const values = Object.entries(units).map(
+                      ([name, { divisor }]): [string, number] => [
+                        name,
+                        Math.round(Number(fields.get(name)) * divisor),
+                      ],
+                    );
+                    change.mutate({ limits: Object.fromEntries(values) });
+                  }}
+                >
+                  {(Object.keys(units) as (keyof typeof units)[]).map((name) => (
+                    <label key={name} className="field">
+                      <span>{units[name].label}</span>
+                      <input
+                        type="number"
+                        name={name}
+                        min={0}
+                        max={maximums[name] / units[name].divisor}
+                        step={1 / units[name].divisor}
+                        defaultValue={limits[name] / units[name].divisor}
+                        required
+                      />
+                    </label>
+                  ))}
+                  <Button type="submit" disabled={change.isPending}>
+                    利用上限を保存
+                  </Button>
+                </form>
               ) : null}
+              {analysis_paused ? <p>AI解析は一時停止中です。</p> : null}
               {change.isError ? <p role="alert">{change.error.message}</p> : null}
             </>
           );
