@@ -1,0 +1,77 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { it, expect, vi } from "vitest";
+import { apiRequest } from "../../api/client";
+import { AiAuditPage } from "./AiAuditPage";
+
+vi.mock("../../api/client", async (original) => ({
+  ...(await original<typeof import("../../api/client")>()),
+  apiRequest: vi.fn(),
+}));
+
+it("distinguishes Mitsubachi, Gateway, Gemini and Workers AI in audit rows", async () => {
+  const details = [
+    {
+      limit_scope: "membership",
+      limit_period: "daily",
+      limit_unit: "request_count",
+      limit_maximum: 20,
+      limit_used: 20,
+      limit_requested: 1,
+    },
+    {
+      failure_source: "gateway",
+      failure_code: "gateway_concurrency",
+      gateway_status: 429,
+    },
+    {
+      failure_source: "gemini",
+      failure_code: "provider_limit",
+      provider_status: 429,
+      gateway_status: 502,
+    },
+    {
+      failure_source: "workers_ai",
+      failure_code: "provider_error",
+      provider_status: 503,
+    },
+    {},
+  ];
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: details.map((detail, index) => ({
+      id: index + 1,
+      created_at: "2026-12-06T00:00:00Z",
+      organization_id: 13,
+      actor_user_id: 12,
+      audio_job_id: 20,
+      analysis_id: 68,
+      event: "usage_rejected",
+      operation: "summary",
+      details: detail,
+    })),
+    meta: { current_page: 1, per_page: 20, total_count: 5, total_pages: 1 },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AiAuditPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  const membership = await screen.findByRole("row", {
+    name: /ユーザーの日次リクエスト回数上限/,
+  });
+  expect(
+    within(membership).getByRole("cell", { name: "Mitsubachi" }),
+  ).toBeInTheDocument();
+  expect(membership).toHaveTextContent("上限 20回 · 計上済み 20回 · 今回の予約 1回");
+  const gateway = screen.getByRole("row", { name: /Gatewayの同時実行数上限/ });
+  expect(within(gateway).getByRole("cell", { name: "AI Gateway" })).toBeInTheDocument();
+  const gemini = screen.getByRole("row", { name: /提供元 HTTP 429/ });
+  expect(within(gemini).getByRole("cell", { name: "Gemini" })).toBeInTheDocument();
+  const workers = screen.getByRole("row", { name: /提供元 HTTP 503/ });
+  expect(within(workers).getByRole("cell", { name: "Workers AI" })).toBeInTheDocument();
+  expect(screen.getByText("拒否時の上限種別は未記録です")).toBeInTheDocument();
+});
