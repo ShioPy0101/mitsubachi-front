@@ -1,9 +1,12 @@
 import { decodeBrowserAudio } from "./browserAudio";
 
+export type BrowserTranscriptionLanguage = "ja" | "en";
+
 export type BrowserTranscription = {
   schema_version: 1;
   model: string;
   transcription: string;
+  language: BrowserTranscriptionLanguage;
   duration_ms: number;
   source_sha256: string;
 };
@@ -11,6 +14,7 @@ export type BrowserTranscription = {
 export async function transcribeInBrowser(
   organizationId: number,
   driveItemId: number,
+  language: BrowserTranscriptionLanguage,
   signal: AbortSignal,
   progress: (state: string) => void,
 ): Promise<BrowserTranscription> {
@@ -75,6 +79,7 @@ export async function transcribeInBrowser(
           schema_version: 1,
           model,
           transcription,
+          language,
           duration_ms: Math.round(audio.duration * 1000),
           source_sha256: Array.from(new Uint8Array(checksum), (byte) =>
             byte.toString(16).padStart(2, "0"),
@@ -82,6 +87,6 @@ export async function transcribeInBrowser(
         }),
       );
     };
-    worker.postMessage(samples, [samples.buffer]);
+    worker.postMessage({ samples, language }, [samples.buffer]);
   });
 }

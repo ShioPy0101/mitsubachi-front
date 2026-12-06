@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../components/Button";
+import type { BrowserTranscriptionLanguage } from "./browserTranscription";
 import { driveKeys } from "../drive/api";
 import {
   fetchDriveAudioAnalyses,
@@ -23,6 +24,8 @@ export function DriveAudioAnalysis({
   const [opened, setOpened] = useState(false);
   const [selection, setSelection] = useState<number>();
   const [method, setMethod] = useState<"browser" | "cloud">();
+  const [browserLanguage, setBrowserLanguage] =
+    useState<BrowserTranscriptionLanguage>("ja");
   const [progress, setProgress] = useState<string>();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -42,6 +45,7 @@ export function DriveAudioAnalysis({
   const selectionData =
     query.data?.data.find(({ id }) => id === selection) ?? query.data?.data[0];
   const saved = selectionData?.analysis;
+  const invalidTranscript = saved?.transcription_invalid === true;
   const completedName =
     saved?.summary_state === "succeeded" ? selectionData?.name : null;
   useEffect(() => {
@@ -95,6 +99,7 @@ export function DriveAudioAnalysis({
       const result = await transcribeInBrowser(
         organizationId,
         driveItemId,
+        browserLanguage,
         abort.signal,
         setProgress,
       );
@@ -174,7 +179,24 @@ export function DriveAudioAnalysis({
                 {cloud ? <option value="cloud">Workers AIで実行</option> : null}
               </select>
               {chosen === "browser" ? (
-                <p>初回はWhisperモデルを読み込みます。</p>
+                <>
+                  <label className="field">
+                    文字起こしの言語
+                    <select
+                      value={browserLanguage}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setBrowserLanguage(
+                          event.currentTarget.value === "en" ? "en" : "ja",
+                        )
+                      }
+                    >
+                      <option value="ja">日本語</option>
+                      <option value="en">英語</option>
+                    </select>
+                  </label>
+                  <p>初回はWhisperモデルを読み込みます。</p>
+                </>
               ) : (
                 <p>
                   送信する音声の目安{" "}
@@ -199,13 +221,15 @@ export function DriveAudioAnalysis({
                   )
                 }
               >
-                {saved?.transcription_state === "failed"
+                {invalidTranscript || saved?.transcription_state === "failed"
                   ? "文字起こしを再試行"
                   : "文字起こしを実行"}
               </Button>
             </>
           ) : null}
           {query.data?.available.summary &&
+          !invalidTranscript &&
+          saved?.transcription_state === "succeeded" &&
           saved?.transcription &&
           (saved.summary_state !== "succeeded" ||
             saved.summary?.filename_title === undefined) ? (
@@ -254,14 +278,19 @@ export function DriveAudioAnalysis({
       {saved?.error_code ? (
         <p role="alert">処理に失敗しました。必要な段階を再試行できます。</p>
       ) : null}
-      {saved?.transcription_state === "succeeded" ? (
+      {invalidTranscript ? (
+        <p role="alert">
+          以前の端末文字起こしに異常がありました。命名・要約の前に文字起こしを再実行してください。
+        </p>
+      ) : null}
+      {!invalidTranscript && saved?.transcription_state === "succeeded" ? (
         <>
           <h3>文字起こし</h3>
           <p>{saved.transcription_model}</p>
           <p>{saved.transcription || "認識できた発話はありません。"}</p>
         </>
       ) : null}
-      {saved?.summary ? (
+      {!invalidTranscript && saved?.summary ? (
         <>
           <h3>要約</h3>
           <p>{saved.summary_model}</p>

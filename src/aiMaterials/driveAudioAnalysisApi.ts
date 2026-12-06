@@ -16,6 +16,7 @@ const analysis = z.object({
   transcription_method: z.string().nullable(),
   transcription_model: z.string().nullable(),
   transcription: z.string().nullable(),
+  transcription_invalid: z.boolean().optional(),
   summary: summary.nullable(),
   summary_model: z.string().nullable(),
   error_code: z.string().nullable(),
