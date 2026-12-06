@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { pipeline } from "@huggingface/transformers";
+
+const pipeline = vi.hoisted(() => vi.fn());
 
 vi.mock("@huggingface/transformers", () => ({
   env: { backends: { onnx: {} } },
-  pipeline: vi.fn(),
+  pipeline,
 }));
 
 afterEach(() => vi.unstubAllGlobals());
@@ -29,9 +30,7 @@ it.each([true, false])(
         .mockResolvedValueOnce(recoverable ? recovered : corrupt),
       { dispose: vi.fn() },
     );
-    vi.mocked(pipeline).mockResolvedValue(
-      recognize as unknown as Awaited<ReturnType<typeof pipeline>>,
-    );
+    pipeline.mockResolvedValue(recognize);
     await import("./browserTranscription.worker");
 
     await worker.onmessage!(
