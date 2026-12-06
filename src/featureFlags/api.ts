@@ -15,6 +15,13 @@ const organizationFlags = z.object({
   data: z.object({
     flags: z.record(z.string(), z.boolean()),
     ai_materials: aiCapabilities,
+    audio_organizing: z
+      .object({
+        detection: z.enum(["silence", "browser_vad"]),
+        transcription: z.enum(["none", "browser", "cloud"]),
+        gemini: z.boolean(),
+      })
+      .nullish(),
   }),
 });
 const definition = z.object({
