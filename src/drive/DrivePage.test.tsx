@@ -35,6 +35,8 @@ const mocks = vi.hoisted(() => ({
   fetchDriveItems: vi.fn(),
   fetchAudioJobs: vi.fn(),
   queueAudioJobs: vi.fn(),
+  completeBrowserVad: vi.fn(),
+  detectBrowserSpeech: vi.fn(),
   retryAudioCollection: vi.fn(),
   fetchDriveItem: vi.fn(),
   fetchTrash: vi.fn(),
@@ -102,7 +104,12 @@ vi.mock("../aiMaterials/audioJobs", async (original) => ({
   ...(await original<typeof import("../aiMaterials/audioJobs")>()),
   fetchAudioJobs: mocks.fetchAudioJobs,
   queueAudioJobs: mocks.queueAudioJobs,
+  completeBrowserVad: mocks.completeBrowserVad,
   retryAudioCollection: mocks.retryAudioCollection,
+}));
+
+vi.mock("../aiMaterials/browserVad", () => ({
+  detectBrowserSpeech: mocks.detectBrowserSpeech,
 }));
 
 describe("DrivePage drag and drop upload", () => {
@@ -1742,6 +1749,83 @@ describe("DrivePage drag and drop upload", () => {
     );
     expect(mocks.uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({ organizeAfterUpload: true }),
+    );
+  });
+
+  it("waits for the prepared source folder before starting browser speech detection", async () => {
+    mocks.fetchDriveItems.mockResolvedValue([
+      { id: 41, name: "新しい音声", item_type: "file", extension: "mp3" },
+    ]);
+    mocks.fetchAudioJobs.mockResolvedValue([]);
+    const job = {
+      id: 99,
+      source_id: 41,
+      source_name: "000-新しい音声",
+      state: "queued",
+      output_folder_id: 55,
+      browser_vad_pending: true,
+      processing_options: {
+        detection: "browser_vad",
+        transcription: "none",
+        gemini: false,
+      },
+    };
+    let finishRegistration: (() => void) | undefined;
+    mocks.queueAudioJobs.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRegistration = () => {
+            mocks.fetchAudioJobs.mockResolvedValue([job]);
+            resolve([job]);
+          };
+        }),
+    );
+    const result = { segments: [[0, 1000]] };
+    mocks.detectBrowserSpeech.mockResolvedValue({
+      result,
+      waveform: { durationMs: 1000, bucketMs: 10, peaks: new Uint8Array([2]) },
+    });
+    mocks.completeBrowserVad.mockImplementationOnce(() => {
+      const updated = { ...job, browser_vad_pending: false };
+      mocks.fetchAudioJobs.mockResolvedValue([updated]);
+      return Promise.resolve(updated);
+    });
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      audio_organizing: {
+        detection: "browser_vad",
+        transcription: "none",
+        gemini: false,
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "新しい音声の操作メニュー" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "AIで素材を整理" }));
+
+    await waitFor(() =>
+      expect(mocks.queueAudioJobs).toHaveBeenCalledExactlyOnceWith(
+        13,
+        [41],
+        null,
+        expect.any(String),
+        undefined,
+        true,
+      ),
+    );
+    expect(mocks.detectBrowserSpeech).not.toHaveBeenCalled();
+    finishRegistration?.();
+    await waitFor(() =>
+      expect(mocks.completeBrowserVad).toHaveBeenCalledExactlyOnceWith(13, 99, result),
+    );
+    expect(mocks.detectBrowserSpeech).toHaveBeenCalledExactlyOnceWith(
+      13,
+      { itemId: 41 },
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
+      "href",
+      "/organizations/13/drive/folder/55",
     );
   });
 

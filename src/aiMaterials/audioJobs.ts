@@ -36,6 +36,7 @@ const jobSchema = z.object({
     })
     .nullish(),
   split_stage: z.enum(["detecting", "generating"]).nullish(),
+  browser_vad_pending: z.boolean().optional(),
   generated_count: z.number().optional(),
   analyzed_count: z.number().optional(),
   transcribed_count: z.number().optional(),
@@ -109,4 +110,16 @@ export async function retryAudioCollection(organizationId: number, jobId: number
     `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_collection_review`,
     { method: "POST" },
   );
+}
+
+export async function completeBrowserVad(
+  organizationId: number,
+  jobId: number,
+  result: BrowserVadResult | null,
+) {
+  const reply = await apiRequest(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/complete_browser_vad`,
+    { method: "POST", body: result ? { browser_vad: result } : { failed: true } },
+  );
+  return z.object({ data: jobSchema }).parse(reply).data;
 }

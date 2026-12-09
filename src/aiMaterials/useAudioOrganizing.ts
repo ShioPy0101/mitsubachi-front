@@ -4,6 +4,7 @@ import type { DriveItem } from "../api/schemas";
 import { useToast } from "../components/ToastProvider";
 import { driveKeys } from "../drive/api";
 import {
+  completeBrowserVad,
   fetchAudioJobs,
   queueAudioJobs,
   retryAudioCollection,
@@ -16,9 +17,7 @@ import {
   fetchDriveAudioAnalyses,
   requestDriveAudioAnalysis,
 } from "./driveAudioAnalysisApi";
-import type { BrowserVadResult } from "./browserVad";
 import { audioWaveformKey } from "./audioWaveform";
-import type { AudioWaveform } from "./waveformPeaks";
 
 export const audioJobActive = (job: AudioJob) =>
   job.state === "queued" ||
@@ -49,6 +48,11 @@ function browserPending(job: AudioJob) {
   );
 }
 
+function browserPhase(job: AudioJob): "vad" | "transcription" | undefined {
+  if (job.state === "queued" && job.browser_vad_pending) return "vad";
+  if (browserPending(job)) return "transcription";
+}
+
 export function useAudioOrganizing(
   org: number | null,
   actor: number | undefined,
@@ -71,13 +75,10 @@ export function useAudioOrganizing(
   const starting = useRef(new Set<number>());
   const submissions = useRef<Promise<unknown>>(Promise.resolve());
   const scope = useRef<AbortController | null>(null);
-  const attempted = useRef(new Set<number>());
+  const attempted = useRef(new Map<number, "vad" | "transcription">());
   const refreshed = useRef(new Map<number, string>());
   const browserBusy = useRef(false);
   const [localFailures, setLocalFailures] = useState<Record<number, string>>({});
-  const [sourceFailures, setSourceFailures] = useState<
-    { item: DriveItem; reason: string; organizationId: number }[]
-  >([]);
   const [progressJobs, setProgressJobs] = useState<{
     org: number | null;
     actor: number | undefined;
@@ -130,12 +131,7 @@ export function useAudioOrganizing(
   const pendingItems =
     pendingSources?.org === org
       ? (pendingSources?.items ?? []).filter(
-          (item) =>
-            !visibleJobs.some(({ source_id }) => source_id === item.id) &&
-            !sourceFailures.some(
-              (failure) =>
-                failure.organizationId === org && failure.item.id === item.id,
-            ),
+          (item) => !visibleJobs.some(({ source_id }) => source_id === item.id),
         )
       : [];
   const beginProgress = useCallback(() => {
@@ -150,9 +146,6 @@ export function useAudioOrganizing(
           .map(({ id }) => id),
       ),
     });
-    setSourceFailures((previous) =>
-      previous.filter(({ organizationId }) => organizationId !== org),
-    );
   }, [org, actor, jobs.data, localFailures]);
 
   const start = useMutation({
@@ -165,60 +158,17 @@ export function useAudioOrganizing(
     }) => {
       if (!org || !options) return;
       signal.throwIfAborted();
-      setSourceFailures((previous) =>
-        previous.filter(({ item }) => !items.some(({ id }) => id === item.id)),
-      );
       const submit = async () => {
-        signal.throwIfAborted();
-        let results: Record<number, BrowserVadResult> | undefined;
-        const waveforms = new Map<number, AudioWaveform>();
-        const accepted: DriveItem[] = [];
-        if (options.detection === "browser_vad") {
-          const { detectBrowserSpeech } = await import("./browserVad");
-          results = {};
-          for (const item of items) {
-            setDetecting(`${item.name}の発話区間を検出中`);
-            try {
-              const { result, waveform } = await detectBrowserSpeech(
-                org,
-                { itemId: item.id },
-                signal,
-              );
-              results[item.id] = result;
-              waveforms.set(item.id, waveform);
-              accepted.push(item);
-            } catch (error) {
-              signal.throwIfAborted();
-              const reason =
-                error instanceof Error
-                  ? error.message
-                  : "端末の発話検出に失敗しました。";
-              setSourceFailures((previous) => [
-                ...previous,
-                { item, reason, organizationId: org },
-              ]);
-            }
-          }
-        } else {
-          accepted.push(...items);
-        }
-        if (!accepted.length) return;
-        setDetecting("音声素材整理を登録中");
         signal.throwIfAborted();
         const submitted = await queueAudioJobs(
           org,
-          accepted.map(({ id }) => id),
+          items.map(({ id }) => id),
           null,
           crypto.randomUUID(),
-          results,
+          undefined,
           true,
         );
         signal.throwIfAborted();
-        for (const job of submitted) {
-          const waveform = waveforms.get(job.source_id);
-          if (waveform)
-            client.setQueryData(audioWaveformKey(org, job.id, actor), waveform);
-        }
         setProgressJobs((previous) => ({
           ...previous,
           ids: new Set([...previous.ids, ...submitted.map(({ id }) => id)]),
@@ -231,7 +181,7 @@ export function useAudioOrganizing(
         );
         void client.invalidateQueries({ queryKey: key });
       };
-      // 新規アップロードが複数同時に終わっても、発話検出Workerは一度に1件実行する。
+      // 並行するアップロードの登録結果を順に反映する。
       const next = submissions.current.then(submit, submit);
       submissions.current = next;
       try {
@@ -249,7 +199,6 @@ export function useAudioOrganizing(
                 }
               : previous,
           );
-          setDetecting(undefined);
         }
       }
     },
@@ -276,6 +225,20 @@ export function useAudioOrganizing(
     },
     [org, options, beginProgress, submit],
   );
+
+  const runVad = async (organization: number, job: AudioJob, signal: AbortSignal) => {
+    const { detectBrowserSpeech } = await import("./browserVad");
+    signal.throwIfAborted();
+    setDetecting(`${job.source_name ?? "元音声"}の発話区間を検出中`);
+    const { result, waveform } = await detectBrowserSpeech(
+      organization,
+      { itemId: job.source_id },
+      signal,
+    );
+    signal.throwIfAborted();
+    await completeBrowserVad(organization, job.id, result);
+    client.setQueryData(audioWaveformKey(organization, job.id, actor), waveform);
+  };
 
   const runBrowser = async (
     organization: number,
@@ -322,24 +285,36 @@ export function useAudioOrganizing(
     mutationFn: async ({
       organization,
       job,
+      phase,
       signal,
     }: {
       organization: number;
       job: AudioJob;
+      phase: "vad" | "transcription";
       signal: AbortSignal;
     }) => {
       try {
-        await runBrowser(organization, job, signal);
+        if (phase === "vad") await runVad(organization, job, signal);
+        else await runBrowser(organization, job, signal);
       } catch (error) {
-        if (!signal.aborted)
+        if (!signal.aborted) {
+          if (phase === "vad") {
+            const updated = await completeBrowserVad(organization, job.id, null).catch(
+              () => null,
+            );
+            if (signal.aborted) return;
+            if (updated && updated.state !== "failed") return;
+          }
           setLocalFailures((previous) => ({
             ...previous,
             [job.id]:
               error instanceof Error ? error.message : "端末の処理に失敗しました。",
           }));
+        }
       } finally {
         if (!signal.aborted) {
           setActiveSegment(undefined);
+          setDetecting(undefined);
           browserBusy.current = false;
           void client.invalidateQueries({
             queryKey: ["audio-organizing", organization, actor],
@@ -353,24 +328,29 @@ export function useAudioOrganizing(
   useEffect(() => {
     if (org === null || !options || !jobs.data) return;
     const currentIds = new Set(jobs.data.map(({ id }) => id));
-    for (const id of attempted.current)
+    for (const id of attempted.current.keys())
       if (!currentIds.has(id)) attempted.current.delete(id);
     for (const id of refreshed.current.keys())
       if (!currentIds.has(id)) refreshed.current.delete(id);
     for (const job of jobs.data) {
-      const state = `${job.output_folder_id ?? ""}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}:${job.collection_review?.state ?? ""}`;
+      const state = `${job.output_folder_id ?? ""}:${job.generated_count ?? 0}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}:${job.collection_review?.state ?? ""}`;
       if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
         refreshed.current.set(job.id, state);
         void client.invalidateQueries({ queryKey: driveKeys.all(org) });
       }
     }
-    const next = jobs.data.find(
-      (job) => browserPending(job) && !attempted.current.has(job.id),
-    );
-    if (next && !advancing && !browserBusy.current && scope.current) {
-      attempted.current.add(next.id);
+    const next = jobs.data
+      .map((job) => ({ job, phase: browserPhase(job) }))
+      .find(({ job, phase }) => phase && phase !== attempted.current.get(job.id));
+    if (next?.phase && !advancing && !browserBusy.current && scope.current) {
+      attempted.current.set(next.job.id, next.phase);
       browserBusy.current = true;
-      advanceBrowser({ organization: org, job: next, signal: scope.current.signal });
+      advanceBrowser({
+        organization: org,
+        job: next.job,
+        phase: next.phase,
+        signal: scope.current.signal,
+      });
     }
   }, [jobs.data, org, options, client, advanceBrowser, advancing]);
 
@@ -381,8 +361,14 @@ export function useAudioOrganizing(
         await retryAudioCollection(org, job.id);
         return;
       }
-      if (job.state === "failed") {
+      if (job.state === "failed" || job.browser_vad_pending) {
         await retryAudioSplit(org, job.id);
+        attempted.current.delete(job.id);
+        setLocalFailures((previous) => {
+          const copy = { ...previous };
+          delete copy[job.id];
+          return copy;
+        });
         return;
       }
       if (job.processing_options?.transcription === "browser") {
@@ -424,9 +410,6 @@ export function useAudioOrganizing(
     onError: (error) => toast.show({ tone: "danger", message: error.message }),
   });
   return {
-    sourceFailures: sourceFailures.filter(
-      ({ organizationId }) => organizationId === org,
-    ),
     jobs: visibleJobs,
     pendingItems,
     start: startOrganizing,

@@ -20,7 +20,7 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
     "クラウド・サーバー",
   ];
   const detectionDone =
-    job.processing_options?.detection === "browser_vad" ||
+    (job.processing_options?.detection === "browser_vad" && !job.browser_vad_pending) ||
     job.split_stage === "generating" ||
     job.state === "completed";
   const phase =
@@ -90,8 +90,6 @@ export function AudioOrganizingProgress({
     detecting,
     visibility,
     setVisibility,
-    sourceFailures,
-    start,
     localFailures,
     retry,
     busy,
@@ -99,22 +97,14 @@ export function AudioOrganizingProgress({
     activeSegment,
   } = controller;
   if (visibility === "dismissed") return null;
-  if (
-    !jobs.length &&
-    !pendingItems.length &&
-    !sourceFailures.length &&
-    !detecting &&
-    !busy
-  )
-    return null;
+  if (!jobs.length && !pendingItems.length && !detecting && !busy) return null;
   const expanded = visibility === "expanded";
   const entries = jobs.map((job) => ({
     job,
     running: audioJobActive(job) && !localFailures[job.id],
   }));
-  const completed =
-    entries.filter(({ running }) => !running).length + sourceFailures.length;
-  const summary = `${completed} / ${jobs.length + pendingItems.length + sourceFailures.length} 件処理済み`;
+  const completed = entries.filter(({ running }) => !running).length;
+  const summary = `${completed} / ${jobs.length + pendingItems.length} 件処理済み`;
   return (
     <section
       className={`upload-progress${expanded ? "" : " upload-progress-compact"}`}
@@ -154,24 +144,13 @@ export function AudioOrganizingProgress({
                 </div>
               </li>
             ))}
-            {sourceFailures.map(({ item, reason }) => (
-              <li key={`source-${item.id}`}>
-                <div>
-                  <strong>{item.name}</strong>
-                  <span role="alert">{reason}</span>
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => start([item])}
-                >
-                  発話検出を再試行
-                </Button>
-              </li>
-            ))}
             {entries.map(({ job, running }) => {
-              const failure = localFailures[job.id];
+              const failedDetection = job.error_code === "browser_vad_failed";
+              const failure =
+                localFailures[job.id] ??
+                (failedDetection
+                  ? "端末で発話区間を検出できませんでした。"
+                  : undefined);
               const collectionFailure = job.collection_review?.state === "failed";
               const empty =
                 job.state === "completed" && (job.generated_count ?? 0) === 0;
@@ -217,7 +196,11 @@ export function AudioOrganizingProgress({
                         disabled={busy}
                         onClick={() => retry(job)}
                       >
-                        {collectionFailure ? "全体補正を再試行" : "再試行"}
+                        {collectionFailure
+                          ? "全体補正を再試行"
+                          : failedDetection
+                            ? "発話検出を再試行"
+                            : "再試行"}
                       </Button>
                     )}
                   </div>
