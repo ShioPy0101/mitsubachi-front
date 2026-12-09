@@ -330,10 +330,6 @@ a {
   cursor: pointer;
 }
 
-.sidebar-audio-settings {
-  min-width: 0;
-}
-
 .sidebar .nav-create-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -355,28 +351,6 @@ a {
 
 .nav-create-chevron[aria-expanded="true"] svg {
   transform: rotate(180deg);
-}
-
-.sidebar-audio-settings .audio-run-settings,
-.sidebar-audio-destination {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.sidebar-audio-settings .audio-run-settings {
-  margin: var(--space-1) var(--space-3) var(--space-2);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 1px solid var(--color-border);
-}
-
-.sidebar-audio-settings :is(select, .button) {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.sidebar-audio-settings :is(strong, .button) {
-  overflow-wrap: anywhere;
 }
 
 .sidebar .nav-create {
@@ -1046,7 +1020,34 @@ th:last-child,
   box-shadow: var(--shadow-menu);
 }
 
-.item-menu button,
+.anchored-dropdown {
+  min-width: min(168px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+}
+
+.audio-settings-dropdown {
+  width: 280px;
+  padding: var(--space-3);
+}
+
+.audio-settings-dropdown .audio-run-settings,
+.sidebar-audio-destination {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.audio-settings-dropdown :is(select, .button) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.audio-settings-dropdown :is(strong, .button) {
+  overflow-wrap: anywhere;
+}
+
+.item-menu [role="menuitem"],
 .move-breadcrumbs button,
 .move-candidate {
   border: 0;
@@ -1054,7 +1055,7 @@ th:last-child,
   cursor: pointer;
 }
 
-.item-menu button {
+.item-menu [role="menuitem"] {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1065,13 +1066,13 @@ th:last-child,
   border-radius: var(--radius-sm);
 }
 
-.item-menu button:hover,
-.item-menu button:focus-visible,
+.item-menu [role="menuitem"]:hover,
+.item-menu [role="menuitem"]:focus-visible,
 .move-candidate:hover {
   background: var(--color-surface-hover);
 }
 
-.item-menu button:disabled {
+.item-menu [role="menuitem"]:disabled {
   cursor: not-allowed;
   color: var(--color-disabled-text);
   background: var(--color-disabled-bg);

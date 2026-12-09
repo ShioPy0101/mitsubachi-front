@@ -76,7 +76,7 @@ describe("AppLayout organization navigation", () => {
     expect(screen.getByRole("link", { name: "新規アップロード" })).toBeInTheDocument();
   });
 
-  it("expands audio settings from the upload button and saves a destination from the sidebar", () => {
+  it("opens audio settings below the upload button and keeps upload on the primary action", () => {
     renderLayout({
       seed: (client) => {
         client.setQueryData(["organization-audio-preferences", 1, 1], {
@@ -100,15 +100,25 @@ describe("AppLayout organization navigation", () => {
     });
 
     const navigation = screen.getByRole("navigation", { name: "メインナビゲーション" });
-    const upload = within(navigation).getByRole("link", { name: "新規アップロード" });
+    const upload = within(navigation).getByRole("link", { name: "AI素材アップロード" });
     const chevron = within(navigation).getByRole("button", {
       name: "AI素材整理の設定",
     });
-    expect(upload.parentElement).toContainElement(chevron);
+    const splitButton = upload.parentElement!;
+    expect(splitButton).toContainElement(chevron);
+    vi.spyOn(splitButton, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(24, 80, 216, 40),
+    );
+    vi.spyOn(chevron, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(200, 80, 40, 40),
+    );
     expect(chevron).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(chevron);
     expect(chevron).toHaveAttribute("aria-expanded", "true");
-    const settings = within(navigation).getByRole("group", {
+    const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
+    expect(menu).toHaveStyle({ left: "24px", top: "126px" });
+    expect(chevron).toHaveAttribute("aria-controls", menu.id);
+    const settings = within(menu).getByRole("group", {
       name: "AI素材整理の実行設定",
     });
     expect(within(settings).getByLabelText("処理範囲")).toHaveValue("full");
@@ -138,11 +148,18 @@ describe("AppLayout organization navigation", () => {
       "data-audio-run",
       "small:51",
     );
-    fireEvent.click(chevron);
+    fireEvent.keyDown(menu, { key: "Escape" });
     expect(chevron).toHaveAttribute("aria-expanded", "false");
-    expect(within(navigation).queryByLabelText("処理範囲")).not.toBeInTheDocument();
+    expect(chevron).toHaveFocus();
+    expect(screen.queryByLabelText("処理範囲")).not.toBeInTheDocument();
     fireEvent.click(chevron);
-    expect(within(navigation).getByRole("button", { name: "整理先" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "整理先" })).toBeVisible();
+    fireEvent.pointerDown(screen.getByTestId("location"));
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(upload);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/1/drive?audioUpload=1",
+    );
   });
 
   it("keeps the sidebar settings limited to the selected tenant", () => {

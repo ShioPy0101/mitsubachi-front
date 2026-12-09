@@ -30,6 +30,7 @@ import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
 import { canUseAdmin, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
+import { Dropdown } from "../components/Dropdown";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
 import {
@@ -270,9 +271,15 @@ function Sidebar({
   const { organizationId, saved, capability } = audioRun;
   const audioOptions = audio?.audio_organizing;
   const settingsId = useId();
-  const [expandedOrganization, setExpandedOrganization] = useState<number | null>(null);
-  const settingsExpanded =
-    organizationId !== null && expandedOrganization === organizationId;
+  const [settingsMenu, setSettingsMenu] = useState<{
+    locationKey: string;
+    anchor: HTMLElement;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  const activeSettings =
+    settingsMenu?.locationKey === location.key && settingsMenu.anchor.isConnected
+      ? settingsMenu
+      : null;
   const canUploadAi = !!audioOptions && audio?.ai_materials.upload === true;
   const folderMatch = /\/drive\/folder\/(\d+)$/.exec(location.pathname);
   const folderId = folderMatch ? Number(folderMatch[1]) : null;
@@ -295,31 +302,60 @@ function Sidebar({
     <nav className="sidebar" aria-label="メインナビゲーション">
       <div className="sidebar-section">
         <p className="sidebar-section-title">通常利用</p>
-        {canUploadAi && organizationId !== null ? (
+        {canUploadAi && organizationId !== null && audioOptions && (
           <>
             <div className="nav-create nav-create-split">
-              <NavLink to={drivePath} onClick={onNavigate}>
-                <UploadCloud size={18} aria-hidden="true" />
-                新規アップロード
-              </NavLink>
+              <Link
+                to={{
+                  pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
+                    location.pathname,
+                  )
+                    ? location.pathname
+                    : drivePath,
+                  search: "?audioUpload=1",
+                }}
+                onClick={(event) => {
+                  const input = document.getElementById("drive-ai-upload");
+                  if (input instanceof HTMLInputElement) {
+                    event.preventDefault();
+                    input.click();
+                  }
+                  setSettingsMenu(null);
+                  onNavigate?.();
+                }}
+              >
+                <Sparkles size={18} aria-hidden="true" />
+                AI素材アップロード
+              </Link>
               <IconButton
                 className="nav-create-chevron"
                 label="AI素材整理の設定"
-                aria-expanded={settingsExpanded}
-                aria-controls={settingsId}
-                onClick={() =>
-                  setExpandedOrganization(settingsExpanded ? null : organizationId)
-                }
+                aria-expanded={!!activeSettings}
+                aria-controls={activeSettings ? settingsId : undefined}
+                onClick={(event) => {
+                  const trigger = event.currentTarget;
+                  const anchor = trigger.parentElement;
+                  if (anchor)
+                    setSettingsMenu(
+                      activeSettings
+                        ? null
+                        : { locationKey: location.key, anchor, trigger },
+                    );
+                }}
               >
                 <ChevronDown size={16} aria-hidden="true" />
               </IconButton>
             </div>
-            <div
-              id={settingsId}
-              className="sidebar-audio-settings"
-              hidden={!settingsExpanded}
-            >
-              {settingsExpanded && audioOptions && (
+            {activeSettings && (
+              <Dropdown
+                id={settingsId}
+                anchor={activeSettings.anchor}
+                trigger={activeSettings.trigger}
+                className="audio-settings-dropdown"
+                role="group"
+                aria-label="AI素材整理の設定"
+                onClose={() => setSettingsMenu(null)}
+              >
                 <AudioRunSettingsPanel
                   key={organizationId}
                   organizationId={organizationId}
@@ -333,38 +369,18 @@ function Sidebar({
                     )
                   }
                 />
-              )}
-            </div>
+              </Dropdown>
+            )}
           </>
-        ) : (
-          <NavLink to={drivePath} onClick={onNavigate} className="nav-create">
-            <UploadCloud size={18} aria-hidden="true" />
-            新規アップロード
-          </NavLink>
         )}
-        {canUploadAi && (
-          <Link
-            to={{
-              pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
-                location.pathname,
-              )
-                ? location.pathname
-                : drivePath,
-              search: "?audioUpload=1",
-            }}
-            onClick={(event) => {
-              const input = document.getElementById("drive-ai-upload");
-              if (input instanceof HTMLInputElement) {
-                event.preventDefault();
-                input.click();
-              }
-              onNavigate?.();
-            }}
-          >
-            <Sparkles size={18} aria-hidden="true" />
-            AI素材アップロード
-          </Link>
-        )}
+        <NavLink
+          to={drivePath}
+          onClick={onNavigate}
+          className={canUploadAi ? undefined : "nav-create"}
+        >
+          <UploadCloud size={18} aria-hidden="true" />
+          新規アップロード
+        </NavLink>
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ
         </NavLink>
