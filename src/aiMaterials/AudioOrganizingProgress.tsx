@@ -84,20 +84,9 @@ export function AudioOrganizingProgress({
     retry,
     busy,
   } = controller;
+  if (visibility === "dismissed") return null;
   if (!jobs.length && !sourceFailures.length && !detecting && !working && !busy)
     return null;
-  if (visibility === "closed")
-    return (
-      <div className="upload-progress-actions">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => setVisibility("expanded")}
-        >
-          詳細を表示
-        </Button>
-      </div>
-    );
   const expanded = visibility === "expanded";
   const completed = jobs.filter(
     (job) => !audioJobActive(job) || !!localFailures[job.id],
@@ -126,7 +115,7 @@ export function AudioOrganizingProgress({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setVisibility("closed")}
+                onClick={() => setVisibility("dismissed")}
               >
                 閉じる
               </Button>
@@ -211,6 +200,13 @@ export function AudioOrganizingProgress({
               onClick={() => setVisibility("expanded")}
             >
               詳細を表示
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setVisibility("dismissed")}
+            >
+              閉じる
             </Button>
           </div>
         </>

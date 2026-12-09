@@ -1736,6 +1736,63 @@ describe("DrivePage drag and drop upload", () => {
     );
   });
 
+  it("keeps audio progress closed as other uploads in the batch finish and jobs update", async () => {
+    const secondUpload = Promise.withResolvers<unknown>();
+    mocks.uploadFile
+      .mockResolvedValueOnce({ id: 91, name: "先の音声" })
+      .mockReturnValueOnce(secondUpload.promise);
+    const makeJob = (id: number) => ({
+      id,
+      source_id: id,
+      source_name: id === 91 ? "先の音声" : "後の音声",
+      state: "running",
+      processing_options: { transcription: "none", gemini: false },
+    });
+    mocks.fetchAudioJobs.mockResolvedValue([]);
+    mocks.queueAudioJobs
+      .mockImplementationOnce(() => {
+        mocks.fetchAudioJobs.mockResolvedValue([makeJob(91)]);
+        return Promise.resolve([makeJob(91)]);
+      })
+      .mockImplementationOnce(() => {
+        mocks.fetchAudioJobs.mockResolvedValue([
+          makeJob(92),
+          { ...makeJob(91), state: "completed" },
+        ]);
+        return Promise.resolve([makeJob(92)]);
+      });
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      ai_materials: { upload: true },
+      audio_organizing: { detection: "silence", transcription: "none", gemini: false },
+    });
+    fireEvent.change(await screen.findByLabelText("AI素材を選択"), {
+      target: {
+        files: [
+          new File(["wav"], "first.wav", { type: "audio/wav" }),
+          new File(["wav"], "second.wav", { type: "audio/wav" }),
+        ],
+      },
+    });
+    const firstRow = await screen.findByText("先の音声");
+    const panel = screen.getByRole("region", { name: "AI素材整理の進捗" });
+    expect(panel).toContainElement(firstRow);
+    fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
+    expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    expect(panel).not.toBeInTheDocument();
+    secondUpload.resolve({ id: 92, name: "後の音声" });
+    await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["audio-organizing", 13, undefined])).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 91, state: "completed" }),
+        ]),
+      ),
+    );
+    expect(screen.queryByRole("region", { name: "AI素材整理の進捗" })).toBeNull();
+  });
+
   it("keeps a different audio file actionable while hiding a duplicate and explains zero-output jobs", async () => {
     mocks.fetchDriveItems.mockResolvedValue([
       { id: 41, name: "確認中", item_type: "file", extension: "mp3" },

@@ -193,6 +193,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const canUploadAi = canOrganize && audioPreferences?.ai_materials?.upload === true;
   const audioOnlyUploads = audioPreferences?.audio_only_uploads === true;
   const startOrganizing = organizing.start;
+  const showOrganizingProgress = organizing.showProgress;
   useEffect(() => {
     if (!canUploadAi || searchParams.get("audioUpload") !== "1") return;
     const next = new URLSearchParams(searchParams);
@@ -976,7 +977,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         flushUploadProgress();
         updateUploadTask(taskId, { status: "processing", percent: 100 });
         updateUploadTask(taskId, { status: "done", message: "完了" });
-        if (options.organizeAfterUpload) startOrganizing([uploaded]);
+        if (options.organizeAfterUpload) startOrganizing([uploaded], false);
         return "done";
       } catch (error) {
         uploadObservationRef.current?.finish(
@@ -1062,6 +1063,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       }
 
       const batchId = existingBatchId ?? startUploadBatch("files", true, files.length);
+      if (organizeAfterUpload) showOrganizingProgress();
       if (existingBatchId) {
         updateUploadBatch({
           scanCompleted: true,
@@ -1141,6 +1143,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       folderId,
       invalidateCurrent,
       mode,
+      showOrganizingProgress,
       startUploadBatch,
       toast,
       updateUploadBatch,

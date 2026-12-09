@@ -38,9 +38,10 @@ export function useAudioOrganizing(
 ) {
   const client = useQueryClient();
   const toast = useToast();
-  const [visibility, setVisibility] = useState<"expanded" | "minimized" | "closed">(
-    "closed",
+  const [visibility, setVisibility] = useState<"expanded" | "minimized" | "dismissed">(
+    "minimized",
   );
+  const showProgress = useCallback(() => setVisibility("expanded"), []);
   const [working, setWorking] = useState<string>();
   const [detecting, setDetecting] = useState<string>();
   const [pendingSources, setPendingSources] = useState<{
@@ -96,7 +97,6 @@ export function useAudioOrganizing(
     }) => {
       if (!org || !options) return;
       signal.throwIfAborted();
-      setVisibility("expanded");
       setSourceFailures((previous) =>
         previous.filter(({ item }) => !items.some(({ id }) => id === item.id)),
       );
@@ -169,17 +169,17 @@ export function useAudioOrganizing(
 
   const submit = start.mutate;
   const startOrganizing = useCallback(
-    (items: DriveItem[]) => {
+    (items: DriveItem[], show = true) => {
       const signal = scope.current?.signal;
       if (org === null || !options || !signal || signal.aborted) return;
       const next = items.filter(({ id }) => !starting.current.has(id));
       if (!next.length) return;
       for (const { id } of next) starting.current.add(id);
       setPendingSources({ org, ids: [...starting.current] });
-      setVisibility("expanded");
+      if (show) showProgress();
       submit({ items: next, signal });
     },
-    [org, options, submit],
+    [org, options, showProgress, submit],
   );
 
   const runBrowser = async (
@@ -319,6 +319,7 @@ export function useAudioOrganizing(
     busy: start.isPending || retry.isPending || advance.isPending,
     visibility,
     setVisibility,
+    showProgress,
     working,
     localFailures,
   };
