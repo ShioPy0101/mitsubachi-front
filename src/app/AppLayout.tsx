@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   LogOut,
   Menu,
   Moon,
@@ -11,11 +12,19 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { adminKeys, fetchOrganization } from "../admin/api";
+import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
+import {
+  normalizeAudioRunSettings,
+  useBrowserCapability,
+  useStoredAudioRunSettings,
+  type AudioRunOutlet,
+  type AudioRunSettings,
+} from "../aiMaterials/audioRunSettings";
 import { useAudioPreferences } from "../aiMaterials/audioPreferences";
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
@@ -45,6 +54,17 @@ export function AppLayout() {
     location.pathname,
     auth.user,
   );
+  const audio = useAudioPreferences(selectedOrganizationId).data;
+  const capability = useBrowserCapability();
+  const { saved, save } = useStoredAudioRunSettings(
+    selectedOrganizationId,
+    auth.user?.id,
+  );
+  const audioRun: AudioRunOutlet = {
+    organizationId: selectedOrganizationId,
+    saved,
+    capability,
+  };
   const selectedMembership = auth.user?.memberships.find(
     (membership) => membership.organization.id === selectedOrganizationId,
   );
@@ -178,14 +198,14 @@ export function AppLayout() {
         </div>
       </header>
       <div className="app-body">
-        <Sidebar />
+        <Sidebar audio={audio} audioRun={audioRun} saveAudioSettings={save} />
         <main className="app-main">
           {isSwitchingOrganization ? (
             <div className="content-loading" role="status">
               組織を切り替えています
             </div>
           ) : (
-            <Outlet />
+            <Outlet context={audioRun} />
           )}
         </main>
       </div>
@@ -201,7 +221,12 @@ export function AppLayout() {
             onClick={() => setDrawerOpen(false)}
           />
           <aside className="mobile-drawer" aria-label="モバイルメニュー">
-            <Sidebar onNavigate={() => setDrawerOpen(false)} />
+            <Sidebar
+              audio={audio}
+              audioRun={audioRun}
+              saveAudioSettings={save}
+              onNavigate={() => setDrawerOpen(false)}
+            />
             <div className="mobile-drawer-actions">
               <IconButton
                 label={colorModeLabel}
@@ -229,11 +254,28 @@ export function AppLayout() {
   );
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({
+  audio,
+  audioRun,
+  saveAudioSettings,
+  onNavigate,
+}: {
+  audio: ReturnType<typeof useAudioPreferences>["data"];
+  audioRun: AudioRunOutlet;
+  saveAudioSettings: (settings: AudioRunSettings) => void;
+  onNavigate?: () => void;
+}) {
   const auth = useAuth();
   const location = useLocation();
-  const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
-  const audio = useAudioPreferences(organizationId).data;
+  const { organizationId, saved, capability } = audioRun;
+  const audioOptions = audio?.audio_organizing;
+  const settingsId = useId();
+  const [expandedOrganization, setExpandedOrganization] = useState<number | null>(null);
+  const settingsExpanded =
+    organizationId !== null && expandedOrganization === organizationId;
+  const canUploadAi = !!audioOptions && audio?.ai_materials.upload === true;
+  const folderMatch = /\/drive\/folder\/(\d+)$/.exec(location.pathname);
+  const folderId = folderMatch ? Number(folderMatch[1]) : null;
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
@@ -253,48 +295,76 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     <nav className="sidebar" aria-label="メインナビゲーション">
       <div className="sidebar-section">
         <p className="sidebar-section-title">通常利用</p>
-        <NavLink to={drivePath} onClick={onNavigate} className="nav-create">
-          <UploadCloud size={18} aria-hidden="true" />
-          新規アップロード
-        </NavLink>
-        {audio?.audio_organizing && audio.ai_materials.upload ? (
+        {canUploadAi && organizationId !== null ? (
           <>
-            <Link
-              to={{
-                pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
-                  location.pathname,
-                )
-                  ? location.pathname
-                  : drivePath,
-                search: "?audioUpload=1",
-              }}
-              onClick={(event) => {
-                const input = document.getElementById("drive-ai-upload");
-                if (input instanceof HTMLInputElement) {
-                  event.preventDefault();
-                  input.click();
+            <div className="nav-create nav-create-split">
+              <NavLink to={drivePath} onClick={onNavigate}>
+                <UploadCloud size={18} aria-hidden="true" />
+                新規アップロード
+              </NavLink>
+              <IconButton
+                className="nav-create-chevron"
+                label="AI素材整理の設定"
+                aria-expanded={settingsExpanded}
+                aria-controls={settingsId}
+                onClick={() =>
+                  setExpandedOrganization(settingsExpanded ? null : organizationId)
                 }
-                onNavigate?.();
-              }}
+              >
+                <ChevronDown size={16} aria-hidden="true" />
+              </IconButton>
+            </div>
+            <div
+              id={settingsId}
+              className="sidebar-audio-settings"
+              hidden={!settingsExpanded}
             >
-              <Sparkles size={18} aria-hidden="true" />
-              AI素材アップロード
-            </Link>
-            <Link
-              to={{
-                pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
-                  location.pathname,
-                )
-                  ? location.pathname
-                  : drivePath,
-                search: "?audioSettings=1",
-              }}
-              onClick={onNavigate}
-            >
-              AI素材整理の設定
-            </Link>
+              {settingsExpanded && audioOptions && (
+                <AudioRunSettingsPanel
+                  key={organizationId}
+                  organizationId={organizationId}
+                  folderId={folderId}
+                  options={audioOptions}
+                  capability={capability}
+                  settings={normalizeAudioRunSettings(audioOptions, capability, saved)}
+                  onChange={(settings) =>
+                    saveAudioSettings(
+                      normalizeAudioRunSettings(audioOptions, capability, settings),
+                    )
+                  }
+                />
+              )}
+            </div>
           </>
-        ) : null}
+        ) : (
+          <NavLink to={drivePath} onClick={onNavigate} className="nav-create">
+            <UploadCloud size={18} aria-hidden="true" />
+            新規アップロード
+          </NavLink>
+        )}
+        {canUploadAi && (
+          <Link
+            to={{
+              pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
+                location.pathname,
+              )
+                ? location.pathname
+                : drivePath,
+              search: "?audioUpload=1",
+            }}
+            onClick={(event) => {
+              const input = document.getElementById("drive-ai-upload");
+              if (input instanceof HTMLInputElement) {
+                event.preventDefault();
+                input.click();
+              }
+              onNavigate?.();
+            }}
+          >
+            <Sparkles size={18} aria-hidden="true" />
+            AI素材アップロード
+          </Link>
+        )}
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ
         </NavLink>

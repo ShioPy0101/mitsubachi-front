@@ -30,9 +30,16 @@ export const modelLabels: Record<AudioModel, string> = {
   large: "大",
 };
 
-export function useBrowserCapability(): BrowserCapability {
+export type AudioRunOutlet = {
+  organizationId: number | null;
+  saved?: AudioRunSettings;
+  capability: BrowserCapability;
+};
+
+export function useBrowserCapability(enabled = true): BrowserCapability {
   const [capability, setCapability] = useState<BrowserCapability>("checking");
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     const check = async () => {
       const gpu = (
@@ -59,7 +66,7 @@ export function useBrowserCapability(): BrowserCapability {
       alive = false;
       window.clearTimeout(timeout);
     };
-  }, []);
+  }, [enabled]);
   return capability;
 }
 
@@ -112,18 +119,25 @@ export function normalizeAudioRunSettings(
   };
 }
 
+function audioRunSettingsKey(org: number | null, actor?: number) {
+  return `drive-audio-settings:${org}:${actor}`;
+}
+
+export function readAudioRunSettings(org: number | null, actor?: number) {
+  try {
+    return storedSettings.parse(
+      JSON.parse(localStorage.getItem(audioRunSettingsKey(org, actor)) ?? "null"),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 export function useStoredAudioRunSettings(org: number | null, actor?: number) {
-  const key = `drive-audio-settings:${org}:${actor}`;
+  const key = audioRunSettingsKey(org, actor);
   const [latest, setLatest] = useState<{ key: string; settings: AudioRunSettings }>();
-  const read = () => {
-    try {
-      return storedSettings.parse(JSON.parse(localStorage.getItem(key) ?? "null"));
-    } catch {
-      return undefined;
-    }
-  };
   return {
-    saved: latest?.key === key ? latest.settings : read(),
+    saved: latest?.key === key ? latest.settings : readAudioRunSettings(org, actor),
     save: (settings: AudioRunSettings) => {
       setLatest({ key, settings });
       try {

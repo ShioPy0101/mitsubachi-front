@@ -330,6 +330,55 @@ a {
   cursor: pointer;
 }
 
+.sidebar-audio-settings {
+  min-width: 0;
+}
+
+.sidebar .nav-create-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.sidebar .nav-create-split > a,
+.sidebar .nav-create-split > .nav-create-chevron {
+  color: inherit;
+}
+
+.sidebar .nav-create-chevron {
+  height: 100%;
+  min-width: 40px;
+  border: 0;
+  border-inline-start: 1px solid var(--color-border);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.nav-create-chevron[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.sidebar-audio-settings .audio-run-settings,
+.sidebar-audio-destination {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sidebar-audio-settings .audio-run-settings {
+  margin: var(--space-1) var(--space-3) var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.sidebar-audio-settings :is(select, .button) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sidebar-audio-settings :is(strong, .button) {
+  overflow-wrap: anywhere;
+}
+
 .sidebar .nav-create {
   margin-bottom: var(--space-3);
   color: var(--color-primary);
@@ -375,6 +424,11 @@ a {
   color: var(--color-text-primary);
   background: var(--color-surface-subtle);
   border-color: transparent;
+}
+
+:root[data-color-mode="dark"] .sidebar .nav-create-split > a,
+:root[data-color-mode="dark"] .sidebar .nav-create-chevron {
+  color: inherit;
 }
 
 :root[data-color-mode="dark"] .role-chip,

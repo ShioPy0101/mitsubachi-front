@@ -30,17 +30,23 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useOutletContext,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 
 import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
 import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
-import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
 import {
   normalizeAudioRunSettings,
   useBrowserCapability,
-  useStoredAudioRunSettings,
+  readAudioRunSettings,
   type AudioRunSettings,
+  type AudioRunOutlet,
 } from "../aiMaterials/audioRunSettings";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { audioJobActive, useAudioOrganizing } from "../aiMaterials/useAudioOrganizing";
@@ -194,9 +200,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     mode === "drive" && hasOrganization ? organizationId : null,
   ).data;
   const audioOptions = audioPreferences?.audio_organizing;
-  const capability = useBrowserCapability();
-  const { saved: savedAudioSettings, save: saveAudioSettings } =
-    useStoredAudioRunSettings(organizationId, auth?.user?.id);
+  const outlet = useOutletContext<AudioRunOutlet | null>();
+  const sharedSettings = outlet?.organizationId === organizationId ? outlet : null;
+  const localCapability = useBrowserCapability(!sharedSettings);
+  const capability = sharedSettings?.capability ?? localCapability;
+  const savedAudioSettings = sharedSettings
+    ? sharedSettings.saved
+    : readAudioRunSettings(organizationId, auth?.user?.id);
   const audioSettings = useMemo(
     () =>
       audioOptions
@@ -204,9 +214,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         : undefined,
     [audioOptions, capability, savedAudioSettings],
   );
-  const [pickingAudioFolder, setPickingAudioFolder] = useState<
-    "folder" | "auto" | null
-  >(null);
   const organizing = useAudioOrganizing(
     organizationId,
     auth?.user?.id,
@@ -243,13 +250,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     setSearchParams(next, { replace: true });
     aiFileInputRef.current?.click();
   }, [canUploadAi, searchParams, setSearchParams]);
-  const showAudioSettings = searchParams.get("audioSettings") === "1";
-  const setShowAudioSettings = (open: boolean) => {
-    const next = new URLSearchParams(searchParams);
-    if (open) next.set("audioSettings", "1");
-    else next.delete("audioSettings");
-    setSearchParams(next, { replace: true });
-  };
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const uploadInProgressRef = useRef(false);
@@ -271,7 +271,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     | "nameConflictBatch"
     | "restorePreview"
     | "move"
-    | "audioDestination"
     | "externalShare"
     | null
   >(null);
@@ -351,10 +350,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       moveDialog?.destinationId
         ? fetchDriveItem(organizationId, moveDialog.destinationId)
         : Promise.resolve<DriveItem | null>(null),
-    enabled:
-      hasOrganization &&
-      (dialog === "move" || dialog === "audioDestination") &&
-      Boolean(moveDialog?.destinationId),
+    enabled: hasOrganization && dialog === "move" && Boolean(moveDialog?.destinationId),
   });
   const moveDestinationItemsQuery = useQuery({
     queryKey: [
@@ -364,10 +360,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       moveDialog?.destinationId ?? null,
     ],
     queryFn: () => fetchDriveItems(organizationId, moveDialog?.destinationId ?? null),
-    enabled:
-      hasOrganization &&
-      (dialog === "move" || dialog === "audioDestination") &&
-      moveDialog !== null,
+    enabled: hasOrganization && dialog === "move" && moveDialog !== null,
   });
 
   useEffect(() => {
@@ -1824,39 +1817,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               AI素材整理の進捗を表示
             </Button>
           )}
-        {canUploadAi && audioOptions && audioSettings && (
-          <div className="audio-settings-anchor">
-            <Button
-              type="button"
-              variant="ghost"
-              aria-expanded={showAudioSettings}
-              onClick={() => setShowAudioSettings(!showAudioSettings)}
-            >
-              AI素材整理の設定
-            </Button>
-            {showAudioSettings && (
-              <AudioRunSettingsPanel
-                options={audioOptions}
-                capability={capability}
-                settings={audioSettings}
-                onChange={(settings) =>
-                  saveAudioSettings(
-                    normalizeAudioRunSettings(audioOptions, capability, settings),
-                  )
-                }
-                onChooseFolder={(destination) => {
-                  setPickingAudioFolder(destination);
-                  setMoveDialog({
-                    items: [],
-                    destinationId: audioSettings.folderId ?? folderId,
-                  });
-                  setDialog("audioDestination");
-                }}
-                onClose={() => setShowAudioSettings(false)}
-              />
-            )}
-          </div>
-        )}
         {canUploadAi ? (
           <input
             id="drive-ai-upload"
@@ -2349,25 +2309,16 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         ) : null}
       </Modal>
       <Modal
-        open={dialog === "move" || dialog === "audioDestination"}
-        title={
-          pickingAudioFolder === "auto"
-            ? "振り分けの起点を選択"
-            : pickingAudioFolder
-              ? "生成先を選択"
-              : "移動先を選択"
-        }
+        open={dialog === "move"}
+        title="移動先を選択"
         onClose={() => {
           setDialog(null);
           setMoveDialog(null);
-          setPickingAudioFolder(null);
         }}
       >
         {moveDialog ? (
           <MoveDestinationDialog
             movingItems={moveDialog.items}
-            choosing={pickingAudioFolder}
-
             destinationId={moveDialog.destinationId}
             destination={moveDestinationQuery.data ?? null}
             candidates={(moveDestinationItemsQuery.data ?? []).filter(
@@ -2386,21 +2337,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             onDestinationChange={(destinationId) =>
               setMoveDialog((current) => current && { ...current, destinationId })
             }
-            onMove={(destinationId, destinationName) => {
-              if (pickingAudioFolder && audioSettings) {
-                saveAudioSettings({
-                  ...audioSettings,
-                  destination: pickingAudioFolder,
-                  folderId: destinationId,
-                  folderName: destinationName,
-                });
-                setDialog(null);
-                setMoveDialog(null);
-                setPickingAudioFolder(null);
-              } else {
-                moveItems(moveDialog.items, destinationId, destinationName);
-              }
-            }}
+            onMove={(destinationId, destinationName) =>
+              moveItems(moveDialog.items, destinationId, destinationName)
+            }
           />
         ) : null}
       </Modal>
@@ -3418,7 +3357,6 @@ function defaultExternalShareName(items: DriveItem[]) {
 
 function MoveDestinationDialog({
   movingItems,
-  choosing,
   destinationId,
   destination,
   candidates,
@@ -3430,7 +3368,6 @@ function MoveDestinationDialog({
   onMove,
 }: {
   movingItems: DriveItem[];
-  choosing?: "folder" | "auto" | null;
   destinationId: number | null;
   destination: DriveItem | null;
   candidates: DriveItem[];
@@ -3456,9 +3393,7 @@ function MoveDestinationDialog({
 
   return (
     <div className="move-dialog" data-no-drag>
-      {!choosing && (
-        <p className="move-dialog-summary">{movingItems.length}件の項目を移動</p>
-      )}
+      <p className="move-dialog-summary">{movingItems.length}件の項目を移動</p>
       <nav className="move-breadcrumbs" aria-label="移動先">
         {breadcrumbs.map((crumb, index) => {
           const current = index === breadcrumbs.length - 1;
@@ -3540,14 +3475,10 @@ function MoveDestinationDialog({
         <Button
           type="button"
           loading={moving}
-          disabled={
-            Boolean(disabledReason) ||
-            (Boolean(choosing) && (loading || Boolean(error))) ||
-            (choosing === "auto" && destinationId === null)
-          }
+          disabled={Boolean(disabledReason)}
           onClick={() => onMove(destinationId, destinationName)}
         >
-          {choosing ? "このフォルダを選択" : "ここに移動"}
+          ここに移動
         </Button>
       </div>
     </div>
