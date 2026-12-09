@@ -6,8 +6,8 @@ import { fetchDriveAudioDetails } from "./driveAudioAnalysisApi";
 
 vi.mock("./driveAudioAnalysisApi", () => ({ fetchDriveAudioDetails: vi.fn() }));
 
-it("shows the corrected text and title without displaying the original or provider names", async () => {
-  vi.mocked(fetchDriveAudioDetails).mockResolvedValue({
+const correctedResult: NonNullable<Awaited<ReturnType<typeof fetchDriveAudioDetails>>> =
+  {
     transcription_method: "browser",
     transcription_state: "succeeded",
     transcription: "東経です",
@@ -25,16 +25,72 @@ it("shows the corrected text and title without displaying the original or provid
       entities: [],
     },
     error_code: null,
-  });
+  };
+
+function renderAnalysis(result: typeof correctedResult) {
+  vi.mocked(fetchDriveAudioDetails).mockResolvedValue(result);
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AudioAnalysisDetails organizationId={13} itemId={24} />
     </QueryClientProvider>,
   );
+}
+
+it("shows the corrected text and title without displaying the original or provider names", async () => {
+  renderAnalysis(correctedResult);
 
   expect(await screen.findByText("東京です。")).toBeInTheDocument();
   expect(screen.getByText("東京の案内")).toBeInTheDocument();
   expect(screen.queryByText("東経です")).not.toBeInTheDocument();
   expect(screen.queryByText("Gemini")).not.toBeInTheDocument();
   expect(fetchDriveAudioDetails).toHaveBeenCalledWith(13, 24);
+});
+
+it("shows the final text when both corrections and an original transcript exist", async () => {
+  renderAnalysis({ ...correctedResult, collection_transcription: "最終版です。" });
+
+  expect(await screen.findByText("最終版です。")).toBeInTheDocument();
+  expect(screen.queryByText("東京です。")).not.toBeInTheDocument();
+  expect(screen.queryByText("東経です")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["idle", null],
+  ["succeeded", "non_transit"],
+  ["succeeded", "not_applied"],
+] as const)(
+  "shows a saved original with summary state %s and correction status %s",
+  async (summaryState, correctionStatus) => {
+    renderAnalysis({
+      ...correctedResult,
+      summary_state: summaryState,
+      summary:
+        correctionStatus && correctedResult.summary
+          ? { ...correctedResult.summary, correction_status: correctionStatus }
+          : null,
+      corrected_transcription: null,
+      collection_transcription: "  ",
+    });
+
+    expect(await screen.findByText("東経です")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "文字起こし（原文）" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("表示できる文字起こしはありません。"),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it("keeps an invalid original transcript out of the file details", async () => {
+  renderAnalysis({
+    ...correctedResult,
+    corrected_transcription: null,
+    transcription_invalid: true,
+  });
+
+  expect(
+    await screen.findByText("表示できる文字起こしはありません。"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("東経です")).not.toBeInTheDocument();
 });

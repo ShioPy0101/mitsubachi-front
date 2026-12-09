@@ -24,6 +24,14 @@ export function AudioAnalysisDetails({
   });
   const result = query.data;
   if (!result) return null;
+
+  const corrected =
+    result.collection_transcription?.trim() || result.corrected_transcription?.trim();
+  const original =
+    result.transcription_state === "succeeded" && !result.transcription_invalid
+      ? result.transcription?.trim()
+      : undefined;
+
   return (
     <section aria-label="AI解析情報">
       <h3>AI解析情報</h3>
@@ -61,12 +69,8 @@ export function AudioAnalysisDetails({
           </>
         )}
       </dl>
-      <h4>文字起こし</h4>
-      <p>
-        {result.collection_transcription ??
-          result.corrected_transcription ??
-          "表示できる文字起こしはありません。"}
-      </p>
+      <h4>{!corrected && original ? "文字起こし（原文）" : "文字起こし"}</h4>
+      <p>{corrected || original || "表示できる文字起こしはありません。"}</p>
     </section>
   );
 }
