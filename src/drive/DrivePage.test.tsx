@@ -1744,10 +1744,15 @@ describe("DrivePage drag and drop upload", () => {
   });
 
   it("keeps audio progress closed as other uploads in the batch finish and jobs update", async () => {
-    const secondUpload = Promise.withResolvers<unknown>();
+    let finishSecondUpload: (() => void) | undefined;
     mocks.uploadFile
       .mockResolvedValueOnce({ id: 91, name: "先の音声" })
-      .mockReturnValueOnce(secondUpload.promise);
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSecondUpload = () => resolve({ id: 92, name: "後の音声" });
+          }),
+      );
     const makeJob = (id: number) => ({
       id,
       source_id: id,
@@ -1787,7 +1792,7 @@ describe("DrivePage drag and drop upload", () => {
     expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
     expect(panel).not.toBeInTheDocument();
-    secondUpload.resolve({ id: 92, name: "後の音声" });
+    finishSecondUpload?.();
     await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(queryClient.getQueryData(["audio-organizing", 13, undefined])).toEqual(
