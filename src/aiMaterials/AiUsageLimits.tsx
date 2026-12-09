@@ -56,7 +56,7 @@ export function AiUsageLimits({
           return (
             <>
               <p>
-                今月のクラウド音声 {Math.floor(seconds / 1000)}秒・Gemini要約{" "}
+                今月のクラウド音声 {Math.floor(seconds / 1000)}秒・クラウド補正・要約{" "}
                 {summaries}回
               </p>
               {analysis_paused ? <p>AI解析は一時停止中です。</p> : null}

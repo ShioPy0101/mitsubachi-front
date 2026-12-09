@@ -24,13 +24,13 @@ export function AudioTranscriptionTimeline({
   activeSegmentId?: number;
 }) {
   const cloud = job.processing_options?.transcription === "cloud";
-  const gemini = job.processing_options?.gemini === true;
+  const correctionEnabled = job.processing_options?.gemini === true;
   const { data, isError, refetch } = useQuery({
     queryKey: driveAudioAnalysesKey(organizationId, job.id, actor),
     queryFn: () => fetchDriveAudioAnalyses(organizationId, job.id),
     refetchInterval: ({ state }) =>
-      ((cloud || gemini) && job.analysis_running) ||
-      (gemini &&
+      ((cloud || correctionEnabled) && job.analysis_running) ||
+      (correctionEnabled &&
         state.data?.data.some(
           ({ analysis }) =>
             analysis?.summary_state === "queued" ||
@@ -41,10 +41,10 @@ export function AudioTranscriptionTimeline({
   });
   useEffect(() => {
     // ジョブ側の監視が完了を先に受け取った場合も、最後の文字起こし結果を取得する。
-    if (cloud || gemini) void refetch();
+    if (cloud || correctionEnabled) void refetch();
   }, [
     cloud,
-    gemini,
+    correctionEnabled,
     job.transcribed_count,
     job.naming_count,
     job.analysis_running,
@@ -101,7 +101,7 @@ export function AudioTranscriptionTimeline({
   const running = intervals.filter(({ state }) => state === "running");
   const end =
     waveform.data?.durationMs ?? Math.max(1, ...intervals.map(({ end }) => end));
-  const corrected = gemini
+  const corrected = correctionEnabled
     ? completed
         .filter(
           ({ analysis }) =>
@@ -184,9 +184,9 @@ export function AudioTranscriptionTimeline({
             </div>
             <p>
               {preview ||
-                (gemini
-                  ? "Geminiで補正された結果はまだありません。"
-                  : "このジョブではGemini補正を使用していません。")}
+                (correctionEnabled
+                  ? "補正結果はまだありません。"
+                  : "このジョブは文字起こし補正の対象外です。")}
             </p>
           </div>
         </>

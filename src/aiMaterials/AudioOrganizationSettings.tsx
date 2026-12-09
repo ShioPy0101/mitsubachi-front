@@ -7,8 +7,8 @@ import { Button } from "../components/Button";
 const fields = {
   cloud_audio_daily_ms: { label: "クラウド音声 日次（秒）", scale: 1000 },
   cloud_audio_monthly_ms: { label: "クラウド音声 月次（秒）", scale: 1000 },
-  summary_daily_requests: { label: "Gemini 日次（回）", scale: 1 },
-  summary_monthly_requests: { label: "Gemini 月次（回）", scale: 1 },
+  summary_daily_requests: { label: "クラウド補正・要約 日次（回）", scale: 1 },
+  summary_monthly_requests: { label: "クラウド補正・要約 月次（回）", scale: 1 },
 } as const;
 const limits = z.object({
   cloud_audio_daily_ms: z.number(),
@@ -81,7 +81,7 @@ export function AudioOrganizationSettings({
                   enabled: data.has("enabled"),
                   detection: data.get("detection"),
                   transcription: data.get("transcription"),
-                  gemini: data.has("gemini"),
+                  gemini: data.has("cloud_correction"),
                   bitrate_kbps: Number(data.get("bitrate_kbps")),
                   minimum_silence_ms: Number(data.get("minimum_silence_ms")),
                   noise_db: Number(data.get("noise_db")),
@@ -126,8 +126,12 @@ export function AudioOrganizationSettings({
               </select>
             </label>
             <label className="field">
-              <span>Geminiで文字起こしを補正し、分割済みMP3を自動命名する</span>
-              <input name="gemini" type="checkbox" defaultChecked={options.gemini} />
+              <span>クラウドで文字起こしを補正し、分割済みMP3を自動命名する</span>
+              <input
+                name="cloud_correction"
+                type="checkbox"
+                defaultChecked={options.gemini}
+              />
             </label>
             <details>
               <summary>音声分割と使用量上限</summary>
