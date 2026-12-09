@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1774,9 +1781,8 @@ describe("DrivePage drag and drop upload", () => {
         ],
       },
     });
-    const firstRow = await screen.findByText("先の音声");
-    const panel = screen.getByRole("region", { name: "AI素材整理の進捗" });
-    expect(panel).toContainElement(firstRow);
+    const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+    expect(await within(panel).findByText("先の音声")).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
     expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
@@ -1798,36 +1804,54 @@ describe("DrivePage drag and drop upload", () => {
       { id: 41, name: "確認中", item_type: "file", extension: "mp3" },
       { id: 42, name: "まだ未処理", item_type: "file", extension: "mp3" },
     ]);
-    mocks.fetchAudioJobs.mockResolvedValue([
-      {
-        id: 51,
-        source_id: 41,
-        source_name: "確認中",
-        state: "running",
-        processing_options: { transcription: "none", gemini: false },
-        generated_count: 0,
-      },
-      {
-        id: 50,
-        source_id: 40,
-        source_name: "環境音",
-        state: "completed",
-        processing_options: { transcription: "none", gemini: false },
-        generated_count: 0,
-      },
-    ]);
+    const running = {
+      id: 51,
+      source_id: 41,
+      source_name: "確認中",
+      state: "running",
+      processing_options: { transcription: "none", gemini: false },
+      generated_count: 0,
+    };
+    const empty = { ...running, id: 50, source_id: 40, source_name: "環境音" };
+    mocks.fetchAudioJobs.mockResolvedValue([running, empty]);
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
       audio_organizing: { detection: "silence", transcription: "none", gemini: false },
     });
     fireEvent.click(await screen.findByRole("button", { name: "詳細を表示" }));
+    expect(await screen.findByText("0 / 2 件処理済み")).toBeVisible();
+    mocks.fetchAudioJobs.mockResolvedValue([
+      running,
+      empty,
+      { ...empty, state: "completed" },
+      { ...empty, id: 49, source_name: "以前の素材", state: "completed" },
+    ]);
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+    );
     expect(await screen.findByText(/素材は生成されていません/)).toBeInTheDocument();
+    expect(screen.getByText("1 / 2 件処理済み")).toBeVisible();
+    expect(screen.getAllByText("環境音")).toHaveLength(1);
+    expect(screen.queryByText("以前の素材")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     const first = await screen.findByRole("button", { name: "確認中の操作メニュー" });
     fireEvent.click(first);
     expect(screen.getByRole("menuitem", { name: "AIで素材を整理" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "まだ未処理の操作メニュー" }));
     expect(screen.getByRole("menuitem", { name: "AIで素材を整理" })).toBeEnabled();
+    const submitted = { ...running, id: 52, source_id: 42, source_name: "次の整理" };
+    mocks.queueAudioJobs.mockImplementationOnce(() => {
+      mocks.fetchAudioJobs.mockResolvedValue([
+        submitted,
+        running,
+        { ...empty, state: "completed" },
+      ]);
+      return Promise.resolve([submitted]);
+    });
+    fireEvent.click(screen.getByRole("menuitem", { name: "AIで素材を整理" }));
+    expect(await screen.findByText("次の整理")).toBeVisible();
+    expect(screen.queryByText("環境音")).not.toBeInTheDocument();
+    expect(screen.getByText("0 / 2 件処理済み")).toBeVisible();
   });
 
   it("disables audio organizing for a mixed selection and explains why", async () => {

@@ -22,6 +22,10 @@ export const audioJobActive = (job: AudioJob) =>
   !!job.analysis_running ||
   browserPending(job);
 
+function uniqueJobs(jobs: AudioJob[]) {
+  return [...new Map(jobs.map((job) => [job.id, job])).values()];
+}
+
 function browserPending(job: AudioJob) {
   return (
     job.state === "completed" &&
@@ -41,12 +45,11 @@ export function useAudioOrganizing(
   const [visibility, setVisibility] = useState<"expanded" | "minimized" | "dismissed">(
     "minimized",
   );
-  const showProgress = useCallback(() => setVisibility("expanded"), []);
   const [working, setWorking] = useState<string>();
   const [detecting, setDetecting] = useState<string>();
   const [pendingSources, setPendingSources] = useState<{
     org: number;
-    ids: number[];
+    items: DriveItem[];
   }>();
   const starting = useRef(new Set<number>());
   const submissions = useRef<Promise<unknown>>(Promise.resolve());
@@ -58,6 +61,12 @@ export function useAudioOrganizing(
   const [sourceFailures, setSourceFailures] = useState<
     { item: DriveItem; reason: string; organizationId: number }[]
   >([]);
+  const [progressJobs, setProgressJobs] = useState<{
+    org: number | null;
+    actor: number | undefined;
+    snapshot: AudioJob[] | undefined;
+    ids: Set<number>;
+  }>({ org, actor, snapshot: undefined, ids: new Set() });
   const key = ["audio-organizing", org, actor];
   useEffect(() => {
     const abort = new AbortController();
@@ -74,18 +83,60 @@ export function useAudioOrganizing(
     queryKey: key,
     enabled: org !== null && !!options,
     queryFn: async () =>
-      (await fetchAudioJobs(org!)).filter((job) => !!job.processing_options),
+      uniqueJobs(
+        (await fetchAudioJobs(org!)).filter((job) => !!job.processing_options),
+      ),
     refetchInterval: (query) =>
       query.state.data?.some(
         (job) =>
           job.state === "queued" ||
           job.state === "running" ||
           job.analysis_running ||
-          browserPending(job),
+          (browserPending(job) && !localFailures[job.id]),
       )
         ? 2000
         : false,
   });
+  const sameScope = progressJobs.org === org && progressJobs.actor === actor;
+  if (!sameScope || progressJobs.snapshot !== jobs.data) {
+    // 履歴を取得しても、進行中に追跡し始めたジョブだけを完了後まで表示する。
+    const ids = (jobs.data ?? [])
+      .filter(
+        (job) =>
+          (sameScope && progressJobs.ids.has(job.id)) ||
+          (audioJobActive(job) && !localFailures[job.id]),
+      )
+      .map(({ id }) => id);
+    setProgressJobs({ org, actor, snapshot: jobs.data, ids: new Set(ids) });
+  }
+  const visibleJobs = (jobs.data ?? []).filter(({ id }) => progressJobs.ids.has(id));
+  const pendingItems =
+    pendingSources?.org === org
+      ? (pendingSources?.items ?? []).filter(
+          (item) =>
+            !visibleJobs.some(({ source_id }) => source_id === item.id) &&
+            !sourceFailures.some(
+              (failure) =>
+                failure.organizationId === org && failure.item.id === item.id,
+            ),
+        )
+      : [];
+  const beginProgress = useCallback(() => {
+    setVisibility("expanded");
+    setProgressJobs({
+      org,
+      actor,
+      snapshot: jobs.data,
+      ids: new Set(
+        (jobs.data ?? [])
+          .filter((job) => audioJobActive(job) && !localFailures[job.id])
+          .map(({ id }) => id),
+      ),
+    });
+    setSourceFailures((previous) =>
+      previous.filter(({ organizationId }) => organizationId !== org),
+    );
+  }, [org, actor, jobs.data, localFailures]);
 
   const start = useMutation({
     mutationFn: async ({
@@ -142,10 +193,17 @@ export function useAudioOrganizing(
           results,
           true,
         );
-        client.setQueryData<AudioJob[]>(key, (previous = []) => [
-          ...submitted,
-          ...previous.filter((job) => !submitted.some(({ id }) => id === job.id)),
-        ]);
+        signal.throwIfAborted();
+        setProgressJobs((previous) => ({
+          ...previous,
+          ids: new Set([...previous.ids, ...submitted.map(({ id }) => id)]),
+        }));
+        client.setQueryData<AudioJob[]>(key, (previous = []) =>
+          uniqueJobs([
+            ...previous.filter((job) => !submitted.some(({ id }) => id === job.id)),
+            ...submitted,
+          ]),
+        );
         void client.invalidateQueries({ queryKey: key });
       };
       // 新規アップロードが複数同時に終わっても、発話検出Workerは一度に1件実行する。
@@ -156,7 +214,16 @@ export function useAudioOrganizing(
       } finally {
         if (!signal.aborted) {
           for (const { id } of items) starting.current.delete(id);
-          if (org !== null) setPendingSources({ org, ids: [...starting.current] });
+          setPendingSources((previous) =>
+            previous?.org === org
+              ? {
+                  org,
+                  items: previous.items.filter(
+                    ({ id }) => !items.some((item) => item.id === id),
+                  ),
+                }
+              : previous,
+          );
           setDetecting(undefined);
         }
       }
@@ -175,11 +242,14 @@ export function useAudioOrganizing(
       const next = items.filter(({ id }) => !starting.current.has(id));
       if (!next.length) return;
       for (const { id } of next) starting.current.add(id);
-      setPendingSources({ org, ids: [...starting.current] });
-      if (show) showProgress();
+      setPendingSources((previous) => ({
+        org,
+        items: [...(previous?.org === org ? previous.items : []), ...next],
+      }));
+      if (show) beginProgress();
       submit({ items: next, signal });
     },
-    [org, options, showProgress, submit],
+    [org, options, beginProgress, submit],
   );
 
   const runBrowser = async (
@@ -242,6 +312,11 @@ export function useAudioOrganizing(
   const advancing = advance.isPending;
   useEffect(() => {
     if (org === null || !options || !jobs.data) return;
+    const currentIds = new Set(jobs.data.map(({ id }) => id));
+    for (const id of attempted.current)
+      if (!currentIds.has(id)) attempted.current.delete(id);
+    for (const id of refreshed.current.keys())
+      if (!currentIds.has(id)) refreshed.current.delete(id);
     for (const job of jobs.data) {
       const state = `${job.output_folder_id ?? ""}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}`;
       if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
@@ -308,10 +383,13 @@ export function useAudioOrganizing(
     sourceFailures: sourceFailures.filter(
       ({ organizationId }) => organizationId === org,
     ),
-    jobs: jobs.data ?? [],
+    jobs: visibleJobs,
+    pendingItems,
     start: startOrganizing,
     activeSources: new Set([
-      ...(pendingSources?.org === org ? (pendingSources?.ids ?? []) : []),
+      ...(pendingSources?.org === org
+        ? (pendingSources?.items ?? []).map(({ id }) => id)
+        : []),
       ...(jobs.data ?? []).filter(audioJobActive).map(({ source_id }) => source_id),
     ]),
     detecting,
@@ -319,7 +397,7 @@ export function useAudioOrganizing(
     busy: start.isPending || retry.isPending || advance.isPending,
     visibility,
     setVisibility,
-    showProgress,
+    showProgress: beginProgress,
     working,
     localFailures,
   };

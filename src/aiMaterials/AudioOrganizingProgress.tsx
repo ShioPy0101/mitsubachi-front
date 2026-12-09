@@ -7,7 +7,7 @@ import "./audioOrganizing.css";
 
 const labels = ["発話検出", "素材分割", "文字起こし", "自動命名"];
 
-function AudioSteps({ job }: { job: AudioJob }) {
+function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
   const total = job.generated_count ?? 0;
   const transcribed = job.transcribed_count ?? 0;
   const named = job.naming_count ?? 0;
@@ -23,7 +23,6 @@ function AudioSteps({ job }: { job: AudioJob }) {
       : transcribed < total
         ? 2
         : 3;
-  const running = audioJobActive(job);
   return (
     <ol className="audio-organizing-steps" aria-label="処理工程">
       {labels.map((label, index) => {
@@ -74,6 +73,7 @@ export function AudioOrganizingProgress({
 }) {
   const {
     jobs,
+    pendingItems,
     detecting,
     working,
     visibility,
@@ -85,13 +85,23 @@ export function AudioOrganizingProgress({
     busy,
   } = controller;
   if (visibility === "dismissed") return null;
-  if (!jobs.length && !sourceFailures.length && !detecting && !working && !busy)
+  if (
+    !jobs.length &&
+    !pendingItems.length &&
+    !sourceFailures.length &&
+    !detecting &&
+    !working &&
+    !busy
+  )
     return null;
   const expanded = visibility === "expanded";
-  const completed = jobs.filter(
-    (job) => !audioJobActive(job) || !!localFailures[job.id],
-  ).length;
-  const summary = `${completed} / ${jobs.length + sourceFailures.length} 件処理済み`;
+  const entries = jobs.map((job) => ({
+    job,
+    running: audioJobActive(job) && !localFailures[job.id],
+  }));
+  const completed =
+    entries.filter(({ running }) => !running).length + sourceFailures.length;
+  const summary = `${completed} / ${jobs.length + pendingItems.length + sourceFailures.length} 件処理済み`;
   return (
     <section
       className={`upload-progress${expanded ? "" : " upload-progress-compact"}`}
@@ -125,6 +135,14 @@ export function AudioOrganizingProgress({
             <p role="status">{[detecting, working].filter(Boolean).join(" · ")}</p>
           )}
           <ul>
+            {pendingItems.map((item) => (
+              <li key={`pending-${item.id}`}>
+                <div>
+                  <strong>{item.name}</strong>
+                  <span>分割の準備中</span>
+                </div>
+              </li>
+            ))}
             {sourceFailures.map(({ item, reason }) => (
               <li key={`source-${item.id}`}>
                 <div>
@@ -141,7 +159,7 @@ export function AudioOrganizingProgress({
                 </Button>
               </li>
             ))}
-            {jobs.map((job) => {
+            {entries.map(({ job, running }) => {
               const failure = localFailures[job.id];
               const empty =
                 job.state === "completed" && (job.generated_count ?? 0) === 0;
@@ -181,7 +199,7 @@ export function AudioOrganizingProgress({
                       </Button>
                     )}
                   </div>
-                  <AudioSteps job={job} />
+                  <AudioSteps job={job} running={running} />
                 </li>
               );
             })}
