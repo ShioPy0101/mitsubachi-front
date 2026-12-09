@@ -26,7 +26,7 @@ export async function transcribeInBrowser(
   driveItemId: number,
   language: BrowserTranscriptionLanguage,
   signal: AbortSignal,
-  progress: (state: string) => void,
+  progress: (state: string) => void = () => {},
 ): Promise<BrowserTranscription> {
   progress("分割済み音声を読み込んでいます。");
   const { audio, checksum } = await decodeBrowserAudio(

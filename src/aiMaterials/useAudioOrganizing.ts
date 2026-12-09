@@ -11,10 +11,13 @@ import {
   type AudioOrganizingOptions,
 } from "./audioJobs";
 import {
+  driveAudioAnalysesKey,
   fetchDriveAudioAnalyses,
   requestDriveAudioAnalysis,
 } from "./driveAudioAnalysisApi";
 import type { BrowserVadResult } from "./browserVad";
+import { audioWaveformKey } from "./audioWaveform";
+import type { AudioWaveform } from "./waveformPeaks";
 
 export const audioJobActive = (job: AudioJob) =>
   job.state === "queued" ||
@@ -45,7 +48,10 @@ export function useAudioOrganizing(
   const [visibility, setVisibility] = useState<"expanded" | "minimized" | "dismissed">(
     "minimized",
   );
-  const [working, setWorking] = useState<string>();
+  const [activeSegment, setActiveSegment] = useState<{
+    jobId: number;
+    segmentId: number;
+  }>();
   const [detecting, setDetecting] = useState<string>();
   const [pendingSources, setPendingSources] = useState<{
     org: number;
@@ -154,6 +160,7 @@ export function useAudioOrganizing(
       const submit = async () => {
         signal.throwIfAborted();
         let results: Record<number, BrowserVadResult> | undefined;
+        const waveforms = new Map<number, AudioWaveform>();
         const accepted: DriveItem[] = [];
         if (options.detection === "browser_vad") {
           const { detectBrowserSpeech } = await import("./browserVad");
@@ -161,11 +168,13 @@ export function useAudioOrganizing(
           for (const item of items) {
             setDetecting(`${item.name}の発話区間を検出中`);
             try {
-              results[item.id] = await detectBrowserSpeech(
+              const { result, waveform } = await detectBrowserSpeech(
                 org,
                 { itemId: item.id },
                 signal,
               );
+              results[item.id] = result;
+              waveforms.set(item.id, waveform);
               accepted.push(item);
             } catch (error) {
               signal.throwIfAborted();
@@ -194,6 +203,11 @@ export function useAudioOrganizing(
           true,
         );
         signal.throwIfAborted();
+        for (const job of submitted) {
+          const waveform = waveforms.get(job.source_id);
+          if (waveform)
+            client.setQueryData(audioWaveformKey(org, job.id, actor), waveform);
+        }
         setProgressJobs((previous) => ({
           ...previous,
           ids: new Set([...previous.ids, ...submitted.map(({ id }) => id)]),
@@ -257,24 +271,39 @@ export function useAudioOrganizing(
     job: AudioJob,
     signal: AbortSignal,
   ) => {
-    const segments = await fetchDriveAudioAnalyses(organization, job.id);
+    const analysisKey = driveAudioAnalysesKey(organization, job.id, actor);
+    const segments = await client.fetchQuery({
+      queryKey: analysisKey,
+      queryFn: () => fetchDriveAudioAnalyses(organization, job.id),
+    });
     const { transcribeInBrowser } = await import("./browserTranscription");
-    for (const { id, name, drive_item_id, analysis } of segments.data) {
+    for (const { id, drive_item_id, analysis } of segments.data) {
       if (analysis?.transcription_state === "succeeded") continue;
       signal.throwIfAborted();
+      setActiveSegment({ jobId: job.id, segmentId: id });
       const output = await transcribeInBrowser(
         organization,
         drive_item_id,
         "ja",
         signal,
-        () => setWorking(`${name}を文字起こし中`),
       );
       signal.throwIfAborted();
-      await requestDriveAudioAnalysis(organization, job.id, {
+      const saved = await requestDriveAudioAnalysis(organization, job.id, {
         ...output,
         segment_id: id,
         operation: "browser_transcription",
       });
+      client.setQueryData<typeof segments>(
+        analysisKey,
+        (current) =>
+          current && {
+            ...current,
+            data: current.data.map((segment) =>
+              segment.id === id ? { ...segment, analysis: saved } : segment,
+            ),
+          },
+      );
+      if (!signal.aborted) setActiveSegment(undefined);
     }
   };
 
@@ -299,7 +328,7 @@ export function useAudioOrganizing(
           }));
       } finally {
         if (!signal.aborted) {
-          setWorking(undefined);
+          setActiveSegment(undefined);
           browserBusy.current = false;
           void client.invalidateQueries({
             queryKey: ["audio-organizing", organization, actor],
@@ -374,7 +403,7 @@ export function useAudioOrganizing(
       }
     },
     onSettled: () => {
-      setWorking(undefined);
+      setActiveSegment(undefined);
       void client.invalidateQueries({ queryKey: key });
     },
     onError: (error) => toast.show({ tone: "danger", message: error.message }),
@@ -398,7 +427,8 @@ export function useAudioOrganizing(
     visibility,
     setVisibility,
     showProgress: beginProgress,
-    working,
+    actor,
+    activeSegment,
     localFailures,
   };
 }

@@ -1,4 +1,5 @@
 import { apiFetch } from "../api/client";
+import type { AudioWaveform } from "./waveformPeaks";
 
 export const maxVadBytes = 100 * 1024 * 1024;
 
@@ -13,13 +14,14 @@ export type BrowserVadResult = {
   source_sha256: string;
 };
 
-type WorkerReply = { result: BrowserVadResult } | { error: string };
+type VadOutput = { result: BrowserVadResult; waveform: AudioWaveform };
+type WorkerReply = VadOutput | { error: string };
 
 export async function detectBrowserSpeech(
   organizationId: number,
   source: { file?: File; itemId?: number },
   signal: AbortSignal,
-): Promise<BrowserVadResult> {
+): Promise<VadOutput> {
   if (source.file) return runWorker(source.file, signal);
   if (source.itemId === undefined) throw new Error("音声素材がありません。");
   if (!navigator.storage?.getDirectory) {
@@ -54,7 +56,7 @@ export async function detectBrowserSpeech(
   }
 }
 
-function runWorker(file: File, signal: AbortSignal): Promise<BrowserVadResult> {
+function runWorker(file: File, signal: AbortSignal): Promise<VadOutput> {
   signal.throwIfAborted();
   if (!file.size || file.size > maxVadBytes)
     throw new Error("音声素材は100 MBまでです。");
@@ -79,7 +81,7 @@ function runWorker(file: File, signal: AbortSignal): Promise<BrowserVadResult> {
     worker.onerror = () =>
       finish(() => reject(new Error("発話区間を検出できませんでした。")));
     worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
-      if ("result" in data) finish(() => resolve(data.result));
+      if ("result" in data) finish(() => resolve(data));
       else finish(() => reject(new Error(data.error)));
     };
     worker.postMessage(file);

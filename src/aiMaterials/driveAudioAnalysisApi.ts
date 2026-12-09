@@ -55,6 +55,9 @@ const data = z.object({
 const endpoint = (org: number, job: number) =>
   `/api/v1/organizations/${org}/ai_audio_jobs/${job}/analyses`;
 
+export const driveAudioAnalysesKey = (org: number, job: number, actor?: number) =>
+  ["drive-audio-analyses", org, actor, job] as const;
+
 export async function fetchDriveAudioAnalyses(org: number, job: number) {
   return data.parse(await apiRequest(endpoint(org, job)));
 }

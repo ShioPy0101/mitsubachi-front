@@ -3,6 +3,7 @@ import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny"
 import * as ort from "onnxruntime-web/wasm";
 import type { BrowserVadResult } from "./browserVad";
 import { maxVadSeconds, SpeechRanges, VadFrames } from "./vadFrames";
+import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
 
 const modelURL = new URL(
   "../../node_modules/@ricky0123/vad-web/dist/silero_vad_legacy.onnx",
@@ -19,7 +20,7 @@ const mjs = new URL(
 
 class VadError extends Error {}
 
-async function detect(file: File): Promise<BrowserVadResult> {
+async function detect(file: File) {
   const input = new Input({
     formats: [MP3, WAVE, FLAC],
     source: new BlobSource(file, { maxCacheSize: 4 * 1024 * 1024 }),
@@ -30,6 +31,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
       throw new VadError("この端末ではこの音声形式をデコードできません。");
     }
     const ranges = new SpeechRanges();
+    const peaks = new WaveformPeaks();
     const sampleRate = await track.getSampleRate();
     if (!Number.isSafeInteger(sampleRate) || sampleRate <= 0) {
       throw new VadError("音声のサンプリングレートを取得できませんでした。");
@@ -76,20 +78,8 @@ async function detect(file: File): Promise<BrowserVadResult> {
           if (end <= cursor) continue;
 
           const frameOffset = Math.max(0, cursor - start);
-          const frameCount = sample.numberOfFrames - frameOffset;
-          const mono = new Float32Array(frameCount);
-          const channel = new Float32Array(frameCount);
-          for (let planeIndex = 0; planeIndex < sample.numberOfChannels; planeIndex++) {
-            sample.copyTo(channel, {
-              planeIndex,
-              format: "f32-planar",
-              frameOffset,
-              frameCount,
-            });
-            for (let index = 0; index < channel.length; index++) {
-              mono[index] += channel[index] / sample.numberOfChannels;
-            }
-          }
+          const mono = readMonoSample(sample, frameOffset);
+          peaks.add(mono, (Math.max(cursor, start) * 1000) / sampleRate, sampleRate);
           for (const frame of resampler.push(mono, Math.max(0, start - cursor)))
             await classify(frame);
           cursor = end;
@@ -122,7 +112,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
         },
       }),
     );
-    return {
+    const result: BrowserVadResult = {
       schema_version: 1,
       method: "browser",
       model: "silero-vad-legacy",
@@ -134,6 +124,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
         byte.toString(16).padStart(2, "0"),
       ).join(""),
     };
+    return { result, waveform: peaks.finish(duration) };
   } finally {
     input.dispose();
   }
@@ -141,7 +132,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
 
 self.onmessage = async ({ data }: MessageEvent<File>) => {
   try {
-    self.postMessage({ result: await detect(data) });
+    self.postMessage(await detect(data));
   } catch (error) {
     self.postMessage({
       error:
