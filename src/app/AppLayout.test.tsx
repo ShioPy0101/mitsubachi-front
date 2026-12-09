@@ -1,10 +1,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useOutletContext,
+} from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AudioRunOutlet } from "../aiMaterials/audioRunSettings";
 import { AuthContext, type AuthContextValue } from "../auth/AuthContext";
 import { ToastProvider } from "../components/ToastProvider";
+import { driveKeys } from "../drive/api";
 import { AppLayout } from "./AppLayout";
 
 describe("AppLayout organization navigation", () => {
@@ -68,6 +76,110 @@ describe("AppLayout organization navigation", () => {
     expect(screen.getByRole("link", { name: "新規アップロード" })).toBeInTheDocument();
   });
 
+  it("expands audio settings from the upload button and saves a destination from the sidebar", () => {
+    renderLayout({
+      seed: (client) => {
+        client.setQueryData(["organization-audio-preferences", 1, 1], {
+          ai_materials: { upload: true },
+          audio_organizing: {
+            detection: "silence",
+            transcription: "browser",
+            gemini: true,
+          },
+        });
+        const folder = {
+          id: 51,
+          name: "整理先",
+          item_type: "directory",
+          parent_id: null,
+        };
+        client.setQueryData(driveKeys.list(1, null), [folder]);
+        client.setQueryData(driveKeys.list(1, 51), []);
+        client.setQueryData(driveKeys.detail(1, 51), folder);
+      },
+    });
+
+    const navigation = screen.getByRole("navigation", { name: "メインナビゲーション" });
+    const upload = within(navigation).getByRole("link", { name: "新規アップロード" });
+    const chevron = within(navigation).getByRole("button", {
+      name: "AI素材整理の設定",
+    });
+    expect(upload.parentElement).toContainElement(chevron);
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(chevron);
+    expect(chevron).toHaveAttribute("aria-expanded", "true");
+    const settings = within(navigation).getByRole("group", {
+      name: "AI素材整理の実行設定",
+    });
+    expect(within(settings).getByLabelText("処理範囲")).toHaveValue("full");
+    expect(within(settings).getByLabelText("実行方式")).toHaveValue("standard");
+    expect(
+      within(settings).queryByRole("option", { name: "サーバー" }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(within(settings).getByLabelText("文字起こしモデル"), {
+      target: { value: "small" },
+    });
+    fireEvent.change(within(settings).getByLabelText("生成先"), {
+      target: { value: "auto" },
+    });
+    const picker = within(settings).getByRole("group", { name: "振り分けの起点" });
+    expect(
+      within(picker).getByRole("button", { name: "このフォルダを選択" }),
+    ).toBeDisabled();
+    fireEvent.change(within(picker).getByLabelText("下の階層へ移動"), {
+      target: { value: "51" },
+    });
+    fireEvent.click(within(picker).getByRole("button", { name: "このフォルダを選択" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      /^\/organizations\/1\/drive$/,
+    );
+    expect(screen.getByTestId("location")).toHaveAttribute(
+      "data-audio-run",
+      "small:51",
+    );
+    fireEvent.click(chevron);
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+    expect(within(navigation).queryByLabelText("処理範囲")).not.toBeInTheDocument();
+    fireEvent.click(chevron);
+    expect(within(navigation).getByRole("button", { name: "整理先" })).toBeVisible();
+  });
+
+  it("keeps the sidebar settings limited to the selected tenant", () => {
+    renderLayout({
+      seed: (client) => {
+        client.setQueryData(["organization-audio-preferences", 1, 1], {
+          ai_materials: { upload: true },
+          audio_organizing: {
+            detection: "silence",
+            transcription: "cloud",
+            gemini: false,
+          },
+        });
+        client.setQueryData(["organization-audio-preferences", 1, 2], {
+          ai_materials: { upload: false },
+          audio_organizing: null,
+        });
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "AI素材整理の設定" }));
+    const settings = screen.getByRole("group", { name: "AI素材整理の実行設定" });
+    expect(within(settings).getByText(/実行方式.*サーバー/)).toBeVisible();
+    expect(
+      within(settings).queryByLabelText("文字起こしモデル"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(settings).queryByRole("option", { name: "AIによる自動振り分け" }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("組織を切り替え"), {
+      target: { value: "2" },
+    });
+    expect(
+      screen.queryByRole("button", { name: "AI素材整理の設定" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "新規アップロード" })).toBeVisible();
+  });
+
   it("shows organization management only for the current managed organization", () => {
     const { unmount } = renderLayout();
 
@@ -128,24 +240,29 @@ describe("AppLayout organization navigation", () => {
 function renderLayout({
   initialEntry = "/organizations/1/drive",
   user = authUser(),
+  seed,
 }: {
   initialEntry?: string;
   user?: AuthContextValue["user"];
+  seed?: (client: QueryClient) => void;
 } = {}) {
-  return render(renderLayoutElement({ initialEntry, user }));
+  return render(renderLayoutElement({ initialEntry, user, seed }));
 }
 
 function renderLayoutElement({
   initialEntry = "/organizations/1/drive",
   user = authUser(),
+  seed,
 }: {
   initialEntry?: string;
   user?: AuthContextValue["user"];
+  seed?: (client: QueryClient) => void;
 } = {}) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
 
+  seed?.(queryClient);
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
@@ -210,8 +327,12 @@ function authUser(
 
 function LocationProbe() {
   const location = useLocation();
+  const { saved } = useOutletContext<AudioRunOutlet>();
   return (
-    <div data-testid="location">
+    <div
+      data-testid="location"
+      data-audio-run={saved && `${saved.model}:${saved.folderId}`}
+    >
       {location.pathname}
       {location.search}
     </div>
