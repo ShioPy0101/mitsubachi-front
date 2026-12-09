@@ -121,7 +121,7 @@ export function AudioOrganizationSettings({
               <span>文字起こし方式・音声認識モデル</span>
               <select name="transcription" defaultValue={options.transcription}>
                 <option value="none">文字起こしなし</option>
-                <option value="browser">ブラウザ（{models.browser}）</option>
+                <option value="browser">ブラウザ（モデルを自動選択）</option>
                 <option value="cloud">Workers AI（{models.cloud}）</option>
               </select>
             </label>
