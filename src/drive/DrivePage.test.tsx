@@ -1788,6 +1788,9 @@ describe("DrivePage drag and drop upload", () => {
     });
     const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
     expect(await within(panel).findByText("先の音声")).toBeVisible();
+    const steps = await within(panel).findByRole("list", { name: "処理工程" });
+    expect(within(steps).getAllByText("サーバー")).toHaveLength(2);
+    expect(within(steps).queryByText("クラウド")).toBeNull();
     fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
     expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
