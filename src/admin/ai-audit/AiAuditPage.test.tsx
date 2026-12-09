@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { it, expect, vi } from "vitest";
 import { apiRequest } from "../../api/client";
@@ -10,7 +10,7 @@ vi.mock("../../api/client", async (original) => ({
   apiRequest: vi.fn(),
 }));
 
-it("distinguishes Mitsubachi, Gateway, Gemini and Workers AI in audit rows", async () => {
+it("distinguishes failure sources and masks the cloud correction provider in audit details", async () => {
   const details = [
     {
       limit_scope: "membership",
@@ -37,6 +37,7 @@ it("distinguishes Mitsubachi, Gateway, Gemini and Workers AI in audit rows", asy
       provider_status: 503,
     },
     {},
+    { model: "gemini-3.1-flash-lite", request_count: 1 },
   ];
   vi.mocked(apiRequest).mockResolvedValue({
     data: details.map((detail, index) => ({
@@ -46,11 +47,11 @@ it("distinguishes Mitsubachi, Gateway, Gemini and Workers AI in audit rows", asy
       actor_user_id: 12,
       audio_job_id: 20,
       analysis_id: 68,
-      event: "usage_rejected",
+      event: index === 5 ? "completed" : "usage_rejected",
       operation: "summary",
       details: detail,
     })),
-    meta: { current_page: 1, per_page: 20, total_count: 5, total_pages: 1 },
+    meta: { current_page: 1, per_page: 20, total_count: 6, total_pages: 1 },
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -69,9 +70,14 @@ it("distinguishes Mitsubachi, Gateway, Gemini and Workers AI in audit rows", asy
   expect(membership).toHaveTextContent("上限 20回 · 計上済み 20回 · 今回の予約 1回");
   const gateway = screen.getByRole("row", { name: /Gatewayの同時実行数上限/ });
   expect(within(gateway).getByRole("cell", { name: "AI Gateway" })).toBeInTheDocument();
-  const gemini = screen.getByRole("row", { name: /提供元 HTTP 429/ });
-  expect(within(gemini).getByRole("cell", { name: "Gemini" })).toBeInTheDocument();
+  const correction = screen.getByRole("row", { name: /提供元 HTTP 429/ });
+  expect(
+    within(correction).getAllByRole("cell", { name: "クラウド補正・要約" }),
+  ).toHaveLength(2);
   const workers = screen.getByRole("row", { name: /提供元 HTTP 503/ });
   expect(within(workers).getByRole("cell", { name: "Workers AI" })).toBeInTheDocument();
   expect(screen.getByText("拒否時の上限種別は未記録です")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
+  expect(screen.getByText(/"model": "クラウド補正"/)).toBeVisible();
+  expect(screen.queryByText(/gemini/i)).not.toBeInTheDocument();
 });

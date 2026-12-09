@@ -47,7 +47,7 @@ const operations: Record<string, string> = {
   split: "音声分割",
   transcription: "クラウド文字起こし",
   browser_transcription: "ブラウザ文字起こし",
-  summary: "Gemini要約",
+  summary: "クラウド補正・要約",
   feature_flag: "Feature Flag",
   tenant_settings: "組織設定",
   membership_settings: "ユーザー設定",
@@ -56,7 +56,7 @@ const operations: Record<string, string> = {
 const failureSources = {
   mitsubachi: "Mitsubachi",
   gateway: "AI Gateway",
-  gemini: "Gemini",
+  gemini: "クラウド補正・要約",
   workers_ai: "Workers AI",
 } as const;
 const failureDetails = z.object({
@@ -75,7 +75,7 @@ const failureReasons: Record<string, string> = {
   usage_limit: "Gatewayの使用量上限",
   development_limit: "開発環境のリクエスト回数上限",
   gateway_monthly_cost: "Gatewayの月額費用上限",
-  gateway_daily_gemini_calls: "GatewayのGemini日次呼び出し回数上限",
+  gateway_daily_gemini_calls: "Gatewayのクラウド補正・要約の日次呼び出し回数上限",
   gateway_daily_audio: "Gatewayの日次音声時間上限",
   gateway_rate: "Gatewayの毎分リクエスト数上限",
   gateway_concurrency: "Gatewayの同時実行数上限",
@@ -85,6 +85,10 @@ const failureReasons: Record<string, string> = {
   provider_safety_block: "提供元の安全性チェックで停止",
   provider_timeout: "提供元の応答がタイムアウト",
 };
+
+function withoutProviderName(value: string) {
+  return value.replace(/gemini(?:-[a-z0-9.]+)*/gi, "クラウド補正");
+}
 
 type FailureDetails = z.infer<typeof failureDetails>;
 function InferenceFailureDetail({ failure }: { failure: FailureDetails }) {
@@ -216,8 +220,11 @@ export function AiAuditPage() {
                       <td>{formatCompactDateTime(row.created_at)}</td>
                       <td>{row.organization_id ?? "—"}</td>
                       <td>{row.actor_user_id ?? "—"}</td>
-                      <td>{operations[row.operation] ?? row.operation}</td>
-                      <td>{events[row.event] ?? row.event}</td>
+                      <td>
+                        {operations[row.operation] ??
+                          withoutProviderName(row.operation)}
+                      </td>
+                      <td>{events[row.event] ?? withoutProviderName(row.event)}</td>
                       <td>
                         {failure.success
                           ? failureSources[failure.data.failure_source]
@@ -237,7 +244,11 @@ export function AiAuditPage() {
                         ) : Object.keys(row.details).length ? (
                           <details>
                             <summary>詳細</summary>
-                            <pre>{JSON.stringify(row.details, null, 2)}</pre>
+                            <pre>
+                              {withoutProviderName(
+                                JSON.stringify(row.details, null, 2),
+                              )}
+                            </pre>
                           </details>
                         ) : (
                           "—"
