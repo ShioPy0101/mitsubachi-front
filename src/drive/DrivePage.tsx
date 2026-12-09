@@ -58,6 +58,7 @@ import {
   MAX_AUDIO_SOURCES,
 } from "../aiMaterials/audioJobs";
 import { AuthContext } from "../auth/AuthContext";
+import { Dropdown } from "../components/Dropdown";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
@@ -2814,71 +2815,14 @@ function CreateMenu({
   onUploadFiles: () => void;
   onUploadDirectory: () => void;
 }) {
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<React.CSSProperties>({});
-
-  useLayoutEffect(() => {
-    const menu = menuRef.current;
-    if (!menu) return;
-    const updatePosition = () => {
-      const anchorRect = anchor.getBoundingClientRect();
-      const menuRect = menu.getBoundingClientRect();
-      setPosition({
-        position: "fixed",
-        top: Math.max(
-          MENU_VIEWPORT_PADDING,
-          Math.min(
-            anchorRect.bottom + MENU_OFFSET,
-            window.innerHeight - menuRect.height - MENU_VIEWPORT_PADDING,
-          ),
-        ),
-        left: Math.max(
-          MENU_VIEWPORT_PADDING,
-          Math.min(
-            anchorRect.right - menuRect.width,
-            window.innerWidth - menuRect.width - MENU_VIEWPORT_PADDING,
-          ),
-        ),
-      });
-    };
-
-    updatePosition();
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    };
-  }, [anchor]);
-
-  useEffect(() => {
-    menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
-      ?.focus();
-  }, []);
-
-  useEffect(() => {
-    const closeOnPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (menuRef.current?.contains(target) || anchor.contains(target)) return;
-      onClose();
-    };
-    document.addEventListener("pointerdown", closeOnPointerDown);
-    return () => document.removeEventListener("pointerdown", closeOnPointerDown);
-  }, [anchor, onClose]);
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    handleMenuKeyDown(event, onClose);
-  };
-
-  return createPortal(
-    <div
-      ref={menuRef}
-      className="item-menu create-menu"
+  return (
+    <Dropdown
+      anchor={anchor}
+      className="create-menu"
       role="menu"
-      style={position}
-      onKeyDown={handleKeyDown}
+      initialFocus={'[role="menuitem"]:not(:disabled)'}
+      onClose={onClose}
+      onKeyDown={(event) => handleMenuKeyDown(event, onClose)}
     >
       <button type="button" role="menuitem" onClick={onCreateFolder}>
         <FolderPlus size={16} aria-hidden="true" />
@@ -2902,8 +2846,7 @@ function CreateMenu({
         <UploadCloud size={16} aria-hidden="true" />
         フォルダーをアップロード
       </button>
-    </div>,
-    document.body,
+    </Dropdown>
   );
 }
 

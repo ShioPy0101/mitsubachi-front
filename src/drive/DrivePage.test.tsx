@@ -2776,10 +2776,11 @@ describe("DrivePage drag and drop upload", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("aligns the create menu to the button right edge and follows viewport changes", async () => {
+  it("aligns the create menu to the left edge unless it would overflow", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
-    let anchorRight = 760;
+    let anchorLeft = 75;
+    let anchorTop = 60;
     const rectSpy = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockImplementation(function rect(this: HTMLElement) {
@@ -2795,10 +2796,10 @@ describe("DrivePage drag and drop upload", () => {
         }
         if (this.getAttribute("aria-label") === "新規作成メニューを開く") {
           return domRect({
-            top: 60,
-            left: anchorRight - 120,
-            right: anchorRight,
-            bottom: 100,
+            top: anchorTop,
+            left: anchorLeft,
+            right: anchorLeft + 120,
+            bottom: anchorTop + 40,
             width: 120,
             height: 40,
           });
@@ -2813,12 +2814,15 @@ describe("DrivePage drag and drop upload", () => {
 
     const menu = screen.getByRole("menu");
     await waitFor(() => {
-      expect(menu).toHaveStyle({ left: "536px", top: "106px" });
+      expect(menu).toHaveStyle({ left: "75px", top: "106px" });
     });
 
-    anchorRight = 500;
+    anchorLeft = 640;
     fireEvent(window, new Event("resize"));
-    await waitFor(() => expect(menu).toHaveStyle({ left: "276px" }));
+    await waitFor(() => expect(menu).toHaveStyle({ left: "568px", top: "106px" }));
+    anchorTop = 550;
+    fireEvent(window, new Event("scroll"));
+    await waitFor(() => expect(menu).toHaveStyle({ left: "568px", top: "424px" }));
     rectSpy.mockRestore();
   });
 
