@@ -2779,6 +2779,9 @@ describe("DrivePage drag and drop upload", () => {
   it("aligns the create menu to the left edge unless it would overflow", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    const viewport = document.documentElement;
+    const previousWidth = Object.getOwnPropertyDescriptor(viewport, "clientWidth");
+    Object.defineProperty(viewport, "clientWidth", { configurable: true, value: 800 });
     let anchorLeft = 75;
     let anchorTop = 60;
     const rectSpy = vi
@@ -2807,23 +2810,28 @@ describe("DrivePage drag and drop upload", () => {
         return domRect({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
       });
 
-    renderDrivePage("/drive");
-    fireEvent.click(
-      await screen.findByRole("button", { name: "新規作成メニューを開く" }),
-    );
+    try {
+      renderDrivePage("/drive");
+      fireEvent.click(
+        await screen.findByRole("button", { name: "新規作成メニューを開く" }),
+      );
 
-    const menu = screen.getByRole("menu");
-    await waitFor(() => {
-      expect(menu).toHaveStyle({ left: "75px", top: "106px" });
-    });
+      const menu = screen.getByRole("menu");
+      await waitFor(() => {
+        expect(menu).toHaveStyle({ left: "75px", top: "106px" });
+      });
 
-    anchorLeft = 640;
-    fireEvent(window, new Event("resize"));
-    await waitFor(() => expect(menu).toHaveStyle({ left: "568px", top: "106px" }));
-    anchorTop = 550;
-    fireEvent(window, new Event("scroll"));
-    await waitFor(() => expect(menu).toHaveStyle({ left: "568px", top: "424px" }));
-    rectSpy.mockRestore();
+      anchorLeft = 640;
+      fireEvent(window, new Event("resize"));
+      await waitFor(() => expect(menu).toHaveStyle({ left: "568px", top: "106px" }));
+      anchorTop = 550;
+      fireEvent(window, new Event("scroll"));
+      await waitFor(() => expect(menu).toHaveStyle({ left: "568px", top: "424px" }));
+    } finally {
+      rectSpy.mockRestore();
+      if (previousWidth) Object.defineProperty(viewport, "clientWidth", previousWidth);
+      else Reflect.deleteProperty(viewport, "clientWidth");
+    }
   });
 
   it("shows search result count without replacing the list UI", async () => {
