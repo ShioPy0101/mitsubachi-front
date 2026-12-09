@@ -6,6 +6,7 @@ import { driveKeys } from "../drive/api";
 import {
   fetchAudioJobs,
   queueAudioJobs,
+  retryAudioCollection,
   retryAudioSplit,
   type AudioJob,
   type AudioOrganizingOptions,
@@ -23,7 +24,17 @@ export const audioJobActive = (job: AudioJob) =>
   job.state === "queued" ||
   job.state === "running" ||
   !!job.analysis_running ||
-  browserPending(job);
+  browserPending(job) ||
+  collectionPending(job);
+
+function collectionPending(job: AudioJob) {
+  const state = job.collection_review?.state;
+  return (
+    state === "running" ||
+    state === "applying" ||
+    (state === "waiting" && job.state === "completed" && !(job.failed_count ?? 0))
+  );
+}
 
 function uniqueJobs(jobs: AudioJob[]) {
   return [...new Map(jobs.map((job) => [job.id, job])).values()];
@@ -98,7 +109,7 @@ export function useAudioOrganizing(
           job.state === "queued" ||
           job.state === "running" ||
           job.analysis_running ||
-          (browserPending(job) && !localFailures[job.id]),
+          ((browserPending(job) || collectionPending(job)) && !localFailures[job.id]),
       )
         ? 2000
         : false,
@@ -347,7 +358,7 @@ export function useAudioOrganizing(
     for (const id of refreshed.current.keys())
       if (!currentIds.has(id)) refreshed.current.delete(id);
     for (const job of jobs.data) {
-      const state = `${job.output_folder_id ?? ""}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}`;
+      const state = `${job.output_folder_id ?? ""}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}:${job.collection_review?.state ?? ""}`;
       if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
         refreshed.current.set(job.id, state);
         void client.invalidateQueries({ queryKey: driveKeys.all(org) });
@@ -366,6 +377,10 @@ export function useAudioOrganizing(
   const retry = useMutation({
     mutationFn: async (job: AudioJob) => {
       if (!org || !scope.current) return;
+      if (job.collection_review?.state === "failed") {
+        await retryAudioCollection(org, job.id);
+        return;
+      }
       if (job.state === "failed") {
         await retryAudioSplit(org, job.id);
         return;

@@ -6,7 +6,7 @@ import type { AudioJob } from "./audioJobs";
 import { audioJobActive, type useAudioOrganizing } from "./useAudioOrganizing";
 import "./audioOrganizing.css";
 
-const labels = ["発話検出", "素材分割", "文字起こし", "自動命名"];
+const labels = ["発話検出", "素材分割", "文字起こし", "自動命名", "全体補正"];
 
 function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
   const total = job.generated_count ?? 0;
@@ -17,6 +17,7 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
     "サーバー",
     job.processing_options?.transcription === "browser" ? "ブラウザ" : "クラウド",
     "クラウド",
+    "クラウド・サーバー",
   ];
   const detectionDone =
     job.processing_options?.detection === "browser_vad" ||
@@ -29,13 +30,19 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
         : 0
       : transcribed < total
         ? 2
-        : 3;
+        : job.collection_review?.state === "running" ||
+            job.collection_review?.state === "applying" ||
+            (!!job.collection_review && !job.analysis_running)
+          ? 4
+          : 3;
   return (
     <ol className="audio-organizing-steps" aria-label="処理工程">
       {labels.map((label, index) => {
         const optional =
           (index === 2 && job.processing_options?.transcription === "none") ||
-          (index === 3 && !job.processing_options?.gemini);
+          (index === 3 && !job.processing_options?.gemini) ||
+          (index === 4 &&
+            (!job.collection_review || job.collection_review.state === "skipped"));
         const skipped =
           optional || (job.state === "completed" && total === 0 && index > 0);
         const completed = [
@@ -43,6 +50,7 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
           job.state === "completed",
           total > 0 && transcribed === total,
           total > 0 && named === total,
+          job.collection_review?.state === "succeeded",
         ];
         const done = !skipped && completed[index];
         const active = running && index === phase && !skipped && !done;
@@ -164,10 +172,14 @@ export function AudioOrganizingProgress({
             ))}
             {entries.map(({ job, running }) => {
               const failure = localFailures[job.id];
+              const collectionFailure = job.collection_review?.state === "failed";
               const empty =
                 job.state === "completed" && (job.generated_count ?? 0) === 0;
               const failed =
-                job.state === "failed" || (job.failed_count ?? 0) > 0 || !!failure;
+                job.state === "failed" ||
+                (job.failed_count ?? 0) > 0 ||
+                !!failure ||
+                collectionFailure;
               const hasTimeline =
                 job.state === "completed" &&
                 !!job.generated_count &&
@@ -183,7 +195,10 @@ export function AudioOrganizingProgress({
                     ) : null}
                     {failed ? (
                       <span role="alert">
-                        {failure ?? "一部の処理に失敗しました。"}
+                        {failure ??
+                          (collectionFailure
+                            ? "全体補正に失敗しました。個別の処理結果は保存されています。"
+                            : "一部の処理に失敗しました。")}
                       </span>
                     ) : null}
                   </div>
@@ -202,7 +217,7 @@ export function AudioOrganizingProgress({
                         disabled={busy}
                         onClick={() => retry(job)}
                       >
-                        再試行
+                        {collectionFailure ? "全体補正を再試行" : "再試行"}
                       </Button>
                     )}
                   </div>
@@ -222,6 +237,14 @@ export function AudioOrganizingProgress({
                   {job.processing_options?.gemini && !!job.generated_count && (
                     <p className="audio-organizing-naming">
                       自動命名 {job.naming_count ?? 0} / {job.generated_count} 件
+                    </p>
+                  )}
+                  {(job.collection_review?.state === "running" ||
+                    job.collection_review?.state === "applying") && (
+                    <p role="status" className="audio-organizing-naming">
+                      {job.collection_review.state === "running"
+                        ? "素材群全体の表記と命名を補正しています。"
+                        : "素材群の補正結果を反映しています。"}
                     </p>
                   )}
                 </li>

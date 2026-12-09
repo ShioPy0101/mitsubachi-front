@@ -48,6 +48,7 @@ export function AudioTranscriptionTimeline({
     job.transcribed_count,
     job.naming_count,
     job.analysis_running,
+    job.collection_review?.state,
     refetch,
   ]);
 
@@ -104,8 +105,9 @@ export function AudioTranscriptionTimeline({
     ? completed
         .filter(
           ({ analysis }) =>
-            analysis?.summary_state === "succeeded" &&
-            analysis.corrected_transcription?.trim(),
+            analysis?.collection_transcription?.trim() ||
+            (analysis?.summary_state === "succeeded" &&
+              analysis.corrected_transcription?.trim()),
         )
         .sort(
           (first, second) =>
@@ -114,7 +116,10 @@ export function AudioTranscriptionTimeline({
             second.end_ms - first.end_ms,
         )[0]
     : undefined;
-  const preview = corrected?.analysis?.corrected_transcription?.trim();
+  const preview = (
+    corrected?.analysis?.collection_transcription ??
+    corrected?.analysis?.corrected_transcription
+  )?.trim();
 
   return (
     <div

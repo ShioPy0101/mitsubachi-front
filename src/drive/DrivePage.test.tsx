@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   fetchDriveItems: vi.fn(),
   fetchAudioJobs: vi.fn(),
   queueAudioJobs: vi.fn(),
+  retryAudioCollection: vi.fn(),
   fetchDriveItem: vi.fn(),
   fetchTrash: vi.fn(),
   uploadFile: vi.fn<(input: UploadFileInput) => Promise<unknown>>(),
@@ -101,6 +102,7 @@ vi.mock("../aiMaterials/audioJobs", async (original) => ({
   ...(await original<typeof import("../aiMaterials/audioJobs")>()),
   fetchAudioJobs: mocks.fetchAudioJobs,
   queueAudioJobs: mocks.queueAudioJobs,
+  retryAudioCollection: mocks.retryAudioCollection,
 }));
 
 describe("DrivePage drag and drop upload", () => {
@@ -1805,6 +1807,60 @@ describe("DrivePage drag and drop upload", () => {
       ),
     );
     expect(screen.queryByRole("region", { name: "AI素材整理の進捗" })).toBeNull();
+  });
+
+  it("tracks the whole collection separately and retries only the final review", async () => {
+    const job = {
+      id: 60,
+      source_id: 40,
+      source_name: "元音声",
+      state: "completed",
+      output_folder_id: 44,
+      generated_count: 2,
+      transcribed_count: 2,
+      naming_count: 2,
+      processing_options: { transcription: "cloud", gemini: true },
+      collection_review: { state: "running", error_code: null },
+    };
+    mocks.fetchAudioJobs.mockResolvedValue([job]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      audio_organizing: { detection: "silence", transcription: "cloud", gemini: true },
+    });
+    const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+    fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
+    expect(
+      within(panel).getByText("素材群全体の表記と命名を補正しています。"),
+    ).toBeVisible();
+    expect(within(panel).getByText("0 / 1 件処理済み")).toBeVisible();
+    expect(within(panel).getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
+      "href",
+      "/organizations/13/drive/folder/44",
+    );
+    mocks.fetchAudioJobs.mockResolvedValue([
+      {
+        ...job,
+        collection_review: { state: "failed", error_code: "review_apply_failed" },
+      },
+    ]);
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+    );
+    const retry = await within(panel).findByRole("button", {
+      name: "全体補正を再試行",
+    });
+    mocks.retryAudioCollection.mockImplementation(() => {
+      mocks.fetchAudioJobs.mockResolvedValue([
+        { ...job, collection_review: { state: "applying", error_code: null } },
+      ]);
+      return Promise.resolve();
+    });
+    fireEvent.click(retry);
+    expect(
+      await within(panel).findByText("素材群の補正結果を反映しています。"),
+    ).toBeVisible();
+    expect(mocks.retryAudioCollection).toHaveBeenCalledExactlyOnceWith(13, 60);
+    expect(mocks.queueAudioJobs).not.toHaveBeenCalled();
   });
 
   it("keeps a different audio file actionable while hiding a duplicate and explains zero-output jobs", async () => {

@@ -42,6 +42,19 @@ const jobSchema = z.object({
   naming_count: z.number().optional(),
   failed_count: z.number().optional(),
   analysis_running: z.boolean().optional(),
+  collection_review: z
+    .object({
+      state: z.enum([
+        "waiting",
+        "running",
+        "applying",
+        "succeeded",
+        "failed",
+        "skipped",
+      ]),
+      error_code: z.string().nullable(),
+    })
+    .nullish(),
 });
 
 export type AudioJob = z.infer<typeof jobSchema>;
@@ -87,6 +100,13 @@ export type AudioOrganizingOptions = {
 export async function retryAudioSplit(organizationId: number, jobId: number) {
   await apiRequest(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_split`,
+    { method: "POST" },
+  );
+}
+
+export async function retryAudioCollection(organizationId: number, jobId: number) {
+  await apiRequest(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_collection_review`,
     { method: "POST" },
   );
 }

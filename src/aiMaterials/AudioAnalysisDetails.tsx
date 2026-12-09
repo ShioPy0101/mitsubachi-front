@@ -62,7 +62,11 @@ export function AudioAnalysisDetails({
         )}
       </dl>
       <h4>文字起こし</h4>
-      <p>{result.corrected_transcription ?? "表示できる文字起こしはありません。"}</p>
+      <p>
+        {result.collection_transcription ??
+          result.corrected_transcription ??
+          "表示できる文字起こしはありません。"}
+      </p>
     </section>
   );
 }

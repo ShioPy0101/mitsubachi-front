@@ -22,6 +22,7 @@ const analysis = z.object({
   transcription: z.string().nullable(),
   transcription_invalid: z.boolean().optional(),
   corrected_transcription: z.string().nullable().optional(),
+  collection_transcription: z.string().nullable().optional(),
   summary: summary.nullable(),
   summary_model: z.string().nullable(),
   error_code: z.string().nullable(),
