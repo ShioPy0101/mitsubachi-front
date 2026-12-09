@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   completeBrowserVad: vi.fn(),
   detectBrowserSpeech: vi.fn(),
   retryAudioCollection: vi.fn(),
+  transitionBrowserRun: vi.fn(),
   fetchDriveItem: vi.fn(),
   fetchTrash: vi.fn(),
   uploadFile: vi.fn<(input: UploadFileInput) => Promise<unknown>>(),
@@ -106,6 +107,7 @@ vi.mock("../aiMaterials/audioJobs", async (original) => ({
   queueAudioJobs: mocks.queueAudioJobs,
   completeBrowserVad: mocks.completeBrowserVad,
   retryAudioCollection: mocks.retryAudioCollection,
+  transitionBrowserRun: mocks.transitionBrowserRun,
 }));
 
 vi.mock("../aiMaterials/browserVad", () => ({
@@ -1703,10 +1705,13 @@ describe("DrivePage drag and drop upload", () => {
         expect(mocks.queueAudioJobs).toHaveBeenCalledWith(
           13,
           ids,
-          null,
+          42,
           expect.any(String),
           undefined,
           true,
+          { scope: "split", mode: null, model: null, routing: false },
+          undefined,
+          false,
         ),
       );
       expect(
@@ -1745,11 +1750,139 @@ describe("DrivePage drag and drop upload", () => {
         expect.any(String),
         undefined,
         true,
+        { scope: "split", mode: null, model: null, routing: false },
+        undefined,
+        false,
       ),
     );
     expect(mocks.uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({ organizeAfterUpload: true }),
     );
+  });
+
+  it("uses the same saved AI run settings for every audio file in the upload", async () => {
+    const key = "drive-audio-settings:13:undefined";
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        scope: "transcription",
+        mode: "standard",
+        model: "small",
+        destination: "folder",
+        folderId: 55,
+        folderName: "保存先",
+      }),
+    );
+    try {
+      mocks.uploadFile.mockImplementation(({ file }) =>
+        Promise.resolve({
+          id: file.name === "first.wav" ? 91 : 92,
+          name: file.name,
+          item_type: "file",
+          extension: "wav",
+        }),
+      );
+      mocks.queueAudioJobs.mockResolvedValue([]);
+      mocks.fetchAudioJobs.mockResolvedValue([]);
+      const { queryClient } = renderDrivePage("/organizations/13/drive");
+      queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+        ai_materials: { upload: true },
+        audio_organizing: {
+          detection: "silence",
+          transcription: "browser",
+          gemini: true,
+        },
+      });
+      const input = await screen.findByLabelText("AI素材を選択");
+      expect(input).toHaveAttribute("multiple");
+      fireEvent.change(input, {
+        target: {
+          files: [
+            new File(["wav"], "first.wav", { type: "audio/wav" }),
+            new File(["wav"], "second.wav", { type: "audio/wav" }),
+          ],
+        },
+      });
+      await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(2));
+      for (const id of [91, 92]) {
+        expect(mocks.queueAudioJobs).toHaveBeenCalledWith(
+          13,
+          [id],
+          55,
+          expect.any(String),
+          undefined,
+          true,
+          { scope: "transcription", mode: "standard", model: "small", routing: false },
+          expect.any(String),
+          false,
+        );
+      }
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
+  it("recovers interrupted jobs without restarting them before confirmation", async () => {
+    const job = {
+      id: 124,
+      source_id: 41,
+      source_name: "再開対象",
+      state: "queued",
+      output_folder_id: 55,
+      browser_vad_pending: true,
+      browser_run_state: "interrupted",
+      processing_options: {
+        detection: "browser_vad",
+        transcription: "none",
+        gemini: false,
+      },
+    };
+    mocks.fetchAudioJobs.mockResolvedValue([job]);
+    mocks.transitionBrowserRun.mockImplementation((_org, _id, transition: string) => {
+      const updated = {
+        ...job,
+        browser_run_state: transition === "resume" ? "active" : "interrupted",
+      };
+      mocks.fetchAudioJobs.mockResolvedValue([updated]);
+      return Promise.resolve(updated);
+    });
+    let signal: AbortSignal | undefined;
+    mocks.detectBrowserSpeech.mockImplementation(
+      (_org, _source, incoming: AbortSignal) => {
+        signal = incoming;
+        return new Promise((_, reject) =>
+          incoming.addEventListener(
+            "abort",
+            () => reject(new DOMException("Canceled", "AbortError")),
+            {
+              once: true,
+            },
+          ),
+        );
+      },
+    );
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      audio_organizing: job.processing_options,
+    });
+    const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+    fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
+    expect(mocks.detectBrowserSpeech).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole("button", { name: "処理を再開" }));
+    await waitFor(() => expect(signal).toBeDefined());
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    const dialog = await screen.findByRole("dialog", { name: "ブラウザ処理を中断" });
+    expect(signal?.aborted).toBe(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "中断して閉じる" }));
+    await waitFor(() => expect(signal?.aborted).toBe(true));
+    expect(mocks.transitionBrowserRun).toHaveBeenCalledWith(
+      13,
+      124,
+      "pause",
+      expect.any(String),
+      undefined,
+    );
+    expect(mocks.completeBrowserVad).not.toHaveBeenCalled();
   });
 
   it("waits for the prepared source folder before starting browser speech detection", async () => {
@@ -1764,6 +1897,7 @@ describe("DrivePage drag and drop upload", () => {
       state: "queued",
       output_folder_id: 55,
       browser_vad_pending: true,
+      browser_run_state: "active",
       processing_options: {
         detection: "browser_vad",
         transcription: "none",
@@ -1811,12 +1945,20 @@ describe("DrivePage drag and drop upload", () => {
         expect.any(String),
         undefined,
         true,
+        { scope: "split", mode: null, model: null, routing: false },
+        expect.any(String),
+        false,
       ),
     );
     expect(mocks.detectBrowserSpeech).not.toHaveBeenCalled();
     finishRegistration?.();
     await waitFor(() =>
-      expect(mocks.completeBrowserVad).toHaveBeenCalledExactlyOnceWith(13, 99, result),
+      expect(mocks.completeBrowserVad).toHaveBeenCalledExactlyOnceWith(
+        13,
+        99,
+        result,
+        expect.any(String),
+      ),
     );
     expect(mocks.detectBrowserSpeech).toHaveBeenCalledExactlyOnceWith(
       13,
@@ -1916,7 +2058,7 @@ describe("DrivePage drag and drop upload", () => {
     expect(
       within(panel).getByText("素材群全体の表記と命名を補正しています。"),
     ).toBeVisible();
-    expect(within(panel).getByText("0 / 1 件処理済み")).toBeVisible();
+    expect(within(panel).getByText("0 / 1 件完了")).toBeVisible();
     expect(within(panel).getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
       "href",
       "/organizations/13/drive/folder/44",
@@ -2002,7 +2144,7 @@ describe("DrivePage drag and drop upload", () => {
       audio_organizing: { detection: "silence", transcription: "none", gemini: false },
     });
     fireEvent.click(await screen.findByRole("button", { name: "詳細を表示" }));
-    expect(await screen.findByText("0 / 2 件処理済み")).toBeVisible();
+    expect(await screen.findByText("0 / 2 件完了")).toBeVisible();
     mocks.fetchAudioJobs.mockResolvedValue([
       running,
       empty,
@@ -2013,7 +2155,7 @@ describe("DrivePage drag and drop upload", () => {
       queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
     );
     expect(await screen.findByText(/素材は生成されていません/)).toBeInTheDocument();
-    expect(screen.getByText("1 / 2 件処理済み")).toBeVisible();
+    expect(screen.getByText("1 / 2 件完了")).toBeVisible();
     expect(screen.getAllByText("環境音")).toHaveLength(1);
     expect(screen.queryByText("以前の素材")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
@@ -2034,7 +2176,7 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "AIで素材を整理" }));
     expect(await screen.findByText("次の整理")).toBeVisible();
     expect(screen.queryByText("環境音")).not.toBeInTheDocument();
-    expect(screen.getByText("0 / 2 件処理済み")).toBeVisible();
+    expect(screen.getByText("0 / 2 件完了")).toBeVisible();
   });
 
   it("disables audio organizing for a mixed selection and explains why", async () => {

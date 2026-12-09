@@ -71,6 +71,7 @@ export type AudioAnalysisRequest =
     }
   | ({
       operation: "browser_transcription";
+      browser_lease?: string;
       segment_id: number;
       correct_transcription?: boolean;
     } & BrowserTranscription);

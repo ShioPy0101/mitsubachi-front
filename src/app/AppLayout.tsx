@@ -258,27 +258,42 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           新規アップロード
         </NavLink>
         {audio?.audio_organizing && audio.ai_materials.upload ? (
-          <Link
-            to={{
-              pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
-                location.pathname,
-              )
-                ? location.pathname
-                : drivePath,
-              search: "?audioUpload=1",
-            }}
-            onClick={(event) => {
-              const input = document.getElementById("drive-ai-upload");
-              if (input instanceof HTMLInputElement) {
-                event.preventDefault();
-                input.click();
-              }
-              onNavigate?.();
-            }}
-          >
-            <Sparkles size={18} aria-hidden="true" />
-            AI素材アップロード
-          </Link>
+          <>
+            <Link
+              to={{
+                pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
+                  location.pathname,
+                )
+                  ? location.pathname
+                  : drivePath,
+                search: "?audioUpload=1",
+              }}
+              onClick={(event) => {
+                const input = document.getElementById("drive-ai-upload");
+                if (input instanceof HTMLInputElement) {
+                  event.preventDefault();
+                  input.click();
+                }
+                onNavigate?.();
+              }}
+            >
+              <Sparkles size={18} aria-hidden="true" />
+              AI素材アップロード
+            </Link>
+            <Link
+              to={{
+                pathname: /^\/organizations\/\d+\/drive(?:\/folder\/\d+)?$/.test(
+                  location.pathname,
+                )
+                  ? location.pathname
+                  : drivePath,
+                search: "?audioSettings=1",
+              }}
+              onClick={onNavigate}
+            >
+              AI素材整理の設定
+            </Link>
+          </>
         ) : null}
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ

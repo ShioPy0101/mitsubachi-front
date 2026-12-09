@@ -1,21 +1,44 @@
 import { Check, LoaderCircle } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/Button";
 import { AudioTranscriptionTimeline } from "./AudioTranscriptionTimeline";
+import {
+  audioModel,
+  modeLabels,
+  modelLabels,
+  type AudioModel,
+  type BrowserCapability,
+} from "./audioRunSettings";
 import type { AudioJob } from "./audioJobs";
 import { audioJobActive, type useAudioOrganizing } from "./useAudioOrganizing";
 import "./audioOrganizing.css";
 
 const labels = ["発話検出", "素材分割", "文字起こし", "自動命名", "全体補正"];
 
-function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
+function AudioSteps({
+  job,
+  running,
+  actual,
+}: {
+  job: AudioJob;
+  running: boolean;
+  actual?: ReturnType<typeof useAudioOrganizing>["actualModes"][number];
+}) {
   const total = job.generated_count ?? 0;
   const transcribed = job.transcribed_count ?? 0;
   const named = job.naming_count ?? 0;
   const locations = [
     job.processing_options?.detection === "browser_vad" ? "ブラウザ" : "サーバー",
     "サーバー",
-    job.processing_options?.transcription === "browser" ? "ブラウザ" : "クラウド",
+    job.processing_options?.transcription === "browser"
+      ? actual
+        ? `${modeLabels[actual.mode]}・${modelLabels[actual.model]}`
+        : job.processing_options.mode
+          ? modeLabels[job.processing_options.mode]
+          : "ブラウザ"
+      : "クラウド",
     "クラウド",
     "クラウド・サーバー",
   ];
@@ -80,8 +103,16 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
 export function AudioOrganizingProgress({
   organizationId,
   controller,
+  capability,
+  uploadHasBrowserWork,
+  uploads,
+  onPauseUpload,
 }: {
   organizationId: number;
+  capability: BrowserCapability;
+  uploadHasBrowserWork: boolean;
+  uploads: { id: string; fileName: string; status: string }[];
+  onPauseUpload: () => void;
   controller: ReturnType<typeof useAudioOrganizing>;
 }) {
   const {
@@ -95,16 +126,76 @@ export function AudioOrganizingProgress({
     busy,
     actor,
     activeSegment,
+    actualModes,
+    options,
+    interruptibleIds,
+    transition,
+    changingRun,
   } = controller;
+  const [pause, setPause] = useState<{ ids: number[]; dismiss: boolean }>();
+  const [resumeModels, setResumeModels] = useState<Record<number, AudioModel>>({});
+  const close = () => {
+    if (interruptibleIds.length || uploadHasBrowserWork)
+      setPause({ ids: interruptibleIds, dismiss: true });
+    else setVisibility("dismissed");
+  };
+  const needsStandard = (job: AudioJob) =>
+    job.processing_options?.mode === "fast" && capability !== "available";
+  const canResume = (job: AudioJob) =>
+    !!options &&
+    (!job.browser_vad_pending || options.detection === "browser_vad") &&
+    (job.processing_options?.transcription === "none" ||
+      (job.processing_options?.transcription === options.transcription &&
+        (!job.processing_options.gemini || options.gemini)));
+  const resumable = jobs.filter(
+    (job) => job.browser_run_state === "interrupted" && canResume(job),
+  );
+  const resume = async (selected: AudioJob[]) => {
+    const same = selected.filter((job) => !needsStandard(job));
+    const downgraded = selected.filter(needsStandard);
+    if (same.length)
+      await transition({ ids: same.map(({ id }) => id), action: "resume" });
+    for (const model of ["auto", "small", "medium"] as const) {
+      const ids = downgraded
+        .filter((job) => {
+          const previous = resumeModels[job.id] ?? job.processing_options?.model;
+          return model === (previous && previous !== "large" ? previous : "auto");
+        })
+        .map(({ id }) => id);
+      if (ids.length)
+        await transition({
+          ids,
+          action: "resume",
+          replacement: { mode: "standard", model },
+        });
+    }
+  };
   if (visibility === "dismissed") return null;
-  if (!jobs.length && !pendingItems.length && !detecting && !busy) return null;
+  if (
+    !jobs.length &&
+    !pendingItems.length &&
+    !detecting &&
+    !busy &&
+    !uploadHasBrowserWork &&
+    !uploads.length
+  )
+    return null;
   const expanded = visibility === "expanded";
   const entries = jobs.map((job) => ({
     job,
     running: audioJobActive(job) && !localFailures[job.id],
   }));
-  const completed = entries.filter(({ running }) => !running).length;
-  const summary = `${completed} / ${jobs.length + pendingItems.length} 件処理済み`;
+  const completed = entries.filter(
+    ({ job, running }) =>
+      !running &&
+      job.state === "completed" &&
+      job.browser_run_state !== "interrupted" &&
+      job.browser_run_state !== "ended" &&
+      !localFailures[job.id] &&
+      !(job.failed_count ?? 0) &&
+      job.collection_review?.state !== "failed",
+  ).length;
+  const summary = `${completed} / ${jobs.length + pendingItems.length + uploads.length} 件完了`;
   return (
     <section
       className={`upload-progress${expanded ? "" : " upload-progress-compact"}`}
@@ -118,6 +209,18 @@ export function AudioOrganizingProgress({
               <span>{summary}</span>
             </div>
             <div className="upload-progress-actions">
+              {resumable.length > 1 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={changingRun || capability === "checking"}
+                  onClick={() => void resume(resumable).catch(() => {})}
+                >
+                  {resumable.some(needsStandard)
+                    ? "未完了を一括再開（必要に応じ標準）"
+                    : "未完了を一括再開"}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -125,17 +228,31 @@ export function AudioOrganizingProgress({
               >
                 最小化
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setVisibility("dismissed")}
-              >
+              <Button type="button" variant="ghost" onClick={close}>
                 閉じる
               </Button>
             </div>
           </div>
           {detecting && <p role="status">{detecting}</p>}
           <ul>
+            {uploads.map((upload) => (
+              <li key={`upload-${upload.id}`}>
+                <div>
+                  <strong>{upload.fileName}</strong>
+                  <span>
+                    {upload.status === "failed"
+                      ? "アップロード失敗"
+                      : upload.status === "canceled"
+                        ? "アップロード中止"
+                        : upload.status === "conflict"
+                          ? "ファイル名の確認待ち"
+                          : upload.status === "queued"
+                            ? "アップロード待ち"
+                            : "アップロード中"}
+                  </span>
+                </div>
+              </li>
+            ))}
             {pendingItems.map((item) => (
               <li key={`pending-${item.id}`}>
                 <div>
@@ -145,6 +262,9 @@ export function AudioOrganizingProgress({
               </li>
             ))}
             {entries.map(({ job, running }) => {
+              const interrupted = job.browser_run_state === "interrupted";
+              const ended = job.browser_run_state === "ended";
+              const interruptible = interruptibleIds.includes(job.id);
               const failedDetection = job.error_code === "browser_vad_failed";
               const failure =
                 localFailures[job.id] ??
@@ -167,6 +287,29 @@ export function AudioOrganizingProgress({
                 <li key={job.id}>
                   <div>
                     <strong>{job.source_name ?? `音声 ${job.source_id}`}</strong>
+                    {interrupted ? (
+                      <span>中断中</span>
+                    ) : ended ? (
+                      <span>終了</span>
+                    ) : job.state === "queued" ||
+                      (running &&
+                        interruptible &&
+                        activeSegment?.jobId !== job.id &&
+                        !detecting &&
+                        job.state === "completed") ? (
+                      <span>待機中</span>
+                    ) : running ? (
+                      <span>処理中</span>
+                    ) : null}
+                    {interrupted && !canResume(job) && (
+                      <span>現在の組織設定ではこの処理を再開できません。</span>
+                    )}
+                    {interrupted &&
+                      canResume(job) &&
+                      needsStandard(job) &&
+                      capability === "unavailable" && (
+                        <span>この環境ではブラウザ（高速）を利用できません。</span>
+                      )}
                     {empty ? (
                       <span>
                         発話区間が見つかりませんでした。素材は生成されていません。
@@ -189,7 +332,68 @@ export function AudioOrganizingProgress({
                         生成先を開く
                       </Link>
                     )}
-                    {failed && (
+                    {interruptible && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={changingRun}
+                        onClick={() => setPause({ ids: [job.id], dismiss: false })}
+                      >
+                        中断
+                      </Button>
+                    )}
+                    {interrupted &&
+                      canResume(job) &&
+                      needsStandard(job) &&
+                      capability === "unavailable" && (
+                        <label className="field">
+                          <span>再開時のモデル</span>
+                          <select
+                            value={
+                              resumeModels[job.id] ??
+                              (job.processing_options?.model === "large"
+                                ? "auto"
+                                : (job.processing_options?.model ?? "auto"))
+                            }
+                            onChange={(event) => {
+                              const model = audioModel.parse(event.target.value);
+                              setResumeModels((before) => ({
+                                ...before,
+                                [job.id]: model,
+                              }));
+                            }}
+                          >
+                            <option value="auto">自動</option>
+                            <option value="small">小</option>
+                            <option value="medium">中</option>
+                          </select>
+                        </label>
+                      )}
+                    {interrupted && canResume(job) && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={changingRun || capability === "checking"}
+                        onClick={() => void resume([job]).catch(() => {})}
+                      >
+                        {needsStandard(job) ? "ブラウザ（標準）で再開" : "処理を再開"}
+                      </Button>
+                    )}
+                    {interrupted && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={changingRun}
+                        onClick={() =>
+                          void transition({ ids: [job.id], action: "end" }).catch(
+                            () => {},
+                          )
+                        }
+                      >
+                        処理を終了
+                      </Button>
+                    )}
+                    {failed && !interrupted && !ended && (
                       <Button
                         type="button"
                         variant="secondary"
@@ -204,7 +408,11 @@ export function AudioOrganizingProgress({
                       </Button>
                     )}
                   </div>
-                  <AudioSteps job={job} running={running} />
+                  <AudioSteps
+                    job={job}
+                    running={running}
+                    actual={actualModes[job.id]}
+                  />
                   {hasTimeline && (
                     <AudioTranscriptionTimeline
                       organizationId={organizationId}
@@ -249,16 +457,35 @@ export function AudioOrganizingProgress({
             >
               詳細を表示
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setVisibility("dismissed")}
-            >
+            <Button type="button" variant="ghost" onClick={close}>
               閉じる
             </Button>
           </div>
         </>
       )}
+      <ConfirmDialog
+        open={!!pause}
+        title="ブラウザ処理を中断"
+        message={
+          pause?.dismiss
+            ? "表示中のブラウザ処理を一括で中断します。アップロード中の音声も、保存後に中断した状態で登録されます。"
+            : "この音声のブラウザ処理を中断します。保存済みの結果は保持されます。"
+        }
+        confirmLabel={pause?.dismiss ? "中断して閉じる" : "この音声を中断"}
+        loading={changingRun}
+        onClose={() => setPause(undefined)}
+        onConfirm={() => {
+          if (!pause) return;
+          if (pause.dismiss) onPauseUpload();
+          void transition({ ids: pause.ids, action: "pause" }).then(
+            () => {
+              if (pause.dismiss) setVisibility("dismissed");
+              setPause(undefined);
+            },
+            () => setPause(undefined),
+          );
+        }}
+      />
     </section>
   );
 }

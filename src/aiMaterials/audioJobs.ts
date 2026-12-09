@@ -3,6 +3,8 @@ import { apiRequest } from "../api/client";
 import type { DriveItem } from "../api/schemas";
 import type { BrowserVadResult } from "./browserVad";
 
+import { audioMode, audioModel } from "./audioRunSettings";
+
 export const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
 export const MAX_AUDIO_SOURCES = 20;
 const audioExtensions = /^(mp3|wav|flac)$/i;
@@ -33,9 +35,12 @@ const jobSchema = z.object({
       detection: z.enum(["silence", "browser_vad"]).optional(),
       transcription: z.enum(["none", "browser", "cloud"]),
       gemini: z.boolean(),
+      mode: audioMode.optional(),
+      model: audioModel.optional(),
     })
     .nullish(),
   split_stage: z.enum(["detecting", "generating"]).nullish(),
+  browser_run_state: z.enum(["active", "interrupted", "ended", "handed_off"]).nullish(),
   browser_vad_pending: z.boolean().optional(),
   generated_count: z.number().optional(),
   analyzed_count: z.number().optional(),
@@ -67,6 +72,9 @@ export async function queueAudioJobs(
   submission: string,
   browserVad?: Record<number, BrowserVadResult>,
   organize = false,
+  settings?: AudioRunRequest,
+  browserLease?: string,
+  startPaused?: boolean,
 ) {
   const reply = await apiRequest<unknown>(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs`,
@@ -77,6 +85,9 @@ export async function queueAudioJobs(
         destination_id: destination,
         submission_id: submission,
         browser_vad: browserVad,
+        settings,
+        browser_lease: browserLease,
+        start_paused: startPaused,
         ...(organize ? { organize: true } : {}),
       },
     },
@@ -116,10 +127,38 @@ export async function completeBrowserVad(
   organizationId: number,
   jobId: number,
   result: BrowserVadResult | null,
+  browserLease?: string,
 ) {
   const reply = await apiRequest(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/complete_browser_vad`,
-    { method: "POST", body: result ? { browser_vad: result } : { failed: true } },
+    {
+      method: "POST",
+      body: {
+        browser_lease: browserLease,
+        ...(result ? { browser_vad: result } : { failed: true }),
+      },
+    },
   );
   return z.object({ data: jobSchema }).parse(reply).data;
+}
+
+export type AudioRunRequest = {
+  scope: "split" | "transcription" | "full";
+  mode: z.infer<typeof audioMode> | null;
+  model: z.infer<typeof audioModel> | null;
+  routing: boolean;
+};
+
+export async function transitionBrowserRun(
+  org: number,
+  job: number,
+  transition: "resume" | "pause" | "end" | "heartbeat",
+  token: string,
+  replacement?: Pick<AudioRunRequest, "mode" | "model">,
+) {
+  const response = await apiRequest(
+    `/api/v1/organizations/${org}/ai_audio_jobs/${job}/browser_run`,
+    { method: "POST", body: { transition, browser_lease: token, ...replacement } },
+  );
+  return z.object({ data: jobSchema }).parse(response).data;
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
 import { useToast } from "../components/ToastProvider";
 import { driveKeys } from "../drive/api";
@@ -9,6 +10,8 @@ import {
   queueAudioJobs,
   retryAudioCollection,
   retryAudioSplit,
+  transitionBrowserRun,
+  type AudioRunRequest,
   type AudioJob,
   type AudioOrganizingOptions,
 } from "./audioJobs";
@@ -17,14 +20,18 @@ import {
   fetchDriveAudioAnalyses,
   requestDriveAudioAnalysis,
 } from "./driveAudioAnalysisApi";
+import type { AudioMode, AudioModel, AudioRunSettings } from "./audioRunSettings";
+import type { BrowserTranscriptionSession } from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
 
 export const audioJobActive = (job: AudioJob) =>
-  job.state === "queued" ||
-  job.state === "running" ||
-  !!job.analysis_running ||
-  browserPending(job) ||
-  collectionPending(job);
+  job.browser_run_state !== "interrupted" &&
+  job.browser_run_state !== "ended" &&
+  (job.state === "queued" ||
+    job.state === "running" ||
+    !!job.analysis_running ||
+    browserPending(job) ||
+    collectionPending(job));
 
 function collectionPending(job: AudioJob) {
   const state = job.collection_review?.state;
@@ -78,6 +85,19 @@ export function useAudioOrganizing(
   const attempted = useRef(new Map<number, "vad" | "transcription">());
   const refreshed = useRef(new Map<number, string>());
   const browserBusy = useRef(false);
+  const leases = useRef(new Map<number, string>());
+  const pausing = useRef(new Set<number>());
+  const activeRun = useRef<{ jobId: number; abort: AbortController }>();
+  const session = useRef<BrowserTranscriptionSession>();
+  const [actualModes, setActualModes] = useState<
+    Record<
+      number,
+      {
+        mode: AudioMode;
+        model: AudioModel;
+      }
+    >
+  >({});
   const [localFailures, setLocalFailures] = useState<Record<number, string>>({});
   const [progressJobs, setProgressJobs] = useState<{
     org: number | null;
@@ -94,7 +114,15 @@ export function useAudioOrganizing(
     submissions.current = Promise.resolve();
     refreshed.current.clear();
     browserBusy.current = false;
-    return () => abort.abort();
+    leases.current.clear();
+    pausing.current.clear();
+    setActualModes({});
+    return () => {
+      abort.abort();
+      activeRun.current?.abort.abort();
+      session.current?.dispose();
+      session.current = undefined;
+    };
   }, [org, actor]);
 
   const jobs = useQuery({
@@ -107,10 +135,8 @@ export function useAudioOrganizing(
     refetchInterval: (query) =>
       query.state.data?.some(
         (job) =>
-          job.state === "queued" ||
-          job.state === "running" ||
-          job.analysis_running ||
-          ((browserPending(job) || collectionPending(job)) && !localFailures[job.id]),
+          job.browser_run_state === "active" ||
+          (audioJobActive(job) && !localFailures[job.id]),
       )
         ? 2000
         : false,
@@ -122,7 +148,8 @@ export function useAudioOrganizing(
       .filter(
         (job) =>
           (sameScope && progressJobs.ids.has(job.id)) ||
-          (audioJobActive(job) && !localFailures[job.id]),
+          (audioJobActive(job) && !localFailures[job.id]) ||
+          job.browser_run_state === "interrupted",
       )
       .map(({ id }) => id);
     setProgressJobs({ org, actor, snapshot: jobs.data, ids: new Set(ids) });
@@ -142,7 +169,11 @@ export function useAudioOrganizing(
       snapshot: jobs.data,
       ids: new Set(
         (jobs.data ?? [])
-          .filter((job) => audioJobActive(job) && !localFailures[job.id])
+          .filter(
+            (job) =>
+              (audioJobActive(job) && !localFailures[job.id]) ||
+              job.browser_run_state === "interrupted",
+          )
           .map(({ id }) => id),
       ),
     });
@@ -152,7 +183,13 @@ export function useAudioOrganizing(
     mutationFn: async ({
       items,
       signal,
+      run,
+      destination,
+      isPaused,
     }: {
+      isPaused?: () => boolean;
+      run?: AudioRunSettings;
+      destination: number | null;
       items: DriveItem[];
       signal: AbortSignal;
     }) => {
@@ -160,15 +197,43 @@ export function useAudioOrganizing(
       signal.throwIfAborted();
       const submit = async () => {
         signal.throwIfAborted();
-        const submitted = await queueAudioJobs(
+        const lease =
+          run &&
+          (options.detection === "browser_vad" ||
+            run.mode === "standard" ||
+            run.mode === "fast")
+            ? crypto.randomUUID()
+            : undefined;
+        const request: AudioRunRequest | undefined = run && {
+          scope: run.scope,
+          mode: run.mode,
+          model: run.model,
+          routing: run.destination === "auto",
+        };
+        const startPaused = !!lease && isPaused?.() === true;
+        let submitted = await queueAudioJobs(
           org,
           items.map(({ id }) => id),
-          null,
+          destination,
           crypto.randomUUID(),
           undefined,
           true,
+          request,
+          lease,
+          startPaused,
         );
         signal.throwIfAborted();
+        if (lease && !startPaused && isPaused?.()) {
+          const token = lease;
+          submitted = await Promise.all(
+            submitted.map((job) => transitionBrowserRun(org, job.id, "pause", token)),
+          );
+          signal.throwIfAborted();
+        }
+        if (lease)
+          for (const job of submitted) {
+            if (job.browser_run_state === "active") leases.current.set(job.id, lease);
+          }
         setProgressJobs((previous) => ({
           ...previous,
           ids: new Set([...previous.ids, ...submitted.map(({ id }) => id)]),
@@ -210,7 +275,13 @@ export function useAudioOrganizing(
 
   const submit = start.mutate;
   const startOrganizing = useCallback(
-    (items: DriveItem[], show = true) => {
+    (
+      items: DriveItem[],
+      show = true,
+      run?: AudioRunSettings,
+      destination: number | null = null,
+      isPaused?: () => boolean,
+    ) => {
       const signal = scope.current?.signal;
       if (org === null || !options || !signal || signal.aborted) return;
       const next = items.filter(({ id }) => !starting.current.has(id));
@@ -221,7 +292,7 @@ export function useAudioOrganizing(
         items: [...(previous?.org === org ? previous.items : []), ...next],
       }));
       if (show) beginProgress();
-      submit({ items: next, signal });
+      submit({ items: next, signal, run, destination, isPaused });
     },
     [org, options, beginProgress, submit],
   );
@@ -236,7 +307,7 @@ export function useAudioOrganizing(
       signal,
     );
     signal.throwIfAborted();
-    await completeBrowserVad(organization, job.id, result);
+    await completeBrowserVad(organization, job.id, result, leases.current.get(job.id));
     client.setQueryData(audioWaveformKey(organization, job.id, actor), waveform);
   };
 
@@ -250,7 +321,12 @@ export function useAudioOrganizing(
       queryKey: analysisKey,
       queryFn: () => fetchDriveAudioAnalyses(organization, job.id),
     });
-    const { transcribeInBrowser } = await import("./browserTranscription");
+    if (!segments.available.browser_transcription)
+      throw new Error("現在の組織設定ではブラウザで文字起こしできません。");
+    const { transcribeInBrowser, BrowserTranscriptionSession } =
+      await import("./browserTranscription");
+    signal.throwIfAborted();
+    session.current ??= new BrowserTranscriptionSession();
     for (const { id, drive_item_id, analysis } of segments.data) {
       if (analysis?.transcription_state === "succeeded") continue;
       signal.throwIfAborted();
@@ -260,12 +336,34 @@ export function useAudioOrganizing(
         drive_item_id,
         "ja",
         signal,
+        undefined,
+        {
+          mode: job.processing_options?.mode,
+          model: job.processing_options?.model,
+          session: session.current,
+          onAttempt: (attempt) =>
+            setActualModes((previous) => ({
+              ...previous,
+              [job.id]: {
+                mode: attempt.startsWith("wasm") ? "standard" : "fast",
+                model:
+                  attempt === "webgpu-turbo"
+                    ? "large"
+                    : attempt.endsWith("tiny")
+                      ? "small"
+                      : "medium",
+              },
+            })),
+        },
       );
       signal.throwIfAborted();
       const saved = await requestDriveAudioAnalysis(organization, job.id, {
         ...output,
         segment_id: id,
         operation: "browser_transcription",
+        ...(leases.current.has(job.id)
+          ? { browser_lease: leases.current.get(job.id) }
+          : {}),
       });
       client.setQueryData<typeof segments>(
         analysisKey,
@@ -299,9 +397,12 @@ export function useAudioOrganizing(
       } catch (error) {
         if (!signal.aborted) {
           if (phase === "vad") {
-            const updated = await completeBrowserVad(organization, job.id, null).catch(
-              () => null,
-            );
+            const updated = await completeBrowserVad(
+              organization,
+              job.id,
+              null,
+              leases.current.get(job.id),
+            ).catch(() => null);
             if (signal.aborted) return;
             if (updated && updated.state !== "failed") return;
           }
@@ -312,7 +413,8 @@ export function useAudioOrganizing(
           }));
         }
       } finally {
-        if (!signal.aborted) {
+        if (activeRun.current?.abort.signal === signal) {
+          activeRun.current = undefined;
           setActiveSegment(undefined);
           setDetecting(undefined);
           browserBusy.current = false;
@@ -333,6 +435,15 @@ export function useAudioOrganizing(
     for (const id of refreshed.current.keys())
       if (!currentIds.has(id)) refreshed.current.delete(id);
     for (const job of jobs.data) {
+      if (job.browser_run_state !== "active") {
+        leases.current.delete(job.id);
+        if (
+          activeRun.current?.jobId === job.id &&
+          job.browser_run_state === "interrupted"
+        ) {
+          activeRun.current.abort.abort();
+        }
+      }
       const state = `${job.output_folder_id ?? ""}:${job.generated_count ?? 0}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}:${job.collection_review?.state ?? ""}`;
       if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
         refreshed.current.set(job.id, state);
@@ -341,19 +452,106 @@ export function useAudioOrganizing(
     }
     const next = jobs.data
       .map((job) => ({ job, phase: browserPhase(job) }))
-      .find(({ job, phase }) => phase && phase !== attempted.current.get(job.id));
+      .find(
+        ({ job, phase }) =>
+          phase &&
+          phase !== attempted.current.get(job.id) &&
+          !pausing.current.has(job.id) &&
+          (job.browser_run_state == null ||
+            (job.browser_run_state === "active" && leases.current.has(job.id))),
+      );
     if (next?.phase && !advancing && !browserBusy.current && scope.current) {
       attempted.current.set(next.job.id, next.phase);
       browserBusy.current = true;
+      const abort = new AbortController();
+      activeRun.current = { jobId: next.job.id, abort };
       advanceBrowser({
         organization: org,
         job: next.job,
         phase: next.phase,
-        signal: scope.current.signal,
+        signal: abort.signal,
       });
     }
   }, [jobs.data, org, options, client, advanceBrowser, advancing]);
 
+  useEffect(() => {
+    if (org === null || !options) return;
+    const interval = window.setInterval(() => {
+      for (const [id, token] of leases.current) {
+        if (pausing.current.has(id)) continue;
+        void transitionBrowserRun(org, id, "heartbeat", token).catch(
+          async (error: unknown) => {
+            if (
+              error instanceof ApiError &&
+              [403, 409].includes(error.status) &&
+              leases.current.get(id) === token
+            ) {
+              leases.current.delete(id);
+              if (activeRun.current?.jobId === id) activeRun.current.abort.abort();
+              await transitionBrowserRun(org, id, "pause", token).catch(() => {});
+            }
+            void client.invalidateQueries({
+              queryKey: ["audio-organizing", org, actor],
+            });
+          },
+        );
+      }
+    }, 20_000);
+    return () => window.clearInterval(interval);
+  }, [org, actor, options, client]);
+
+  const lifecycle = useMutation({
+    mutationFn: async ({
+      ids,
+      action,
+      replacement,
+    }: {
+      ids: number[];
+      action: "pause" | "resume" | "end";
+      replacement?: Pick<AudioRunRequest, "mode" | "model">;
+    }) => {
+      if (org === null) return;
+      const abort = scope.current;
+      if (action === "pause") {
+        for (const id of ids) pausing.current.add(id);
+        if (!activeRun.current || ids.includes(activeRun.current.jobId)) {
+          activeRun.current?.abort.abort();
+          session.current?.dispose();
+        }
+      }
+      const results = await Promise.allSettled(
+        ids.map(async (id) => {
+          const token =
+            action === "pause" ? leases.current.get(id) : crypto.randomUUID();
+          if (!token || abort?.signal.aborted) return;
+          const updated = await transitionBrowserRun(
+            org,
+            id,
+            action,
+            token,
+            replacement,
+          );
+          if (abort?.signal.aborted) return;
+          if (action === "resume") leases.current.set(id, token);
+          else leases.current.delete(id);
+          attempted.current.delete(id);
+          setLocalFailures((previous) => {
+            const copy = { ...previous };
+            delete copy[id];
+            return copy;
+          });
+          client.setQueryData<AudioJob[]>(key, (previous) =>
+            previous?.map((job) => (job.id === id ? updated : job)),
+          );
+        }),
+      );
+      for (const id of ids) pausing.current.delete(id);
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed?.status === "rejected") throw failed.reason;
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: key }),
+    onError: (error) => toast.show({ tone: "danger", message: error.message }),
+  });
   const retry = useMutation({
     mutationFn: async (job: AudioJob) => {
       if (!org || !scope.current) return;
@@ -377,7 +575,7 @@ export function useAudioOrganizing(
           delete copy[job.id];
           return copy;
         });
-        await runBrowser(org, job, scope.current.signal);
+        attempted.current.delete(job.id);
       }
       const { data } = await fetchDriveAudioAnalyses(org, job.id);
       for (const { id, analysis } of data) {
@@ -411,6 +609,12 @@ export function useAudioOrganizing(
   });
   return {
     jobs: visibleJobs,
+    options,
+    actualModes,
+    interruptibleIds: visibleJobs
+      .filter((job) => job.browser_run_state === "active" && leases.current.has(job.id))
+      .map(({ id }) => id),
+    transition: lifecycle.mutateAsync,
     pendingItems,
     start: startOrganizing,
     activeSources: new Set([
@@ -422,6 +626,7 @@ export function useAudioOrganizing(
     detecting,
     retry: retry.mutate,
     busy: start.isPending || retry.isPending || advance.isPending,
+    changingRun: lifecycle.isPending,
     visibility,
     setVisibility,
     showProgress: beginProgress,
