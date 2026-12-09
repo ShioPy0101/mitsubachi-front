@@ -1,6 +1,30 @@
-import { afterEach, expect, it, vi } from "vitest";
+// @vitest-environment node
 
-const pipeline = vi.hoisted(() => vi.fn());
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { transcribeInBrowser } from "./browserTranscription";
+
+const pipeline = vi.hoisted(() =>
+  vi.fn<
+    (
+      task: string,
+      model: string,
+      options: { device: string; dtype: string; revision: string },
+    ) => Promise<unknown>
+  >(),
+);
+
+vi.mock("./browserAudio", () => ({
+  decodeBrowserAudio: () =>
+    Promise.resolve({
+      audio: {
+        length: 16_000,
+        numberOfChannels: 1,
+        duration: 1,
+        getChannelData: () => new Float32Array(16_000).fill(0.25),
+      },
+      checksum: new Uint8Array(32).buffer,
+    }),
+}));
 
 vi.mock("@huggingface/transformers", () => ({
   env: { backends: { onnx: {} } },
@@ -8,6 +32,9 @@ vi.mock("@huggingface/transformers", () => ({
 }));
 
 afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  pipeline.mockReset();
+});
 
 it.each([true, false])(
   "retries corrupt text locally and only returns usable output (%s)",
@@ -35,7 +62,7 @@ it.each([true, false])(
 
     await worker.onmessage!(
       new MessageEvent("message", {
-        data: { samples: new Float32Array(16_000), language: "ja" },
+        data: { samples: new Float32Array(16_000), language: "ja", attempt: "wasm" },
       }),
     );
 
@@ -61,3 +88,158 @@ it.each([true, false])(
     expect(recognize.dispose).toHaveBeenCalledOnce();
   },
 );
+
+const turbo = "onnx-community/whisper-large-v3-turbo";
+const base = "onnx-community/whisper-base";
+const text = "はい、はい、はい。次は東京です。Next stop is Tokyo.";
+const output = { text, chunks: [{ text, timestamp: [0.1, 0.9] }] };
+
+// Worker の通知と音声データの転送を再現し、呼び出し元から実際のハンドラーまで通す。
+async function installWorker(requestAdapter?: () => Promise<object | null>) {
+  vi.resetModules();
+  const worker = {
+    onmessage: null as null | ((event: MessageEvent) => Promise<void>),
+    postMessage: vi.fn<(message: object) => void>(),
+  };
+  vi.stubGlobal("navigator", requestAdapter ? { gpu: { requestAdapter } } : {});
+  vi.stubGlobal("self", worker);
+  await import("./browserTranscription.worker");
+  const terminated = vi.fn();
+  vi.stubGlobal(
+    "Worker",
+    class {
+      onmessage?: (event: MessageEvent) => void;
+      terminate() {
+        terminated();
+        this.onmessage = undefined;
+      }
+
+      postMessage(data: { samples: Float32Array }, transfer: Transferable[]) {
+        worker.postMessage.mockImplementation((message) => {
+          this.onmessage?.(new MessageEvent("message", { data: message }));
+        });
+        void worker.onmessage!(
+          new MessageEvent("message", { data: structuredClone(data, { transfer }) }),
+        );
+      }
+    },
+  );
+  return terminated;
+}
+
+it.each([
+  ["WebGPU API absent", undefined],
+  ["no adapter", () => Promise.resolve(null)],
+  ["adapter request fails", () => Promise.reject(new Error("adapter unavailable"))],
+] as const)("uses WASM when %s", async (_case, requestAdapter) => {
+  await installWorker(requestAdapter);
+  pipeline.mockResolvedValue(
+    Object.assign(vi.fn().mockResolvedValue(output), { dispose: vi.fn() }),
+  );
+
+  const result = await transcribeInBrowser(
+    1,
+    2,
+    "ja",
+    new AbortController().signal,
+    vi.fn(),
+  );
+
+  expect(pipeline).toHaveBeenCalledExactlyOnceWith(
+    "automatic-speech-recognition",
+    base,
+    {
+      device: "wasm",
+      dtype: "q8",
+      revision: "1846881",
+    },
+  );
+  expect(result).toMatchObject({
+    model: base,
+    transcription: text,
+    transcription_segments: [{ text, start: 0.1, end: 0.9 }],
+  });
+});
+
+it.each([
+  ["Turbo succeeds", null, null, turbo, ["q4"]],
+  ["Turbo initialization fails", "init", null, base, ["q4", "fp32"]],
+  ["Turbo inference fails", "run", null, base, ["q4", "fp32"]],
+  [
+    "both WebGPU variants return corrupt output",
+    "corrupt",
+    "corrupt",
+    base,
+    ["q4", "fp32", "q8"],
+  ],
+] as const)("%s", async (_case, turboFailure, baseFailure, model, dtypes) => {
+  const terminated = await installWorker(() => Promise.resolve({}));
+  const failures = [turboFailure, baseFailure, null];
+  const disposals: ReturnType<typeof vi.fn>[] = [];
+  pipeline.mockImplementation(() => {
+    const failure = failures.shift();
+    if (failure === "init") return Promise.reject(new Error("initialization failed"));
+    const dispose = vi.fn();
+    disposals.push(dispose);
+    return Promise.resolve(
+      Object.assign(
+        (samples: Float32Array) => {
+          expect(samples).toHaveLength(16_000);
+          expect(samples[0]).toBe(0.25);
+          if (failure === "run") return Promise.reject(new Error("device lost"));
+          if (failure === "corrupt") {
+            return Promise.resolve({
+              text: "Washreu의 fest Bom safer par españ。".repeat(5),
+            });
+          }
+          return Promise.resolve(output);
+        },
+        { dispose },
+      ),
+    );
+  });
+
+  const result = await transcribeInBrowser(
+    1,
+    2,
+    "ja",
+    new AbortController().signal,
+    vi.fn(),
+  );
+
+  expect(
+    pipeline.mock.calls.map(([, requestedModel, options]) => [
+      requestedModel,
+      options.device,
+      options.dtype,
+    ]),
+  ).toEqual(
+    dtypes.map((dtype) => [
+      dtype === "q4" ? turbo : base,
+      dtype === "q8" ? "wasm" : "webgpu",
+      dtype,
+    ]),
+  );
+  expect(result).toMatchObject({
+    model,
+    transcription: text,
+    transcription_segments: [{ text, start: 0.1, end: 0.9 }],
+  });
+  expect(terminated).toHaveBeenCalledTimes(dtypes.length);
+  for (const dispose of disposals) expect(dispose).toHaveBeenCalledOnce();
+});
+
+it("stops after cancellation during WebGPU initialization", async () => {
+  const terminated = await installWorker(() => Promise.resolve({}));
+  const controller = new AbortController();
+  pipeline.mockImplementation(() => {
+    controller.abort();
+    return new Promise<never>(() => {});
+  });
+
+  await expect(
+    transcribeInBrowser(1, 2, "ja", controller.signal, vi.fn()),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(pipeline).toHaveBeenCalledOnce();
+  expect(terminated).toHaveBeenCalledOnce();
+});

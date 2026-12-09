@@ -4,20 +4,56 @@ import {
   normalizeBrowserTranscript,
 } from "./browserTranscriptQuality";
 import type {
+  BrowserTranscriptionAttempt,
   BrowserTranscriptionLanguage,
   SpeechSegment,
 } from "./browserTranscription";
 
-const modelId = "onnx-community/whisper-base";
-const modelRevision = "1846881";
+const baseModel = "onnx-community/whisper-base";
+const baseRevision = "1846881";
+const models = {
+  // WebGPU の q8 デコーダーは例外を出さずに文字化けすることがある。
+  "webgpu-turbo": {
+    model: "onnx-community/whisper-large-v3-turbo",
+    revision: "2f3ff544dec10f61ab7bcc7ba538766300ab5f91",
+    device: "webgpu",
+    dtype: "q4",
+  },
+  "webgpu-base": {
+    model: baseModel,
+    revision: baseRevision,
+    device: "webgpu",
+    dtype: "fp32",
+  },
+  wasm: { model: baseModel, revision: baseRevision, device: "wasm", dtype: "q8" },
+} as const;
+
+async function hasWebGpuAdapter(): Promise<boolean> {
+  const gpu = (
+    navigator as Navigator & {
+      gpu?: { requestAdapter(): Promise<object | null> };
+    }
+  ).gpu;
+  try {
+    return Boolean(await gpu?.requestAdapter());
+  } catch {
+    return false;
+  }
+}
 
 self.onmessage = async ({
-  data: { samples, language },
+  data: { samples, language, attempt },
 }: MessageEvent<{
   samples: Float32Array;
   language: BrowserTranscriptionLanguage;
+  attempt: BrowserTranscriptionAttempt;
 }>) => {
   try {
+    if (attempt === "webgpu-turbo" && !(await hasWebGpuAdapter())) {
+      self.postMessage({ webgpuUnavailable: true });
+      return;
+    }
+    const { model, ...options } = models[attempt];
     env.allowLocalModels = false;
     const wasm = env.backends.onnx.wasm;
     if (wasm) {
@@ -34,12 +70,7 @@ self.onmessage = async ({
       };
     }
     self.postMessage({ progress: "Whisperモデルを読み込んでいます。" });
-    // WebGPU の q8 デコーダーには例外を出さずに壊れた文字列を返す既知の不具合がある。
-    const recognizer = await pipeline("automatic-speech-recognition", modelId, {
-      device: "wasm",
-      dtype: "q8",
-      revision: modelRevision,
-    });
+    const recognizer = await pipeline("automatic-speech-recognition", model, options);
     let transcription: string;
     const segments: SpeechSegment[] = [];
     try {
@@ -92,7 +123,7 @@ self.onmessage = async ({
     }
     self.postMessage({
       transcription,
-      model: modelId,
+      model,
       segments: transcription ? segments : [],
     });
   } catch {
