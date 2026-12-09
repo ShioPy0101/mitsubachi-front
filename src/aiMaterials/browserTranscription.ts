@@ -1,7 +1,9 @@
+import type { AudioMode, AudioModel } from "./audioRunSettings";
 import { decodeBrowserAudio } from "./browserAudio";
 
 export type BrowserTranscriptionLanguage = "ja" | "en";
-export type BrowserTranscriptionAttempt = "webgpu-turbo" | "webgpu-base" | "wasm";
+export type BrowserTranscriptionAttempt =
+  "webgpu-turbo" | "webgpu-base" | "wasm" | "webgpu-tiny" | "wasm-tiny";
 export type SpeechSegment = { start: number; end: number; text: string };
 type WorkerTranscription = {
   model: string;
@@ -27,6 +29,12 @@ export async function transcribeInBrowser(
   language: BrowserTranscriptionLanguage,
   signal: AbortSignal,
   progress: (state: string) => void = () => {},
+  settings?: {
+    mode?: AudioMode;
+    model?: AudioModel;
+    onAttempt?: (attempt: BrowserTranscriptionAttempt) => void;
+    session?: BrowserTranscriptionSession;
+  },
 ): Promise<BrowserTranscription> {
   progress("分割済み音声を読み込んでいます。");
   const { audio, checksum } = await decodeBrowserAudio(
@@ -41,7 +49,7 @@ export async function transcribeInBrowser(
       samples[sample] += channel[sample] / audio.numberOfChannels;
     }
   }
-  const result = await recognize(samples, language, signal, progress);
+  const result = await recognize(samples, language, signal, progress, settings);
   return {
     schema_version: 1,
     model: result.model,
@@ -60,16 +68,99 @@ async function recognize(
   language: BrowserTranscriptionLanguage,
   signal: AbortSignal,
   progress: (state: string) => void,
+  settings: Parameters<typeof transcribeInBrowser>[5],
 ): Promise<WorkerTranscription> {
-  for (const attempt of ["webgpu-turbo", "webgpu-base"] as const) {
+  const attempts: BrowserTranscriptionAttempt[] =
+    settings?.mode === "standard"
+      ? []
+      : settings?.model === "small"
+        ? ["webgpu-tiny"]
+        : settings?.model === "medium"
+          ? ["webgpu-base"]
+          : ["webgpu-turbo", "webgpu-base"];
+  const ordered = settings?.session?.preferred(attempts, settings) ?? attempts;
+  for (const attempt of ordered) {
     try {
-      return await runWorker(attempt, samples, language, signal, progress);
+      settings?.onAttempt?.(attempt);
+      const result = await runWorker(
+        attempt,
+        samples,
+        language,
+        signal,
+        progress,
+        settings?.session,
+      );
+      settings?.session?.remember(attempt, settings);
+      return result;
     } catch (error) {
       signal.throwIfAborted();
       if (error === webgpuUnavailable) break;
     }
   }
-  return runWorker("wasm", samples, language, signal, progress);
+  const fallback = settings?.model === "small" ? "wasm-tiny" : "wasm";
+  settings?.onAttempt?.(fallback);
+  const result = await runWorker(
+    fallback,
+    samples,
+    language,
+    signal,
+    progress,
+    settings?.session,
+  );
+  settings?.session?.remember(fallback, settings);
+  return result;
+}
+
+function createWorker() {
+  return new Worker(new URL("./browserTranscription.worker.ts", import.meta.url), {
+    type: "module",
+  });
+}
+
+export class BrowserTranscriptionSession {
+  private worker?: Worker;
+  private attempt?: BrowserTranscriptionAttempt;
+  private timer?: ReturnType<typeof setTimeout>;
+  private last?: { key: string; attempt: BrowserTranscriptionAttempt };
+
+  preferred(
+    attempts: BrowserTranscriptionAttempt[],
+    settings: Parameters<typeof transcribeInBrowser>[5],
+  ) {
+    if (
+      !this.worker ||
+      !this.last ||
+      this.last.key !== `${settings?.mode}:${settings?.model}`
+    )
+      return attempts;
+    if (this.last.attempt.startsWith("wasm")) return [];
+    const index = attempts.indexOf(this.last.attempt);
+    return index > 0 ? attempts.slice(index) : attempts;
+  }
+
+  remember(
+    attempt: BrowserTranscriptionAttempt,
+    settings: Parameters<typeof transcribeInBrowser>[5],
+  ) {
+    this.last = { key: `${settings?.mode}:${settings?.model}`, attempt };
+  }
+
+  acquire(attempt: BrowserTranscriptionAttempt) {
+    clearTimeout(this.timer);
+    if (this.attempt !== attempt) this.dispose();
+    this.attempt = attempt;
+    return (this.worker ??= createWorker());
+  }
+
+  retain() {
+    this.timer = setTimeout(() => this.dispose(), 30_000);
+  }
+
+  dispose() {
+    clearTimeout(this.timer);
+    this.worker?.terminate();
+    this.worker = undefined;
+  }
 }
 
 function runWorker(
@@ -78,13 +169,11 @@ function runWorker(
   language: BrowserTranscriptionLanguage,
   signal: AbortSignal,
   progress: (state: string) => void,
+  session?: BrowserTranscriptionSession,
 ): Promise<WorkerTranscription> {
   signal.throwIfAborted();
   // Transformers.js 3.8.1 は失敗した初期化・推論の Promise を保持するため、試行ごとに Worker を分ける。
-  const worker = new Worker(
-    new URL("./browserTranscription.worker.ts", import.meta.url),
-    { type: "module" },
-  );
+  const worker = session?.acquire(attempt) ?? createWorker();
   return new Promise((resolve, reject) => {
     const abort = () =>
       finish(() => reject(new DOMException("Canceled", "AbortError")));
@@ -95,10 +184,14 @@ function runWorker(
         ),
       300_000,
     );
-    const finish = (result: () => void) => {
+    const finish = (result: () => void, reusable = false) => {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
-      worker.terminate();
+      worker.onmessage = null;
+      worker.onerror = null;
+      if (!session) worker.terminate();
+      else if (reusable) session.retain();
+      else session.dispose();
       result();
     };
     signal.addEventListener("abort", abort, { once: true });
@@ -128,13 +221,13 @@ function runWorker(
         return;
       }
       const { transcription, model } = data;
-      finish(() => resolve({ transcription, model, segments: data.segments }));
+      finish(() => resolve({ transcription, model, segments: data.segments }), true);
     };
     // WebGPU の失敗後にも同じ PCM を使えるよう、WASM の試行でのみ所有権を移す。
     try {
       worker.postMessage(
-        { samples, language, attempt },
-        attempt === "wasm" ? [samples.buffer] : [],
+        { samples, language, attempt, reuse: Boolean(session) },
+        attempt.startsWith("wasm") ? [samples.buffer] : [],
       );
     } catch (error) {
       finish(() => reject(error instanceof Error ? error : new Error(String(error))));

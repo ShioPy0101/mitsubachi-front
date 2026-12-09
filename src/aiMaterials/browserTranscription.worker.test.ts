@@ -81,7 +81,7 @@ it.each([true, false])(
             }
           : {
               error:
-                "端末で有効な文字起こしを取得できませんでした。音声を確認し、必要ならクラウド方式を選択してください。",
+                "端末で有効な文字起こしを取得できませんでした。音声を確認し、設定を確認してください。",
             },
       ),
     );
@@ -227,6 +227,39 @@ it.each([
   });
   expect(terminated).toHaveBeenCalledTimes(dtypes.length);
   for (const dispose of disposals) expect(dispose).toHaveBeenCalledOnce();
+});
+
+it("honors the small standard model and reuses it for sequential audio", async () => {
+  const terminated = await installWorker(() => Promise.resolve({}));
+  const { BrowserTranscriptionSession } = await import("./browserTranscription");
+  const recognize = Object.assign(vi.fn().mockResolvedValue(output), {
+    dispose: vi.fn(),
+  });
+  pipeline.mockResolvedValue(recognize);
+  const session = new BrowserTranscriptionSession();
+  const signal = new AbortController().signal;
+  const onAttempt = vi.fn();
+  try {
+    for (const item of [2, 3]) {
+      const result = await transcribeInBrowser(1, item, "ja", signal, undefined, {
+        mode: "standard",
+        model: "small",
+        session,
+        onAttempt,
+      });
+      expect(result.transcription).toBe(text);
+    }
+    expect(pipeline).toHaveBeenCalledExactlyOnceWith(
+      "automatic-speech-recognition",
+      "onnx-community/whisper-tiny",
+      { device: "wasm", dtype: "q8", revision: "ff41770" },
+    );
+    expect(onAttempt.mock.calls).toEqual([["wasm-tiny"], ["wasm-tiny"]]);
+    expect(recognize).toHaveBeenCalledTimes(2);
+  } finally {
+    session.dispose();
+  }
+  expect(terminated).toHaveBeenCalledOnce();
 });
 
 it("stops after cancellation during WebGPU initialization", async () => {
