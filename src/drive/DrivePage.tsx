@@ -1789,6 +1789,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               <div className="audio-upload-split">
                 <Button
                   type="button"
+                  variant="secondary"
                   disabled={isUploading}
                   onClick={() => {
                     setAudioMenu(null);
@@ -1800,6 +1801,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 </Button>
                 <Button
                   type="button"
+                  variant="secondary"
                   aria-label="AI素材整理の設定"
                   className="audio-upload-chevron"
                   aria-expanded={!!activeAudioMenu}

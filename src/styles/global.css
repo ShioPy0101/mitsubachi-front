@@ -478,17 +478,18 @@ a {
 }
 
 .audio-upload-split > .button:first-child {
+  border-inline-end-width: 0;
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
 
-.drive-toolbar .audio-upload-split > .audio-upload-chevron {
+.drive-toolbar .audio-upload-split > .button.audio-upload-chevron {
   flex: 0 0 auto;
   min-width: 40px;
   padding-inline: 0;
   border-start-start-radius: 0;
   border-end-start-radius: 0;
-  box-shadow: inset 1px 0 var(--color-border);
+  border-inline-start-color: var(--color-border);
 }
 
 .audio-upload-chevron[aria-expanded="true"] svg {
