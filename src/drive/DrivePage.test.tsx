@@ -1739,6 +1739,22 @@ describe("DrivePage drag and drop upload", () => {
     });
     const input = await screen.findByLabelText("AI素材を選択");
     expect(input).toHaveAttribute("accept", ".mp3,.wav,.flac");
+    const toolbar = within(screen.getByRole("group", { name: "ファイル一覧の操作" }));
+    const create = toolbar.getByRole("button", { name: "新規作成メニューを開く" });
+    const upload = toolbar.getByRole("button", { name: "AI素材アップロード" });
+    const refresh = toolbar.getByRole("button", { name: "更新" });
+    expect(create.parentElement?.nextElementSibling).toBe(upload.parentElement);
+    expect(upload.parentElement?.nextElementSibling).toBe(refresh);
+    const settings = toolbar.getByRole("button", { name: "AI素材整理の設定" });
+    expect(upload).toHaveClass("button-secondary");
+    expect(settings).toHaveClass("button-secondary");
+    const selectFiles = vi.spyOn(input, "click").mockImplementation(() => {});
+    fireEvent.click(upload);
+    expect(selectFiles).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("group", { name: "AI素材整理の設定" }),
+    ).not.toBeInTheDocument();
+    selectFiles.mockRestore();
     fireEvent.change(input, {
       target: { files: [new File(["wav"], "new.wav", { type: "audio/wav" })] },
     });
@@ -1758,6 +1774,106 @@ describe("DrivePage drag and drop upload", () => {
     expect(mocks.uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({ organizeAfterUpload: true }),
     );
+  });
+
+  it("opens the toolbar settings under the full AI upload button and applies a destination", async () => {
+    const settingsKey = "drive-audio-settings:13:undefined";
+    const previous = localStorage.getItem(settingsKey);
+    const folder = { id: 55, parent_id: null, name: "整理先", item_type: "directory" };
+    mocks.fetchDriveItems.mockImplementation((_organizationId, parentId) =>
+      Promise.resolve(parentId === null ? [folder] : []),
+    );
+    mocks.fetchDriveItem.mockResolvedValue(folder);
+    mocks.fetchAudioJobs.mockResolvedValue([]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      ai_materials: { upload: true },
+      audio_organizing: {
+        detection: "silence",
+        transcription: "browser",
+        gemini: true,
+      },
+    });
+    const chevron = await screen.findByRole("button", { name: "AI素材整理の設定" });
+    const buttonRect = vi
+      .spyOn(chevron.parentElement!, "getBoundingClientRect")
+      .mockReturnValue(
+        domRect({
+          top: 80,
+          left: 175,
+          right: 365,
+          bottom: 120,
+          width: 190,
+          height: 40,
+        }),
+      );
+    try {
+      fireEvent.click(chevron);
+      const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
+      expect(menu).toHaveStyle({ left: "175px", top: "126px" });
+      expect(chevron).toHaveAttribute("aria-expanded", "true");
+      expect(within(menu).getByLabelText("処理範囲")).toHaveValue("full");
+      expect(
+        within(menu).queryByRole("option", { name: "サーバー" }),
+      ).not.toBeInTheDocument();
+      fireEvent.change(within(menu).getByLabelText("文字起こしモデル"), {
+        target: { value: "small" },
+      });
+      fireEvent.change(within(menu).getByLabelText("生成先"), {
+        target: { value: "auto" },
+      });
+      const picker = within(menu).getByRole("group", { name: "振り分けの起点" });
+      await within(picker).findByRole("option", { name: "整理先" });
+      fireEvent.change(within(picker).getByLabelText("下の階層へ移動"), {
+        target: { value: "55" },
+      });
+      const select = within(picker).getByRole("button", { name: "このフォルダを選択" });
+      await waitFor(() => expect(select).toBeEnabled());
+      fireEvent.click(select);
+      expect(within(menu).getByRole("button", { name: "整理先" })).toBeVisible();
+      expect(localStorage.getItem(settingsKey)).toContain('"folderId":55');
+      expect(localStorage.getItem(settingsKey)).toContain('"model":"small"');
+      expect(mocks.uploadFile).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(menu, { key: "Escape" });
+      expect(chevron).toHaveFocus();
+      expect(
+        screen.queryByRole("group", { name: "AI素材整理の設定" }),
+      ).not.toBeInTheDocument();
+    } finally {
+      buttonRect.mockRestore();
+      if (previous === null) localStorage.removeItem(settingsKey);
+      else localStorage.setItem(settingsKey, previous);
+    }
+  });
+
+  it("shows AI toolbar controls only when the tenant permits AI uploads", async () => {
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    const key = ["organization-audio-preferences", undefined, 13];
+    const options = { detection: "silence", transcription: "cloud", gemini: false };
+    queryClient.setQueryData(key, {
+      ai_materials: { upload: true },
+      audio_organizing: options,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "AI素材整理の設定" }));
+    const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
+    expect(within(menu).getByText(/実行方式.*サーバー/)).toBeVisible();
+    expect(within(menu).queryByLabelText("文字起こしモデル")).not.toBeInTheDocument();
+    await act(() =>
+      queryClient.setQueryData(key, {
+        ai_materials: { upload: false },
+        audio_organizing: options,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "AI素材アップロード" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("group", { name: "AI素材整理の設定" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "更新" })).toBeVisible();
   });
 
   it("uses the same saved AI run settings for every audio file in the upload", async () => {
