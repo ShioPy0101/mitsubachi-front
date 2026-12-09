@@ -1,6 +1,7 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "../components/Button";
+import { AudioTranscriptionTimeline } from "./AudioTranscriptionTimeline";
 import type { AudioJob } from "./audioJobs";
 import { audioJobActive, type useAudioOrganizing } from "./useAudioOrganizing";
 import "./audioOrganizing.css";
@@ -11,6 +12,12 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
   const total = job.generated_count ?? 0;
   const transcribed = job.transcribed_count ?? 0;
   const named = job.naming_count ?? 0;
+  const locations = [
+    job.processing_options?.detection === "browser_vad" ? "ブラウザ" : "サーバー",
+    "サーバー",
+    job.processing_options?.transcription === "browser" ? "ブラウザ" : "クラウド",
+    "クラウド",
+  ];
   const detectionDone =
     job.processing_options?.detection === "browser_vad" ||
     job.split_stage === "generating" ||
@@ -39,10 +46,6 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
         ];
         const done = !skipped && completed[index];
         const active = running && index === phase && !skipped && !done;
-        const count =
-          total > 0 && index >= 2 && !skipped
-            ? `（${index === 2 ? transcribed : named} / ${total}件）`
-            : "";
         return (
           <li key={label} aria-current={active ? "step" : undefined}>
             {done ? (
@@ -52,11 +55,13 @@ function AudioSteps({ job, running }: { job: AudioJob; running: boolean }) {
             ) : null}
             <span>
               {label}
-              {count}
               <span className="visually-hidden">
                 {done ? " 完了" : active ? " 処理中" : skipped ? " 対象外" : ""}
               </span>
             </span>
+            {!skipped && (
+              <span className="audio-step-location">{locations[index]}</span>
+            )}
           </li>
         );
       })}
@@ -75,7 +80,6 @@ export function AudioOrganizingProgress({
     jobs,
     pendingItems,
     detecting,
-    working,
     visibility,
     setVisibility,
     sourceFailures,
@@ -83,6 +87,8 @@ export function AudioOrganizingProgress({
     localFailures,
     retry,
     busy,
+    actor,
+    activeSegment,
   } = controller;
   if (visibility === "dismissed") return null;
   if (
@@ -90,7 +96,6 @@ export function AudioOrganizingProgress({
     !pendingItems.length &&
     !sourceFailures.length &&
     !detecting &&
-    !working &&
     !busy
   )
     return null;
@@ -131,9 +136,7 @@ export function AudioOrganizingProgress({
               </Button>
             </div>
           </div>
-          {(detecting || working) && (
-            <p role="status">{[detecting, working].filter(Boolean).join(" · ")}</p>
-          )}
+          {detecting && <p role="status">{detecting}</p>}
           <ul>
             {pendingItems.map((item) => (
               <li key={`pending-${item.id}`}>
@@ -165,6 +168,10 @@ export function AudioOrganizingProgress({
                 job.state === "completed" && (job.generated_count ?? 0) === 0;
               const failed =
                 job.state === "failed" || (job.failed_count ?? 0) > 0 || !!failure;
+              const hasTimeline =
+                job.state === "completed" &&
+                !!job.generated_count &&
+                job.processing_options?.transcription !== "none";
               return (
                 <li key={job.id}>
                   <div>
@@ -200,6 +207,23 @@ export function AudioOrganizingProgress({
                     )}
                   </div>
                   <AudioSteps job={job} running={running} />
+                  {hasTimeline && (
+                    <AudioTranscriptionTimeline
+                      organizationId={organizationId}
+                      actor={actor}
+                      job={job}
+                      activeSegmentId={
+                        activeSegment?.jobId === job.id
+                          ? activeSegment.segmentId
+                          : undefined
+                      }
+                    />
+                  )}
+                  {job.processing_options?.gemini && !!job.generated_count && (
+                    <p className="audio-organizing-naming">
+                      自動命名 {job.naming_count ?? 0} / {job.generated_count} 件
+                    </p>
+                  )}
                 </li>
               );
             })}

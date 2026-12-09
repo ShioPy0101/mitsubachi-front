@@ -1,4 +1,4 @@
-.audio-organizing-steps {
+.upload-progress .audio-organizing-steps {
   display: flex;
   flex: 1 0 100%;
   flex-wrap: wrap;
@@ -24,4 +24,189 @@
 .audio-organizing-steps [aria-current="step"] span {
   color: var(--color-text-primary);
   font-weight: 600;
+}
+
+.upload-progress .audio-step-location {
+  padding: 0 0.3rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: var(--font-size-xs);
+  font-weight: normal;
+}
+
+.audio-transcription-timeline {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.audio-transcription-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+.audio-transcription-heading time {
+  margin-inline-start: var(--space-1);
+  font-size: 1.375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-waveform {
+  direction: ltr;
+}
+
+.audio-waveform-plot {
+  position: relative;
+  height: 56px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.audio-waveform-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.audio-waveform-plot use,
+.audio-waveform-interval,
+.audio-waveform-center {
+  fill: none;
+  stroke: var(--segment-color);
+}
+
+.audio-waveform-center {
+  stroke: var(--color-border);
+}
+
+.audio-waveform-active-fill {
+  fill: var(--color-primary-soft);
+}
+
+.audio-waveform-interval {
+  stroke-width: 3px;
+}
+
+.audio-waveform-outside,
+.audio-transcription-legend [data-state="outside"] {
+  --segment-color: var(--color-border);
+}
+
+.audio-transcription-timeline [data-state="done"] {
+  --segment-color: var(--color-success);
+}
+
+.audio-transcription-timeline [data-state="running"] {
+  --segment-color: var(--color-primary);
+}
+
+.audio-transcription-timeline [data-state="pending"] {
+  --segment-color: var(--color-border-strong);
+}
+
+.audio-transcription-timeline [data-state="failed"] {
+  --segment-color: var(--color-danger);
+}
+
+.audio-waveform-cursor {
+  position: absolute;
+  inset-block: -1px;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--color-text-primary);
+  box-shadow: 0 0 0 1px var(--color-surface);
+}
+
+.audio-waveform-plot .audio-waveform-cursor-label {
+  position: absolute;
+  top: 2px;
+  padding: 0 var(--space-1);
+  transform: translateX(-50%);
+  border-radius: var(--radius-sm);
+  color: var(--color-surface);
+  background: var(--color-text-primary);
+}
+
+.audio-waveform-ruler {
+  position: relative;
+  height: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-waveform-ruler span {
+  position: absolute;
+  padding-top: 2px;
+  transform: translateX(-50%);
+}
+
+.audio-waveform-ruler span::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 3px;
+  border-left: 1px solid var(--color-border);
+  content: "";
+}
+
+.audio-waveform-ruler [data-edge="start"] {
+  transform: none;
+}
+
+.audio-waveform-ruler [data-edge="end"] {
+  transform: translateX(-100%);
+}
+
+.audio-transcription-legend,
+.audio-transcription-current,
+.audio-transcription-preview > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.audio-transcription-legend > span[data-state]::before {
+  display: inline-block;
+  width: 0.65em;
+  height: 0.65em;
+  margin-inline-end: var(--space-1);
+  border-radius: 50%;
+  background: var(--segment-color);
+  content: "";
+}
+
+.audio-transcription-current,
+.audio-organizing-naming {
+  margin: 0;
+}
+
+.audio-transcription-preview {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.audio-transcription-preview > div {
+  justify-content: space-between;
+}
+
+.audio-transcription-preview p {
+  max-height: 7.5rem;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 520px) {
+  .audio-waveform-ruler span:not([data-edge]):nth-child(even) {
+    visibility: hidden;
+  }
 }
