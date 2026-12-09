@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  ChevronDown,
   ChevronUp,
   Copy,
   Download,
@@ -23,6 +24,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -33,20 +35,20 @@ import { createPortal } from "react-dom";
 import {
   Link,
   useNavigate,
-  useOutletContext,
+  useLocation,
   useParams,
   useSearchParams,
 } from "react-router-dom";
 
 import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
+import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
 import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
 import {
   normalizeAudioRunSettings,
   useBrowserCapability,
-  readAudioRunSettings,
+  useStoredAudioRunSettings,
   type AudioRunSettings,
-  type AudioRunOutlet,
 } from "../aiMaterials/audioRunSettings";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { audioJobActive, useAudioOrganizing } from "../aiMaterials/useAudioOrganizing";
@@ -201,13 +203,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     mode === "drive" && hasOrganization ? organizationId : null,
   ).data;
   const audioOptions = audioPreferences?.audio_organizing;
-  const outlet = useOutletContext<AudioRunOutlet | null>();
-  const sharedSettings = outlet?.organizationId === organizationId ? outlet : null;
-  const localCapability = useBrowserCapability(!sharedSettings);
-  const capability = sharedSettings?.capability ?? localCapability;
-  const savedAudioSettings = sharedSettings
-    ? sharedSettings.saved
-    : readAudioRunSettings(organizationId, auth?.user?.id);
+  const capability = useBrowserCapability();
+  const { saved: savedAudioSettings, save: saveAudioSettings } =
+    useStoredAudioRunSettings(organizationId, auth?.user?.id);
   const audioSettings = useMemo(
     () =>
       audioOptions
@@ -280,6 +278,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const [createMenuAnchor, setCreateMenuAnchor] = useState<HTMLButtonElement | null>(
     null,
   );
+  const audioSettingsId = useId();
+  const { pathname } = useLocation();
+  const [audioMenu, setAudioMenu] = useState<{
+    pathname: string;
+    anchor: HTMLElement;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  const activeAudioMenu =
+    audioMenu?.pathname === pathname && audioMenu.anchor.isConnected ? audioMenu : null;
   const [createdShare, setCreatedShare] = useState<ExternalShare | null>(null);
   const [nameValue, setNameValue] = useState("");
   const [searchInput, setSearchInput] = useState(searchParams.get("q") ?? "");
@@ -1735,46 +1742,116 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         </form>
       ) : null}
       <div className="toolbar drive-toolbar">
-        {mode === "drive" ? (
-          <div className="create-menu-wrap">
-            <Button
-              type="button"
-              aria-label="新規作成メニューを開く"
-              aria-haspopup="menu"
-              aria-expanded={createMenuAnchor !== null}
-              onClick={(event) => {
-                const anchor = event.currentTarget;
-                setCreateMenuAnchor((current) => (current ? null : anchor));
-              }}
-            >
-              <FilePlus size={16} aria-hidden="true" />
-              新規作成
-            </Button>
-            {createMenuAnchor ? (
-              <CreateMenu
-                anchor={createMenuAnchor}
-                uploading={isUploading}
-                onClose={() => setCreateMenuAnchor(null)}
-                onCreateFolder={() => {
-                  setCreateMenuAnchor(null);
-                  setDialog("folder");
+        <div
+          className="drive-toolbar-primary"
+          role="group"
+          aria-label="ファイル一覧の操作"
+        >
+          {mode === "drive" ? (
+            <div className="create-menu-wrap">
+              <Button
+                type="button"
+                aria-label="新規作成メニューを開く"
+                aria-haspopup="menu"
+                aria-expanded={createMenuAnchor !== null}
+                onClick={(event) => {
+                  const anchor = event.currentTarget;
+                  setAudioMenu(null);
+                  setCreateMenuAnchor((current) => (current ? null : anchor));
                 }}
-                onUploadFiles={() => {
-                  setCreateMenuAnchor(null);
-                  fileInputRef.current?.click();
-                }}
-                onUploadDirectory={() => {
-                  setCreateMenuAnchor(null);
-                  directoryInputRef.current?.click();
-                }}
-              />
-            ) : null}
-          </div>
-        ) : null}
-        <Button type="button" variant="ghost" onClick={() => void listQuery.refetch()}>
-          <RefreshCw size={16} aria-hidden="true" />
-          更新
-        </Button>
+              >
+                <FilePlus size={16} aria-hidden="true" />
+                新規作成
+              </Button>
+              {createMenuAnchor ? (
+                <CreateMenu
+                  anchor={createMenuAnchor}
+                  uploading={isUploading}
+                  onClose={() => setCreateMenuAnchor(null)}
+                  onCreateFolder={() => {
+                    setCreateMenuAnchor(null);
+                    setDialog("folder");
+                  }}
+                  onUploadFiles={() => {
+                    setCreateMenuAnchor(null);
+                    fileInputRef.current?.click();
+                  }}
+                  onUploadDirectory={() => {
+                    setCreateMenuAnchor(null);
+                    directoryInputRef.current?.click();
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
+          {canUploadAi && organizationId !== null && audioOptions && audioSettings && (
+            <>
+              <div className="audio-upload-split">
+                <Button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => {
+                    setAudioMenu(null);
+                    aiFileInputRef.current?.click();
+                  }}
+                >
+                  <Sparkles size={16} aria-hidden="true" />
+                  <span>AI素材アップロード</span>
+                </Button>
+                <Button
+                  type="button"
+                  aria-label="AI素材整理の設定"
+                  className="audio-upload-chevron"
+                  aria-expanded={!!activeAudioMenu}
+                  aria-controls={activeAudioMenu ? audioSettingsId : undefined}
+                  onClick={(event) => {
+                    const trigger = event.currentTarget;
+                    const anchor = trigger.parentElement;
+                    setCreateMenuAnchor(null);
+                    if (anchor)
+                      setAudioMenu(
+                        activeAudioMenu ? null : { pathname, anchor, trigger },
+                      );
+                  }}
+                >
+                  <ChevronDown size={16} aria-hidden="true" />
+                </Button>
+              </div>
+              {activeAudioMenu && (
+                <Dropdown
+                  id={audioSettingsId}
+                  anchor={activeAudioMenu.anchor}
+                  trigger={activeAudioMenu.trigger}
+                  className="audio-settings-dropdown"
+                  role="group"
+                  aria-label="AI素材整理の設定"
+                  onClose={() => setAudioMenu(null)}
+                >
+                  <AudioRunSettingsPanel
+                    organizationId={organizationId}
+                    folderId={folderId}
+                    options={audioOptions}
+                    capability={capability}
+                    settings={audioSettings}
+                    onChange={(settings) =>
+                      saveAudioSettings(
+                        normalizeAudioRunSettings(audioOptions, capability, settings),
+                      )
+                    }
+                  />
+                </Dropdown>
+              )}
+            </>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => void listQuery.refetch()}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            更新
+          </Button>
+        </div>
         {mode === "drive" ? (
           <div className="view-mode-switch" role="group" aria-label="表示形式">
             <Button

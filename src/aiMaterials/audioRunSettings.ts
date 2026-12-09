@@ -30,16 +30,9 @@ export const modelLabels: Record<AudioModel, string> = {
   large: "大",
 };
 
-export type AudioRunOutlet = {
-  organizationId: number | null;
-  saved?: AudioRunSettings;
-  capability: BrowserCapability;
-};
-
-export function useBrowserCapability(enabled = true): BrowserCapability {
+export function useBrowserCapability(): BrowserCapability {
   const [capability, setCapability] = useState<BrowserCapability>("checking");
   useEffect(() => {
-    if (!enabled) return;
     let alive = true;
     const check = async () => {
       const gpu = (
@@ -66,7 +59,7 @@ export function useBrowserCapability(enabled = true): BrowserCapability {
       alive = false;
       window.clearTimeout(timeout);
     };
-  }, [enabled]);
+  }, []);
   return capability;
 }
 
@@ -123,7 +116,7 @@ function audioRunSettingsKey(org: number | null, actor?: number) {
   return `drive-audio-settings:${org}:${actor}`;
 }
 
-export function readAudioRunSettings(org: number | null, actor?: number) {
+function readAudioRunSettings(org: number | null, actor?: number) {
   try {
     return storedSettings.parse(
       JSON.parse(localStorage.getItem(audioRunSettingsKey(org, actor)) ?? "null"),
