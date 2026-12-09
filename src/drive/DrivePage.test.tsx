@@ -1863,6 +1863,41 @@ describe("DrivePage drag and drop upload", () => {
     expect(mocks.queueAudioJobs).not.toHaveBeenCalled();
   });
 
+  it("marks each unfinished AI segment even after it is renamed and removes the mark when complete", async () => {
+    const item = {
+      parent_id: 44,
+      item_type: "file",
+      extension: "mp3",
+      organization_id: 13,
+    };
+    const renamed = {
+      ...item,
+      id: 50,
+      name: "001_到着案内",
+      ai_collection_pending: true,
+    };
+    const pending = {
+      ...item,
+      id: 51,
+      name: "segment_002",
+      ai_collection_pending: true,
+    };
+    const ordinary = { ...item, id: 52, name: "別の音声" };
+    mocks.fetchDriveItems.mockResolvedValue([renamed, pending, ordinary]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive/folder/42");
+    await screen.findByText("001_到着案内.mp3");
+    expect(screen.getAllByTitle("AI全体補正が未完了")).toHaveLength(2);
+    mocks.fetchDriveItems.mockResolvedValue([
+      { ...renamed, ai_collection_pending: undefined },
+      { ...pending, ai_collection_pending: undefined },
+      ordinary,
+    ]);
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["drive-items", 13, "list"] }),
+    );
+    await waitFor(() => expect(screen.queryByTitle("AI全体補正が未完了")).toBeNull());
+  });
+
   it("keeps a different audio file actionable while hiding a duplicate and explains zero-output jobs", async () => {
     mocks.fetchDriveItems.mockResolvedValue([
       { id: 41, name: "確認中", item_type: "file", extension: "mp3" },

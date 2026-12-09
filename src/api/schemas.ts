@@ -84,6 +84,7 @@ export const driveItemSchema = z.object({
   deleted_at: z.string().nullable().optional(),
   created_at: z.string().optional(),
   updated_at: z.string().optional(),
+  ai_collection_pending: z.boolean().optional(),
   breadcrumbs: z.array(breadcrumbSchema).optional(),
 });
 

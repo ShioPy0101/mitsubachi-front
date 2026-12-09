@@ -2485,10 +2485,12 @@ function FileTable({
                             {itemName}
                           </span>
                         </span>
-                        {item.parent_id != null &&
-                        pendingAudioFolders.includes(item.parent_id) &&
-                        /^segment_\d+$/.test(item.name) &&
-                        isAudioItem(item) ? (
+                        {item.ai_collection_pending ? (
+                          <AudioCollectionBadge />
+                        ) : item.parent_id != null &&
+                          pendingAudioFolders.includes(item.parent_id) &&
+                          /^segment_\d+$/.test(item.name) &&
+                          isAudioItem(item) ? (
                           <span className="muted">整理中</span>
                         ) : null}
                         <span className="mobile-meta" title={mobileMetadata}>
@@ -2635,6 +2637,7 @@ function DriveMediaGrid({
                   ? "フォルダー"
                   : `${item.extension?.toUpperCase() ?? "ファイル"} ・ ${formatSize(item.file_size)}`}
               </span>
+              {item.ai_collection_pending ? <AudioCollectionBadge /> : null}
             </button>
             {item.item_type === "file" ? (
               <IconButton
@@ -2650,6 +2653,14 @@ function DriveMediaGrid({
         );
       })}
     </div>
+  );
+}
+
+function AudioCollectionBadge() {
+  return (
+    <span className="audio-collection-badge" title="AI全体補正が未完了">
+      AI<span className="visually-hidden">全体補正が未完了</span>
+    </span>
   );
 }
 
