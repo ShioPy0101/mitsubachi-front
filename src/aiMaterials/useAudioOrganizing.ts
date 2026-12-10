@@ -30,6 +30,7 @@ import {
   type BrowserTranscriptionAttempt,
 } from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
+import { detectBrowserSpeech } from "./browserVad";
 
 export const audioJobActive = (job: AudioJob) =>
   job.state !== "failed" &&
@@ -494,7 +495,6 @@ export function useAudioOrganizing(
   );
 
   const runVad = async (organization: number, job: AudioJob, signal: AbortSignal) => {
-    const { detectBrowserSpeech } = await import("./browserVad");
     signal.throwIfAborted();
     setDetecting(`${job.source_name ?? "元音声"}の発話区間を検出中`);
     const { result, waveform } = await browserStep(
