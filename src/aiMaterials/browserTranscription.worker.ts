@@ -1,9 +1,15 @@
-import { env, pipeline } from "@huggingface/transformers";
+import {
+  env,
+  pipeline,
+  type ProgressCallback,
+  type TextStreamer,
+} from "@huggingface/transformers";
 import {
   isInvalidBrowserTranscript,
   normalizeBrowserTranscript,
 } from "./browserTranscriptQuality";
 import type {
+  BrowserInferencePhase,
   BrowserTranscriptionAttempt,
   BrowserTranscriptionLanguage,
   SpeechSegment,
@@ -57,9 +63,12 @@ async function hasWebGpuAdapter(): Promise<boolean> {
 
 let recognizer: Awaited<ReturnType<typeof loadModel>> | undefined;
 
-function loadModel(attempt: BrowserTranscriptionAttempt) {
+function loadModel(attempt: BrowserTranscriptionAttempt, progress: ProgressCallback) {
   const { model, ...options } = models[attempt];
-  return pipeline("automatic-speech-recognition", model, options);
+  return pipeline("automatic-speech-recognition", model, {
+    ...options,
+    progress_callback: progress,
+  });
 }
 
 self.onmessage = async ({
@@ -70,7 +79,21 @@ self.onmessage = async ({
   attempt: BrowserTranscriptionAttempt;
   reuse?: boolean;
 }>) => {
+  let phase: BrowserInferencePhase = "adapter";
+  let lastActivity = -Infinity;
+  const setPhase = (value: BrowserInferencePhase) => {
+    phase = value;
+    lastActivity = -Infinity;
+    self.postMessage({ progress: { phase } });
+  };
+  const progressed = () => {
+    const now = performance.now();
+    if (now - lastActivity < 1000) return;
+    lastActivity = now;
+    self.postMessage({ progress: { phase, advanced: true } });
+  };
   try {
+    setPhase("adapter");
     if (attempt.startsWith("webgpu") && !recognizer && !(await hasWebGpuAdapter())) {
       self.postMessage({ webgpuUnavailable: true });
       return;
@@ -91,12 +114,27 @@ self.onmessage = async ({
         ).href,
       };
     }
-    if (!recognizer)
-      self.postMessage({ progress: "文字起こしモデルを読み込んでいます。" });
-    const recognize = (recognizer ??= await loadModel(attempt));
+    if (!recognizer) {
+      setPhase("model");
+      const bytesByFile = new Map<string, number>();
+      recognizer = await loadModel(attempt, (event) => {
+        if (
+          event.status === "progress" &&
+          event.loaded > (bytesByFile.get(event.file) ?? 0)
+        ) {
+          bytesByFile.set(event.file, event.loaded);
+          progressed();
+        } else if (event.status === "done" || event.status === "ready") {
+          progressed();
+        }
+      });
+    }
+    const recognize = recognizer;
     let transcription: string;
     const segments: SpeechSegment[] = [];
-    self.postMessage({ progress: "端末で文字起こしを実行しています。" });
+    setPhase("inference");
+    // generate は put と end だけを使う。途中の文字列を再デコードせず、トークン生成を監視する。
+    const streamer = { put: progressed, end: progressed } as unknown as TextStreamer;
     const decode = async (retry: boolean) => {
       const result = await recognize(samples, {
         language,
@@ -104,6 +142,7 @@ self.onmessage = async ({
         chunk_length_s: retry ? 15 : 30,
         stride_length_s: retry ? 2 : 4,
         return_timestamps: true,
+        streamer,
         ...(retry ? { no_repeat_ngram_size: 6 } : {}),
       });
       if (Array.isArray(result)) throw new Error("Unexpected transcription");
@@ -113,13 +152,12 @@ self.onmessage = async ({
     transcription = normalizeBrowserTranscript(output.text);
     if (isInvalidBrowserTranscript(transcription)) {
       // デコーダーのループは同じ設定の再実行でも起き得るため、短い窓と生成制約で再試行する。
-      self.postMessage({
-        progress: "異常な出力を検出したため、短い区間で再認識しています。",
-      });
+      progressed();
       output = await decode(true);
       transcription = normalizeBrowserTranscript(output.text);
       if (!transcription || isInvalidBrowserTranscript(transcription)) {
         self.postMessage({
+          code: "invalid_output",
           error:
             "端末で有効な文字起こしを取得できませんでした。音声を確認し、設定を確認してください。",
         });
@@ -153,7 +191,11 @@ self.onmessage = async ({
     if (!reuse && recognizer) {
       const completed = recognizer;
       recognizer = undefined;
-      await completed.dispose();
+      try {
+        await completed.dispose();
+      } catch {
+        // 呼び出し側は結果受信後に Worker 自体を終了する。
+      }
     }
   }
 };

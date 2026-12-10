@@ -1,7 +1,10 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { transcribeInBrowser } from "./browserTranscription";
+import {
+  BrowserTranscriptionSession,
+  transcribeInBrowser,
+} from "./browserTranscription";
 
 const pipeline = vi.hoisted(() =>
   vi.fn<
@@ -148,11 +151,11 @@ it.each([
   expect(pipeline).toHaveBeenCalledExactlyOnceWith(
     "automatic-speech-recognition",
     base,
-    {
+    expect.objectContaining({
       device: "wasm",
       dtype: "q8",
       revision: "1846881",
-    },
+    }),
   );
   expect(result).toMatchObject({
     model: base,
@@ -252,7 +255,11 @@ it("honors the small standard model and reuses it for sequential audio", async (
     expect(pipeline).toHaveBeenCalledExactlyOnceWith(
       "automatic-speech-recognition",
       "onnx-community/whisper-tiny",
-      { device: "wasm", dtype: "q8", revision: "ff41770" },
+      expect.objectContaining({
+        device: "wasm",
+        dtype: "q8",
+        revision: "ff41770",
+      }),
     );
     expect(onAttempt.mock.calls).toEqual([["wasm-tiny"], ["wasm-tiny"]]);
     expect(recognize).toHaveBeenCalledTimes(2);
@@ -275,4 +282,96 @@ it("stops after cancellation during WebGPU initialization", async () => {
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(pipeline).toHaveBeenCalledOnce();
   expect(terminated).toHaveBeenCalledOnce();
+});
+
+it("detects inference without token progress and releases the stalled worker", async () => {
+  vi.useFakeTimers();
+  try {
+    const terminated = await installWorker();
+    pipeline.mockResolvedValue(
+      Object.assign(
+        vi.fn().mockImplementation(() => new Promise<never>(() => {})),
+        {
+          dispose: vi.fn(),
+        },
+      ),
+    );
+    const transcription = transcribeInBrowser(
+      1,
+      2,
+      "ja",
+      new AbortController().signal,
+      vi.fn(),
+      {
+        mode: "standard",
+      },
+    );
+    const result = expect(transcription).rejects.toMatchObject({
+      failure: { stage: "inference", code: "no_progress", attempt: "wasm" },
+    });
+    await vi.advanceTimersByTimeAsync(90_000);
+    await result;
+    expect(terminated).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("settles a pending request when its reusable worker is disposed", async () => {
+  const terminated = await installWorker();
+  const session = new BrowserTranscriptionSession();
+  const progress = vi.fn<(message: string) => void>();
+  pipeline.mockResolvedValue(
+    Object.assign(
+      vi.fn().mockImplementation(() => new Promise<never>(() => {})),
+      {
+        dispose: vi.fn(),
+      },
+    ),
+  );
+  let inferenceStarted: (() => void) | undefined;
+  const started = new Promise<void>((resolve) => {
+    inferenceStarted = resolve;
+  });
+  progress.mockImplementation((message) => {
+    if (message.includes("推論")) inferenceStarted?.();
+  });
+  const transcription = transcribeInBrowser(
+    1,
+    2,
+    "ja",
+    new AbortController().signal,
+    progress,
+    {
+      mode: "standard",
+      session,
+    },
+  );
+  await started;
+  session.dispose();
+  await expect(transcription).rejects.toMatchObject({ name: "AbortError" });
+  expect(terminated).toHaveBeenCalledOnce();
+});
+
+it("rejects an unreadable worker message without waiting for the watchdog", async () => {
+  const terminate = vi.fn();
+  vi.stubGlobal(
+    "Worker",
+    class {
+      onmessageerror?: (event: MessageEvent) => void;
+      postMessage() {
+        this.onmessageerror?.(new MessageEvent("messageerror"));
+      }
+      terminate = terminate;
+    },
+  );
+
+  await expect(
+    transcribeInBrowser(1, 2, "ja", new AbortController().signal, undefined, {
+      mode: "standard",
+    }),
+  ).rejects.toMatchObject({
+    failure: { stage: "worker", code: "message_error", attempt: "wasm" },
+  });
+  expect(terminate).toHaveBeenCalledOnce();
 });

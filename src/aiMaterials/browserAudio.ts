@@ -1,3 +1,4 @@
+import { BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny";
 import { apiFetch } from "../api/client";
 
 const maxBytes = 32 * 1024 * 1024;
@@ -8,7 +9,7 @@ const limitMessage = "ブラウザで解析できる音声は32 MBかつ5分ま�
 async function loadAudio(organizationId: number, itemId: number, signal: AbortSignal) {
   const response = await apiFetch(
     `/api/v1/organizations/${organizationId}/drive_items/${itemId}/stream`,
-    { signal },
+    { signal, cache: "no-store" },
   );
   if (!response.ok || !response.body) throw new Error("素材を取得できませんでした。");
   const reader = response.body.getReader();
@@ -24,38 +25,29 @@ async function loadAudio(organizationId: number, itemId: number, signal: AbortSi
     }
     return new Blob(parts, { type: response.headers.get("Content-Type") ?? "" });
   } finally {
-    await reader.cancel().catch(() => undefined);
+    void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
 
 async function checkDuration(blob: Blob, signal: AbortSignal) {
-  const url = URL.createObjectURL(blob);
-  const audio = new Audio();
-  let abort: (() => void) | undefined;
+  // Blob のメタデータを直接読む。HTMLAudioElement の loadedmetadata 待ちが
+  // 解決しない場合でも、別の再生・デコードパイプラインに処理を止められない。
+  signal.throwIfAborted();
+  const input = new Input({ formats: [MP3, WAVE, FLAC], source: new BlobSource(blob) });
+  const abort = () => input.dispose();
+  signal.addEventListener("abort", abort, { once: true });
   try {
-    audio.preload = "metadata";
-    await new Promise<void>((resolve, reject) => {
-      signal.throwIfAborted();
-      audio.onloadedmetadata = () => resolve();
-      audio.onerror = () =>
-        reject(new Error("この音声を端末でデコードできませんでした。"));
-      abort = () => reject(new DOMException("Speech detection canceled", "AbortError"));
-      signal.addEventListener("abort", abort, { once: true });
-      audio.src = url;
-    });
-    if (
-      !Number.isFinite(audio.duration) ||
-      audio.duration <= 0 ||
-      audio.duration > maxSeconds
-    ) {
+    const track = await input.getPrimaryAudioTrack();
+    if (!track) throw new Error("この音声の形式を端末で読み取れませんでした。");
+    const duration =
+      (await track.getDurationFromMetadata()) ?? (await track.computeDuration());
+    signal.throwIfAborted();
+    if (!Number.isFinite(duration) || duration <= 0 || duration > maxSeconds)
       throw new Error(limitMessage);
-    }
   } finally {
-    if (abort) signal.removeEventListener("abort", abort);
-    audio.removeAttribute("src");
-    audio.load();
-    URL.revokeObjectURL(url);
+    signal.removeEventListener("abort", abort);
+    input.dispose();
   }
 }
 
