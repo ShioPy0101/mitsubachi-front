@@ -49,6 +49,16 @@ it("distinguishes providers and the exact configured limit in the audit log", as
       retry_attempt: 1,
       retry_delay_seconds: 65,
     },
+    {
+      failure_source: "gateway",
+      failure_code: "development_limit",
+      gateway_status: 429,
+      limit_scope: "system",
+      limit_period: "process",
+      limit_unit: "request_count",
+      limit_maximum: 20,
+      limit_requested: 1,
+    },
   ];
   vi.mocked(apiRequest).mockResolvedValue({
     data: details.map((detail, index) => ({
@@ -63,7 +73,7 @@ it("distinguishes providers and the exact configured limit in the audit log", as
       operation: index === 4 || index === 7 ? "collection_review" : "summary",
       details: detail,
     })),
-    meta: { current_page: 1, per_page: 20, total_count: 8, total_pages: 1 },
+    meta: { current_page: 1, per_page: 20, total_count: 9, total_pages: 1 },
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -94,6 +104,15 @@ it("distinguishes providers and the exact configured limit in the audit log", as
   const scheduled = screen.getByRole("row", { name: /毎分リクエスト数上限（RPM）/ });
   expect(scheduled).toHaveTextContent("Gemini");
   expect(scheduled).toHaveTextContent("65秒後に再試行（1回目）");
+  const devkit = screen.getByRole("row", { name: /開発用Gatewayのリクエスト回数上限/ });
+  expect(
+    within(devkit).getByRole("cell", {
+      name: "開発用Gatewayのリクエスト回数上限",
+    }),
+  ).toBeVisible();
+  expect(devkit).toHaveTextContent("上限 20回");
+  expect(devkit).toHaveTextContent("文字起こしとAI補正で共用");
+  expect(devkit).not.toHaveTextContent("計上済み");
   expect(screen.getByText("拒否時の上限種別は未記録です")).toBeInTheDocument();
   fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
   expect(screen.getByText(/"model": "クラウド補正"/)).toBeVisible();
@@ -156,4 +175,44 @@ it("loads the POST body only after expanding the audit column", async () => {
   const [detailPath, options] = vi.mocked(apiRequest).mock.lastCall ?? [];
   expect(detailPath).toBe("/api/v1/system_admin/ai_audit_events/42");
   expect(options?.signal).toBeInstanceOf(AbortSignal);
+});
+
+it("lets the system administrator save a DevKit limit from the audit page", async () => {
+  let limit = 20;
+  vi.mocked(apiRequest).mockImplementation((path, options) => {
+    if (path === "/api/v1/system_admin/ai_devkit_gateway_settings") {
+      if (options?.method === "PATCH") {
+        expect(options.body).toEqual({ request_limit: 35 });
+        limit = 35;
+      }
+      return Promise.resolve({ data: { request_limit: limit } });
+    }
+    return Promise.resolve({
+      data: [],
+      meta: {
+        current_page: 1,
+        per_page: 20,
+        total_count: 0,
+        total_pages: 1,
+        devkit_gateway_settings: true,
+      },
+    });
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AiAuditPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const input = await screen.findByRole("spinbutton", {
+    name: "起動後のリクエスト回数上限",
+  });
+  expect(input).toHaveValue(20);
+  fireEvent.change(input, { target: { value: "35" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  expect(await screen.findByText("上限を保存しました。")).toBeVisible();
+  expect(
+    screen.getByRole("spinbutton", { name: "起動後のリクエスト回数上限" }),
+  ).toHaveValue(35);
 });

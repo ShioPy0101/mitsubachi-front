@@ -12,6 +12,8 @@ import {
 } from "../components/AdminScaffold";
 import { formatCompactDateTime } from "../components/logFormat";
 
+import { DevkitGatewaySettings } from "./DevkitGatewaySettings";
+
 const providerPost = z.object({
   destination: z.string(),
   sent_at: z.string(),
@@ -42,6 +44,7 @@ const response = z.object({
     per_page: z.number(),
     total_count: z.number(),
     total_pages: z.number(),
+    devkit_gateway_settings: z.boolean().optional(),
   }),
 });
 const events: Record<string, string> = {
@@ -68,6 +71,7 @@ const operations: Record<string, string> = {
   collection_review: "全体補正",
   feature_flag: "Feature Flag",
   tenant_settings: "組織設定",
+  devkit_gateway_settings: "開発用Gateway設定",
   membership_settings: "ユーザー設定",
 };
 
@@ -92,8 +96,10 @@ const failureReasons: Record<string, string> = {
   connection_failed: "Gatewayに接続できませんでした",
   invalid_response: "Gatewayからの応答を読み取れませんでした",
   gateway_http_error: "GatewayからHTTPエラーが返りました",
-  usage_limit: "Gatewayの使用量上限",
-  development_limit: "開発環境のリクエスト回数上限",
+  usage_limit: "Gatewayの使用量上限（種類未記録）",
+  development_limit: "開発用Gatewayのリクエスト回数上限",
+  development_settings_unavailable: "開発用Gatewayの上限設定を取得できませんでした",
+  invalid_development_signature: "開発用Gatewayが上限値の署名を確認できませんでした",
   gateway_monthly_cost: "Gatewayの月額費用上限",
   gateway_daily_gemini_calls: "Gatewayのクラウド補正・要約の日次呼び出し回数上限",
   gateway_daily_audio: "Gatewayの日次音声時間上限",
@@ -132,12 +138,22 @@ const gatewayLimitSettings: Record<string, string> = {
 };
 
 type FailureDetails = z.infer<typeof failureDetails>;
-function InferenceFailureDetail({ failure }: { failure: FailureDetails }) {
+function InferenceFailureDetail({
+  failure,
+  limit,
+}: {
+  failure: FailureDetails;
+  limit?: z.infer<typeof usageLimit>;
+}) {
   const setting = gatewayLimitSettings[failure.failure_code];
   return (
     <>
       <strong>{failureReasons[failure.failure_code] ?? "解析に失敗"}</strong>
       {setting && <div>設定項目 {setting}</div>}
+      {failure.failure_code === "development_limit" && (
+        <div>開発用Gatewayの起動からの累計です。文字起こしとAI補正で共用します。</div>
+      )}
+      {limit && <UsageLimitDetail limit={limit} showTitle={false} />}
       {failure.retry_attempt !== undefined &&
         failure.retry_delay_seconds !== undefined && (
           <div>
@@ -159,25 +175,37 @@ function InferenceFailureDetail({ failure }: { failure: FailureDetails }) {
 
 const usageLimit = z.object({
   limit_scope: z.enum(["system", "organization", "membership"]),
-  limit_period: z.enum(["daily", "monthly"]),
+  limit_period: z.enum(["daily", "monthly", "process"]),
   limit_unit: z.enum(["estimated_cost_micro_usd", "audio_ms", "request_count"]),
   limit_maximum: z.number(),
   limit_used: z.number().optional(),
   limit_requested: z.number(),
 });
 
-function UsageLimitDetail({ limit }: { limit: z.infer<typeof usageLimit> }) {
+function usageLimitTitle(limit: z.infer<typeof usageLimit>) {
   const scope = {
     system: "システム全体",
     organization: "組織",
     membership: "ユーザー",
   }[limit.limit_scope];
-  const period = limit.limit_period === "daily" ? "日次" : "月次";
+  const period = { daily: "日次", monthly: "月次", process: "起動後の累計" }[
+    limit.limit_period
+  ];
   const measure = {
     estimated_cost_micro_usd: "費用",
     audio_ms: "音声時間",
     request_count: "リクエスト回数",
   }[limit.limit_unit];
+  return `${scope}の${period}${measure}上限`;
+}
+
+function UsageLimitDetail({
+  limit,
+  showTitle = true,
+}: {
+  limit: z.infer<typeof usageLimit>;
+  showTitle?: boolean;
+}) {
   function amount(value: number) {
     switch (limit.limit_unit) {
       case "estimated_cost_micro_usd":
@@ -191,10 +219,7 @@ function UsageLimitDetail({ limit }: { limit: z.infer<typeof usageLimit> }) {
 
   return (
     <>
-      <strong>
-        {scope}の{period}
-        {measure}上限
-      </strong>
+      {showTitle && <strong>{usageLimitTitle(limit)}</strong>}
       <div>
         上限 {amount(limit.limit_maximum)}
         {limit.limit_used === undefined
@@ -284,6 +309,7 @@ export function AiAuditPage() {
 
   return (
     <AdminFrame title="AI監査ログ">
+      {!org && query.data?.meta.devkit_gateway_settings && <DevkitGatewaySettings />}
       <AdminSearch
         fields={[
           {
@@ -327,6 +353,15 @@ export function AiAuditPage() {
                     (!failure.success &&
                       (row.event === "usage_rejected" ||
                         row.details.reason === "analysis_limit"));
+                  const rejectionLabel =
+                    row.event === "usage_rejected" || budgetRejection
+                      ? failure.success
+                        ? (failureReasons[failure.data.failure_code] ??
+                          "使用量上限（種類未記録）")
+                        : configuredLimit.success
+                          ? usageLimitTitle(configuredLimit.data)
+                          : "使用量上限（種類未記録）"
+                      : undefined;
                   return (
                     <tr key={row.id}>
                       <td>{formatCompactDateTime(row.created_at)}</td>
@@ -336,7 +371,11 @@ export function AiAuditPage() {
                         {operations[row.operation] ??
                           withoutProviderName(row.operation)}
                       </td>
-                      <td>{events[row.event] ?? withoutProviderName(row.event)}</td>
+                      <td>
+                        {rejectionLabel ??
+                          events[row.event] ??
+                          withoutProviderName(row.event)}
+                      </td>
                       <td>
                         {failure.success
                           ? failureSources[failure.data.failure_source]
@@ -357,10 +396,15 @@ export function AiAuditPage() {
                         />
                       </td>
                       <td>
-                        {configuredLimit.success ? (
+                        {failure.success ? (
+                          <InferenceFailureDetail
+                            failure={failure.data}
+                            limit={
+                              configuredLimit.success ? configuredLimit.data : undefined
+                            }
+                          />
+                        ) : configuredLimit.success ? (
                           <UsageLimitDetail limit={configuredLimit.data} />
-                        ) : failure.success ? (
-                          <InferenceFailureDetail failure={failure.data} />
                         ) : budgetRejection ? (
                           "拒否時の上限種別は未記録です"
                         ) : Object.keys(row.details).length ? (
