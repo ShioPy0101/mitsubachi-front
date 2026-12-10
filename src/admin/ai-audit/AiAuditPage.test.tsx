@@ -43,6 +43,12 @@ it("distinguishes providers and the exact configured limit in the audit log", as
     },
     {},
     { model: "gemini-3.1-flash-lite", request_count: 1 },
+    {
+      failure_source: "gemini",
+      failure_code: "provider_rpm_limit",
+      retry_attempt: 1,
+      retry_delay_seconds: 65,
+    },
   ];
   vi.mocked(apiRequest).mockResolvedValue({
     data: details.map((detail, index) => ({
@@ -52,11 +58,12 @@ it("distinguishes providers and the exact configured limit in the audit log", as
       actor_user_id: 12,
       audio_job_id: 20,
       analysis_id: 68,
-      event: index === 6 ? "completed" : "usage_rejected",
-      operation: index === 4 ? "collection_review" : "summary",
+      event:
+        index === 7 ? "retry_scheduled" : index === 6 ? "completed" : "usage_rejected",
+      operation: index === 4 || index === 7 ? "collection_review" : "summary",
       details: detail,
     })),
-    meta: { current_page: 1, per_page: 20, total_count: 7, total_pages: 1 },
+    meta: { current_page: 1, per_page: 20, total_count: 8, total_pages: 1 },
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -84,6 +91,9 @@ it("distinguishes providers and the exact configured limit in the audit log", as
   const daily = screen.getByRole("row", { name: /DAILY_GEMINI_CALL_LIMIT/ });
   expect(within(daily).getByRole("cell", { name: "全体補正" })).toBeInTheDocument();
   expect(daily).toHaveTextContent("Gatewayのクラウド補正・要約の日次呼び出し回数上限");
+  const scheduled = screen.getByRole("row", { name: /毎分リクエスト数上限（RPM）/ });
+  expect(scheduled).toHaveTextContent("Gemini");
+  expect(scheduled).toHaveTextContent("65秒後に再試行（1回目）");
   expect(screen.getByText("拒否時の上限種別は未記録です")).toBeInTheDocument();
   fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
   expect(screen.getByText(/"model": "クラウド補正"/)).toBeVisible();

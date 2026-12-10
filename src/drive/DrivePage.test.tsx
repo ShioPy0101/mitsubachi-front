@@ -2400,6 +2400,22 @@ describe("DrivePage drag and drop upload", () => {
     mocks.fetchAudioJobs.mockResolvedValue([
       {
         ...job,
+        collection_review: { state: "waiting", error_code: "provider_rpm_limit" },
+      },
+    ]);
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+    );
+    expect(
+      await within(panel).findByText(
+        "しばらく待ってから全体補正を自動で再試行します。",
+      ),
+    ).toBeVisible();
+    expect(within(panel).queryByText(/gemini/i)).not.toBeInTheDocument();
+    expect(within(panel).getByText("0 / 1 件完了")).toBeVisible();
+    mocks.fetchAudioJobs.mockResolvedValue([
+      {
+        ...job,
         collection_review: { state: "failed", error_code: "review_apply_failed" },
       },
     ]);

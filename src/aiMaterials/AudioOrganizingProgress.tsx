@@ -443,6 +443,12 @@ export function AudioOrganizingProgress({
                       自動命名 {job.naming_count ?? 0} / {job.generated_count} 件
                     </p>
                   )}
+                  {job.collection_review?.state === "waiting" &&
+                    job.collection_review.error_code === "provider_rpm_limit" && (
+                      <p role="status" className="audio-organizing-naming">
+                        しばらく待ってから全体補正を自動で再試行します。
+                      </p>
+                    )}
                   {(job.collection_review?.state === "running" ||
                     job.collection_review?.state === "applying") && (
                     <p role="status" className="audio-organizing-naming">

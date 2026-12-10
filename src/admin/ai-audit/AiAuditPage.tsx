@@ -37,6 +37,7 @@ const events: Record<string, string> = {
   saved: "端末の結果を保存",
   completed: "完了",
   failed: "失敗",
+  retry_scheduled: "再試行待ち",
   interrupted: "異常中断",
   usage_rejected: "使用量上限で拒否",
   settings_updated: "設定変更",
@@ -67,6 +68,8 @@ const failureDetails = z.object({
   provider_status: z.number().optional(),
   gateway_status: z.number().optional(),
   gateway_request_id: z.string().optional(),
+  retry_attempt: z.number().optional(),
+  retry_delay_seconds: z.number().optional(),
 });
 const failureReasons: Record<string, string> = {
   prepare_failed: "解析の準備に失敗",
@@ -83,9 +86,14 @@ const failureReasons: Record<string, string> = {
   gateway_concurrency: "Gatewayの同時実行数上限",
   gateway_duplicate_request: "Gatewayで処理中のリクエストと重複",
   provider_limit: "提供元のリクエスト制限",
+  provider_rpm_limit: "提供元の毎分リクエスト数上限（RPM）",
   provider_error: "提供元で推論処理に失敗",
   provider_invalid_request: "提供元がリクエスト内容を拒否",
   invalid_provider_response: "提供元の応答が必要な形式を満たしませんでした",
+  provider_output_truncated: "提供元の出力上限に達し、補正結果が途中で切れました",
+  provider_invalid_json: "提供元の補正結果をJSONとして読み取れませんでした",
+  provider_invalid_review_items:
+    "提供元の補正結果に不足または制約を外れた項目がありました",
   meter_unavailable: "Gatewayの利用制限を確認できませんでした",
   inference_paused: "Gatewayの実行設定で推論が停止しています",
   review_source_unavailable: "全体補正の対象区間を取得できませんでした",
@@ -115,6 +123,12 @@ function InferenceFailureDetail({ failure }: { failure: FailureDetails }) {
     <>
       <strong>{failureReasons[failure.failure_code] ?? "解析に失敗"}</strong>
       {setting && <div>設定項目 {setting}</div>}
+      {failure.retry_attempt !== undefined &&
+        failure.retry_delay_seconds !== undefined && (
+          <div>
+            {failure.retry_delay_seconds}秒後に再試行（{failure.retry_attempt}回目）
+          </div>
+        )}
       {failure.provider_status !== undefined ? (
         <div>提供元 HTTP {failure.provider_status}</div>
       ) : null}
