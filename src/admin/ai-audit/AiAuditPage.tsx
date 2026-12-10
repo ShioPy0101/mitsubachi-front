@@ -49,6 +49,7 @@ const operations: Record<string, string> = {
   transcription: "クラウド文字起こし",
   browser_transcription: "ブラウザ文字起こし",
   summary: "クラウド補正・要約",
+  collection_review: "全体補正",
   feature_flag: "Feature Flag",
   tenant_settings: "組織設定",
   membership_settings: "ユーザー設定",
@@ -57,8 +58,8 @@ const operations: Record<string, string> = {
 const failureSources = {
   mitsubachi: "Mitsubachi",
   gateway: "AI Gateway",
-  gemini: "クラウド補正・要約",
-  workers_ai: "Workers AI",
+  gemini: "Gemini",
+  workers_ai: "Cloudflare Workers AI",
 } as const;
 const failureDetails = z.object({
   failure_source: z.enum(["mitsubachi", "gateway", "gemini", "workers_ai"]),
@@ -83,6 +84,16 @@ const failureReasons: Record<string, string> = {
   gateway_duplicate_request: "Gatewayで処理中のリクエストと重複",
   provider_limit: "提供元のリクエスト制限",
   provider_error: "提供元で推論処理に失敗",
+  provider_invalid_request: "提供元がリクエスト内容を拒否",
+  invalid_provider_response: "提供元の応答が必要な形式を満たしませんでした",
+  meter_unavailable: "Gatewayの利用制限を確認できませんでした",
+  inference_paused: "Gatewayの実行設定で推論が停止しています",
+  review_source_unavailable: "全体補正の対象区間を取得できませんでした",
+  review_invalid: "全体補正の区間または本文が検証条件を満たしませんでした",
+  review_checkpoint_failed: "全体補正の結果を保存できませんでした",
+  review_apply_rejected: "全体補正の反映条件を満たしませんでした",
+  review_apply_failed: "全体補正の結果を反映できませんでした",
+  review_timeout: "全体補正が時間内に完了しませんでした",
   provider_safety_block: "提供元の安全性チェックで停止",
   provider_timeout: "提供元の応答がタイムアウト",
 };
@@ -91,11 +102,19 @@ function withoutProviderName(value: string) {
   return value.replace(/gemini(?:-[a-z0-9.]+)*/gi, "クラウド補正");
 }
 
+const gatewayLimitSettings: Record<string, string> = {
+  gateway_monthly_cost: "MONTHLY_LIMIT_MICRO_USD",
+  gateway_daily_audio: "DAILY_AUDIO_MS_LIMIT",
+  gateway_daily_gemini_calls: "DAILY_GEMINI_CALL_LIMIT",
+};
+
 type FailureDetails = z.infer<typeof failureDetails>;
 function InferenceFailureDetail({ failure }: { failure: FailureDetails }) {
+  const setting = gatewayLimitSettings[failure.failure_code];
   return (
     <>
       <strong>{failureReasons[failure.failure_code] ?? "解析に失敗"}</strong>
+      {setting && <div>設定項目 {setting}</div>}
       {failure.provider_status !== undefined ? (
         <div>提供元 HTTP {failure.provider_status}</div>
       ) : null}
@@ -118,11 +137,7 @@ const usageLimit = z.object({
   limit_requested: z.number(),
 });
 
-function UsageLimitDetail({ details }: { details: Record<string, unknown> }) {
-  const parsed = usageLimit.safeParse(details);
-  if (!parsed.success) return <>拒否時の上限種別は未記録です</>;
-
-  const limit = parsed.data;
+function UsageLimitDetail({ limit }: { limit: z.infer<typeof usageLimit> }) {
   const scope = {
     system: "システム全体",
     organization: "組織",
@@ -212,10 +227,12 @@ export function AiAuditPage() {
               <tbody>
                 {data.map((row) => {
                   const failure = failureDetails.safeParse(row.details);
+                  const configuredLimit = usageLimit.safeParse(row.details);
                   const budgetRejection =
-                    !failure.success &&
-                    (row.event === "usage_rejected" ||
-                      row.details.reason === "analysis_limit");
+                    configuredLimit.success ||
+                    (!failure.success &&
+                      (row.event === "usage_rejected" ||
+                        row.details.reason === "analysis_limit"));
                   return (
                     <tr key={row.id}>
                       <td>{formatCompactDateTime(row.created_at)}</td>
@@ -240,10 +257,12 @@ export function AiAuditPage() {
                       <td>{row.audio_job_id ?? "—"}</td>
                       <td>{row.analysis_id ?? "—"}</td>
                       <td>
-                        {failure.success ? (
+                        {configuredLimit.success ? (
+                          <UsageLimitDetail limit={configuredLimit.data} />
+                        ) : failure.success ? (
                           <InferenceFailureDetail failure={failure.data} />
                         ) : budgetRejection ? (
-                          <UsageLimitDetail details={row.details} />
+                          "拒否時の上限種別は未記録です"
                         ) : Object.keys(row.details).length ? (
                           <details>
                             <summary>詳細</summary>

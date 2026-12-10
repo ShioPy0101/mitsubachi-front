@@ -10,7 +10,7 @@ vi.mock("../../api/client", async (original) => ({
   apiRequest: vi.fn(),
 }));
 
-it("distinguishes failure sources and masks the cloud correction provider in audit details", async () => {
+it("distinguishes providers and the exact configured limit in the audit log", async () => {
   const details = [
     {
       limit_scope: "membership",
@@ -36,6 +36,11 @@ it("distinguishes failure sources and masks the cloud correction provider in aud
       failure_code: "provider_error",
       provider_status: 503,
     },
+    {
+      failure_source: "gateway",
+      failure_code: "gateway_daily_gemini_calls",
+      gateway_status: 429,
+    },
     {},
     { model: "gemini-3.1-flash-lite", request_count: 1 },
   ];
@@ -47,11 +52,11 @@ it("distinguishes failure sources and masks the cloud correction provider in aud
       actor_user_id: 12,
       audio_job_id: 20,
       analysis_id: 68,
-      event: index === 5 ? "completed" : "usage_rejected",
-      operation: "summary",
+      event: index === 6 ? "completed" : "usage_rejected",
+      operation: index === 4 ? "collection_review" : "summary",
       details: detail,
     })),
-    meta: { current_page: 1, per_page: 20, total_count: 6, total_pages: 1 },
+    meta: { current_page: 1, per_page: 20, total_count: 7, total_pages: 1 },
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -71,13 +76,16 @@ it("distinguishes failure sources and masks the cloud correction provider in aud
   const gateway = screen.getByRole("row", { name: /Gatewayの同時実行数上限/ });
   expect(within(gateway).getByRole("cell", { name: "AI Gateway" })).toBeInTheDocument();
   const correction = screen.getByRole("row", { name: /提供元 HTTP 429/ });
-  expect(
-    within(correction).getAllByRole("cell", { name: "クラウド補正・要約" }),
-  ).toHaveLength(2);
+  expect(within(correction).getByRole("cell", { name: "Gemini" })).toBeInTheDocument();
   const workers = screen.getByRole("row", { name: /提供元 HTTP 503/ });
-  expect(within(workers).getByRole("cell", { name: "Workers AI" })).toBeInTheDocument();
+  expect(
+    within(workers).getByRole("cell", { name: "Cloudflare Workers AI" }),
+  ).toBeInTheDocument();
+  const daily = screen.getByRole("row", { name: /DAILY_GEMINI_CALL_LIMIT/ });
+  expect(within(daily).getByRole("cell", { name: "全体補正" })).toBeInTheDocument();
+  expect(daily).toHaveTextContent("Gatewayのクラウド補正・要約の日次呼び出し回数上限");
   expect(screen.getByText("拒否時の上限種別は未記録です")).toBeInTheDocument();
   fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
   expect(screen.getByText(/"model": "クラウド補正"/)).toBeVisible();
-  expect(screen.queryByText(/gemini/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/gemini-3\.1-flash-lite/i)).not.toBeInTheDocument();
 });
