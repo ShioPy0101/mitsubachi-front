@@ -180,12 +180,22 @@ it("loads the POST body only after expanding the audit column", async () => {
 it("lets the system administrator save a DevKit limit from the audit page", async () => {
   let limit = 20;
   vi.mocked(apiRequest).mockImplementation((path, options) => {
-    if (path === "/api/v1/system_admin/ai_devkit_gateway_settings") {
+    if (path === "/api/v1/system_admin/ai_gateway_settings") {
       if (options?.method === "PATCH") {
         expect(options.body).toEqual({ request_limit: 35 });
         limit = 35;
       }
-      return Promise.resolve({ data: { request_limit: limit } });
+      return Promise.resolve({
+        data: {
+          request_limit: limit,
+          development_gateway: true,
+          monthly_limit_micro_usd: null,
+          daily_audio_ms_limit: null,
+          daily_gemini_call_limit: null,
+          requests_per_minute: null,
+          maximum_concurrency: null,
+        },
+      });
     }
     return Promise.resolve({
       data: [],
@@ -194,7 +204,7 @@ it("lets the system administrator save a DevKit limit from the audit page", asyn
         per_page: 20,
         total_count: 0,
         total_pages: 1,
-        devkit_gateway_settings: true,
+        gateway_settings: true,
       },
     });
   });
