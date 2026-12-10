@@ -72,6 +72,7 @@ const operations: Record<string, string> = {
   feature_flag: "Feature Flag",
   tenant_settings: "組織設定",
   gateway_settings: "AI Gateway設定",
+  devkit_gateway_settings: "開発用Gateway設定",
   membership_settings: "ユーザー設定",
 };
 
