@@ -984,22 +984,6 @@ th:last-child,
   width: 112px;
 }
 
-.file-list-with-ai-labels :is(th:last-child, .file-actions-cell) {
-  width: calc(112px + 1.5rem + var(--space-2));
-}
-
-.file-list-with-ai-labels .drive-item-info-action {
-  grid-template-columns: minmax(0, 1fr) 180px 110px 110px;
-}
-
-.file-ai-label {
-  display: grid;
-  flex: 0 0 1.5rem;
-  justify-items: end;
-  inline-size: 1.5rem;
-  margin-inline-start: auto;
-}
-
 .drive-item-drag-cell {
   min-width: 0;
   padding: 0;
@@ -1015,6 +999,22 @@ th:last-child,
   width: 100%;
   min-width: 0;
   gap: var(--space-2);
+}
+
+.file-name-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.file-name-content > svg,
+.file-name-line > .audio-collection-badge {
+  flex: none;
+}
+
+.file-name-line > .audio-collection-badge {
+  align-self: center;
 }
 
 .audio-collection-badge {
@@ -2689,15 +2689,6 @@ th:last-child,
     scroll-margin-top: calc(56px + var(--space-3));
   }
 
-  .file-list-with-ai-labels .file-list-viewport tbody tr.file-row {
-    grid-template-columns: 40px 32px minmax(0, 1fr) 44px 44px 1.5rem;
-  }
-
-  .file-ai-label {
-    grid-column: 6;
-    grid-row: 1;
-  }
-
   .file-list-viewport tbody tr.file-row[data-selected="true"] {
     background: var(--color-surface-selected);
     box-shadow: inset 0 0 0 2px var(--color-primary);
@@ -2740,11 +2731,9 @@ th:last-child,
     justify-self: center;
   }
 
-  .file-name {
+  .file-name-line {
     grid-column: 3;
     grid-row: 1;
-    width: 100%;
-    min-width: 0;
   }
 
   .drive-item-owner,

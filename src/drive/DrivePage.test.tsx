@@ -2447,9 +2447,9 @@ describe("DrivePage drag and drop upload", () => {
       name: `${renamed.name}の操作メニュー`,
     });
     expect(name).toHaveClass("file-name");
-    expect(name).not.toContainElement(badge);
-    expect(actionMenu.nextElementSibling).toContainElement(badge);
-    expect(actionMenu.parentElement?.lastElementChild).toContainElement(badge);
+    expect(name.nextElementSibling).toBe(badge);
+    expect(name.closest(".file-name-cell")).toContainElement(badge);
+    expect(actionMenu.closest("td")).not.toContainElement(badge);
     expect(screen.getAllByTitle("AI全体補正が未完了")).toHaveLength(2);
 
     fireEvent.click(screen.getByRole("button", { name: "画像プレビュー" }));

@@ -2556,12 +2556,8 @@ function FileTable({
     onOpen(item);
   };
 
-  const hasAiLabels = !trash && items.some((item) => item.ai_collection_pending);
-
   return (
-    <div
-      className={`file-list${trash ? " file-list-trash" : ""}${hasAiLabels ? " file-list-with-ai-labels" : ""}`}
-    >
+    <div className={`file-list${trash ? " file-list-trash" : ""}`}>
       <div ref={listViewportRef} className="file-list-viewport">
         <table>
           <caption className="visually-hidden">ファイルとフォルダーの一覧</caption>
@@ -2672,8 +2668,13 @@ function FileTable({
                       <div className="file-name-cell file-row-main">
                         <span className="file-name-content">
                           <FileTypeIcon item={item} />
-                          <span className="file-name" title={itemName}>
-                            {itemName}
+                          <span className="file-name-line">
+                            <span className="file-name" title={itemName}>
+                              {itemName}
+                            </span>
+                            {!trash && item.ai_collection_pending && (
+                              <AudioCollectionBadge />
+                            )}
                           </span>
                         </span>
                         {!item.ai_collection_pending &&
@@ -2761,11 +2762,6 @@ function FileTable({
                           ) : null}
                         </>
                       ) : null}
-                      {hasAiLabels && (
-                        <span className="file-ai-label">
-                          {item.ai_collection_pending && <AudioCollectionBadge />}
-                        </span>
-                      )}
                     </div>
                   </td>
                 </tr>
