@@ -37,6 +37,7 @@ const events: Record<string, string> = {
   saved: "端末の結果を保存",
   completed: "完了",
   failed: "失敗",
+  interrupted: "異常中断",
   usage_rejected: "使用量上限で拒否",
   settings_updated: "設定変更",
   created: "フラグ作成",
@@ -228,11 +229,13 @@ export function AiAuditPage() {
                       <td>
                         {failure.success
                           ? failureSources[failure.data.failure_source]
-                          : budgetRejection
-                            ? "Mitsubachi"
-                            : row.event === "failed"
-                              ? "未記録"
-                              : "—"}
+                          : typeof row.details.execution_mode === "string"
+                            ? "ブラウザ"
+                            : budgetRejection
+                              ? "Mitsubachi"
+                              : row.event === "failed"
+                                ? "未記録"
+                                : "—"}
                       </td>
                       <td>{row.audio_job_id ?? "—"}</td>
                       <td>{row.analysis_id ?? "—"}</td>
