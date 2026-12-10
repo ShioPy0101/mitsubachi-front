@@ -132,16 +132,10 @@ export function AudioOrganizingProgress({
     changingRun,
   } = controller;
   const [pauseId, setPauseId] = useState<number>();
-  const [confirmClose, setConfirmClose] = useState(false);
   const [resumeModels, setResumeModels] = useState<Record<number, AudioModel>>({});
-  const dismiss = () => {
+  const close = () => {
     dismissInactive();
     onDismissInactiveUploads();
-    setConfirmClose(false);
-  };
-  const close = () => {
-    if (interruptibleIds.length || detecting || activeSegment) setConfirmClose(true);
-    else dismiss();
   };
   const needsStandard = (job: AudioJob) =>
     job.processing_options?.mode === "fast" && capability !== "available";
@@ -462,14 +456,6 @@ export function AudioOrganizingProgress({
           </div>
         </>
       )}
-      <ConfirmDialog
-        open={confirmClose}
-        title="ブラウザ処理は継続します"
-        message="進行中の項目は表示したまま、完了・失敗・中断などの項目を非表示にします。"
-        confirmLabel="表示を整理"
-        onClose={() => setConfirmClose(false)}
-        onConfirm={dismiss}
-      />
       <ConfirmDialog
         open={pauseId !== undefined}
         title="ブラウザ処理を中断"

@@ -1984,14 +1984,15 @@ describe("DrivePage drag and drop upload", () => {
     const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
     fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
     expect(mocks.detectBrowserSpeech).not.toHaveBeenCalled();
+    const tryLeaving = () =>
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(tryLeaving()).toBe(true);
     fireEvent.click(within(panel).getByRole("button", { name: "処理を再開" }));
     await waitFor(() => expect(signal).toBeDefined());
+    expect(tryLeaving()).toBe(false);
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
-    const closeAlert = await screen.findByRole("dialog", {
-      name: "ブラウザ処理は継続します",
-    });
-    expect(signal?.aborted).toBe(false);
-    fireEvent.click(within(closeAlert).getByRole("button", { name: "表示を整理" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(tryLeaving()).toBe(false);
     expect(panel).toBeVisible();
     expect(signal?.aborted).toBe(false);
     expect(mocks.transitionBrowserRun).toHaveBeenCalledTimes(1);
@@ -2009,6 +2010,7 @@ describe("DrivePage drag and drop upload", () => {
     );
     expect(mocks.completeBrowserVad).not.toHaveBeenCalled();
     expect(await within(panel).findByText("中断中")).toBeVisible();
+    expect(tryLeaving()).toBe(true);
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
     await act(() =>
       queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
@@ -2149,6 +2151,9 @@ describe("DrivePage drag and drop upload", () => {
     });
     const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
     expect(await within(panel).findByText("先の音声")).toBeVisible();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(
+      true,
+    );
     const steps = await within(panel).findByRole("list", { name: "処理工程" });
     expect(within(steps).getAllByText("サーバー")).toHaveLength(2);
     expect(within(steps).queryByText("クラウド")).toBeNull();

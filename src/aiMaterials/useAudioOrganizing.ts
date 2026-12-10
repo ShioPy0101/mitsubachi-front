@@ -503,6 +503,29 @@ export function useAudioOrganizing(
 
   useEffect(() => {
     if (org === null || !options) return;
+    const hasBrowserWork = () =>
+      (activeRun.current && !activeRun.current.abort.signal.aborted) ||
+      jobs.data?.some(
+        (job) =>
+          job.browser_run_state === "active" &&
+          audioJobActive(job) &&
+          !localFailures[job.id] &&
+          leases.current.has(job.id) &&
+          !pausing.current.has(job.id),
+      );
+    if (!hasBrowserWork()) return;
+
+    const confirmLeave = (event: BeforeUnloadEvent) => {
+      if (!hasBrowserWork()) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", confirmLeave);
+    return () => window.removeEventListener("beforeunload", confirmLeave);
+  }, [org, options, jobs.data, advancing, localFailures]);
+
+  useEffect(() => {
+    if (org === null || !options) return;
     const interval = window.setInterval(() => {
       for (const [id, token] of leases.current) {
         if (pausing.current.has(id)) continue;
