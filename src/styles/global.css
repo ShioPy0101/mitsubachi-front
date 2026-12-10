@@ -2055,6 +2055,19 @@ th:last-child,
 }
 
 .access-log-table-wrapper,
+.ai-audit-post {
+  min-inline-size: 15rem;
+  max-inline-size: 32rem;
+  margin-block-start: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.ai-audit-post pre {
+  max-block-size: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
 .operation-log-table-wrapper {
   width: 100%;
   max-width: 100%;

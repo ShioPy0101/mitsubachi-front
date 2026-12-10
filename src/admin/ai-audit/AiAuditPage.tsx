@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 import { z } from "zod";
@@ -11,6 +12,17 @@ import {
 } from "../components/AdminScaffold";
 import { formatCompactDateTime } from "../components/logFormat";
 
+const providerPost = z.object({
+  destination: z.string(),
+  sent_at: z.string(),
+  gateway_request_id: z.string(),
+  provider_request_id: z.string().optional(),
+  status: z.number().nullable(),
+});
+const providerPostDetail = z.object({
+  data: z.array(providerPost.extend({ body: z.unknown() })),
+});
+
 const event = z.object({
   id: z.number(),
   created_at: z.string(),
@@ -21,6 +33,7 @@ const event = z.object({
   event: z.string(),
   operation: z.string(),
   details: z.record(z.string(), z.unknown()),
+  provider_posts: z.array(providerPost).optional(),
 });
 const response = z.object({
   data: z.array(event),
@@ -35,6 +48,7 @@ const events: Record<string, string> = {
   queued: "受付",
   claimed: "実行開始",
   saved: "端末の結果を保存",
+  provider_post: "外部API送信",
   stage_saved: "補正段階の結果を保存",
   completed: "完了",
   failed: "失敗",
@@ -192,6 +206,70 @@ function UsageLimitDetail({ limit }: { limit: z.infer<typeof usageLimit> }) {
   );
 }
 
+function ProviderPostCell({
+  path,
+  posts,
+}: {
+  path: string;
+  posts?: z.infer<typeof providerPost>[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const query = useQuery({
+    queryKey: ["ai-audit-provider-posts", path],
+    queryFn: async ({ signal }) =>
+      providerPostDetail.parse(await apiRequest(path, { signal })).data,
+    enabled: expanded,
+    gcTime: 0,
+  });
+  if (!posts?.length) return "—";
+
+  const statusLabel = (status: number | null) =>
+    status === null ? "応答なし" : `HTTP ${status}`;
+  const statuses = [...new Set(posts.map(({ status }) => statusLabel(status)))];
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {posts.length}件 · {statuses.join(" / ")}
+      </button>
+      {expanded && (
+        <>
+          {query.isPending && <p role="status">POSTの詳細を読み込み中</p>}
+          {query.isError && (
+            <p role="alert">
+              POSTの詳細を読み込めませんでした。
+              <button type="button" onClick={() => void query.refetch()}>
+                再試行
+              </button>
+            </p>
+          )}
+          {query.data?.map((post, index) => (
+            <div className="ai-audit-post" key={index}>
+              <strong>
+                POST {index + 1} · {statusLabel(post.status)}
+              </strong>
+              <div>{post.destination}</div>
+              <div>
+                送信時刻 <time dateTime={post.sent_at}>{post.sent_at}</time>
+              </div>
+              <div>GatewayリクエストID {post.gateway_request_id}</div>
+              {post.provider_request_id && (
+                <div>提供元リクエストID {post.provider_request_id}</div>
+              )}
+              <pre aria-label={`POST ${index + 1} の送信本文`} tabIndex={0}>
+                {JSON.stringify(post.body, null, 2)}
+              </pre>
+            </div>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
 export function AiAuditPage() {
   const org = adminOrganizationIdFromParam(useParams().organizationId);
   const [params] = useSearchParams();
@@ -236,6 +314,7 @@ export function AiAuditPage() {
                   <th>発生元</th>
                   <th>ジョブID</th>
                   <th>解析ID</th>
+                  <th>外部APIへのPOST</th>
                   <th>詳細</th>
                 </tr>
               </thead>
@@ -271,6 +350,12 @@ export function AiAuditPage() {
                       </td>
                       <td>{row.audio_job_id ?? "—"}</td>
                       <td>{row.analysis_id ?? "—"}</td>
+                      <td>
+                        <ProviderPostCell
+                          path={`${path}/${row.id}`}
+                          posts={row.provider_posts}
+                        />
+                      </td>
                       <td>
                         {configuredLimit.success ? (
                           <UsageLimitDetail limit={configuredLimit.data} />

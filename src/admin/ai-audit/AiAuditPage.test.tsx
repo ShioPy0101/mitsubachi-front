@@ -99,3 +99,61 @@ it("distinguishes providers and the exact configured limit in the audit log", as
   expect(screen.getByText(/"model": "クラウド補正"/)).toBeVisible();
   expect(screen.queryByText(/gemini-3\.1-flash-lite/i)).not.toBeInTheDocument();
 });
+
+it("loads the POST body only after expanding the audit column", async () => {
+  vi.mocked(apiRequest).mockClear();
+  const post = {
+    destination:
+      "https://generativelanguage.googleapis.com/v1beta/models/test:generateContent",
+    sent_at: "2026-12-06T00:00:00Z",
+    gateway_request_id: "gateway-example",
+    provider_request_id: "provider-example",
+    status: 503,
+  };
+  vi.mocked(apiRequest)
+    .mockResolvedValueOnce({
+      data: [
+        {
+          id: 42,
+          created_at: post.sent_at,
+          organization_id: 13,
+          actor_user_id: 12,
+          audio_job_id: 20,
+          analysis_id: 68,
+          event: "failed",
+          operation: "summary",
+          provider_posts: [post],
+          details: {},
+        },
+      ],
+      meta: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+    })
+    .mockResolvedValueOnce({
+      data: [
+        {
+          ...post,
+          body: { contents: [{ parts: [{ text: "テスト用の文字起こし" }] }] },
+        },
+      ],
+    });
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AiAuditPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const expand = await screen.findByRole("button", { name: "1件 · HTTP 503" });
+  expect(screen.getByRole("columnheader", { name: "外部APIへのPOST" })).toBeVisible();
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/テスト用の文字起こし/)).toBeNull();
+  fireEvent.click(expand);
+
+  expect(await screen.findByText(/テスト用の文字起こし/)).toBeVisible();
+  expect(screen.getByText(post.destination)).toBeVisible();
+  expect(screen.getByText(/provider-example/)).toBeVisible();
+  const [detailPath, options] = vi.mocked(apiRequest).mock.lastCall ?? [];
+  expect(detailPath).toBe("/api/v1/system_admin/ai_audit_events/42");
+  expect(options?.signal).toBeInstanceOf(AbortSignal);
+});
