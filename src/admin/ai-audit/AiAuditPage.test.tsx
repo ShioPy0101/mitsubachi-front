@@ -220,7 +220,7 @@ it("lets the system administrator save a DevKit limit from the audit page", asyn
   });
   expect(input).toHaveValue(20);
   fireEvent.change(input, { target: { value: "35" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  fireEvent.click(screen.getByRole("button", { name: "上限を保存" }));
   expect(await screen.findByText("上限を保存しました。")).toBeVisible();
   expect(
     screen.getByRole("spinbutton", { name: "起動後のリクエスト回数上限" }),
