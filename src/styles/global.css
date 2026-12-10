@@ -768,6 +768,26 @@ a {
   font-weight: 600;
 }
 
+.media-preview-name-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-3) 0;
+  padding-inline-end: 32px;
+}
+
+.media-preview-name-line > .media-preview-name {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+}
+
+.media-preview-name-line > .audio-collection-badge {
+  flex: none;
+  align-self: center;
+}
+
 .media-preview-meta {
   margin-block: var(--space-1) var(--space-3);
   color: var(--color-text-secondary);
@@ -962,6 +982,22 @@ th:nth-child(5),
 th:last-child,
 .file-actions-cell {
   width: 112px;
+}
+
+.file-list-with-ai-labels :is(th:last-child, .file-actions-cell) {
+  width: calc(112px + 1.5rem + var(--space-2));
+}
+
+.file-list-with-ai-labels .drive-item-info-action {
+  grid-template-columns: minmax(0, 1fr) 180px 110px 110px;
+}
+
+.file-ai-label {
+  display: grid;
+  flex: 0 0 1.5rem;
+  justify-items: end;
+  inline-size: 1.5rem;
+  margin-inline-start: auto;
 }
 
 .drive-item-drag-cell {
@@ -2651,6 +2687,15 @@ th:last-child,
     padding: var(--space-2);
     border-bottom: 1px solid var(--color-border);
     scroll-margin-top: calc(56px + var(--space-3));
+  }
+
+  .file-list-with-ai-labels .file-list-viewport tbody tr.file-row {
+    grid-template-columns: 40px 32px minmax(0, 1fr) 44px 44px 1.5rem;
+  }
+
+  .file-ai-label {
+    grid-column: 6;
+    grid-row: 1;
   }
 
   .file-list-viewport tbody tr.file-row[data-selected="true"] {

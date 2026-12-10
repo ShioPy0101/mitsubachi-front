@@ -2567,8 +2567,12 @@ function FileTable({
     onOpen(item);
   };
 
+  const hasAiLabels = !trash && items.some((item) => item.ai_collection_pending);
+
   return (
-    <div className={`file-list${trash ? " file-list-trash" : ""}`}>
+    <div
+      className={`file-list${trash ? " file-list-trash" : ""}${hasAiLabels ? " file-list-with-ai-labels" : ""}`}
+    >
       <div ref={listViewportRef} className="file-list-viewport">
         <table>
           <caption className="visually-hidden">ファイルとフォルダーの一覧</caption>
@@ -2683,12 +2687,11 @@ function FileTable({
                             {itemName}
                           </span>
                         </span>
-                        {item.ai_collection_pending ? (
-                          <AudioCollectionBadge />
-                        ) : item.parent_id != null &&
-                          pendingAudioFolders.includes(item.parent_id) &&
-                          /^segment_\d+$/.test(item.name) &&
-                          isAudioItem(item) ? (
+                        {!item.ai_collection_pending &&
+                        item.parent_id != null &&
+                        pendingAudioFolders.includes(item.parent_id) &&
+                        /^segment_\d+$/.test(item.name) &&
+                        isAudioItem(item) ? (
                           <span className="muted">整理中</span>
                         ) : null}
                         <span className="mobile-meta" title={mobileMetadata}>
@@ -2769,6 +2772,11 @@ function FileTable({
                           ) : null}
                         </>
                       ) : null}
+                      {hasAiLabels && (
+                        <span className="file-ai-label">
+                          {item.ai_collection_pending && <AudioCollectionBadge />}
+                        </span>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -2827,15 +2835,17 @@ function DriveMediaGrid({
                   src={thumbnailUrl(organizationId, item.id)}
                 />
               </span>
-              <span className="media-preview-name" title={itemName}>
-                {itemName}
+              <span className="media-preview-name-line">
+                <span className="media-preview-name" title={itemName}>
+                  {itemName}
+                </span>
+                {item.ai_collection_pending && <AudioCollectionBadge />}
               </span>
               <span className="media-preview-meta">
                 {item.item_type === "directory"
                   ? "フォルダー"
                   : `${item.extension?.toUpperCase() ?? "ファイル"} ・ ${formatSize(item.file_size)}`}
               </span>
-              {item.ai_collection_pending ? <AudioCollectionBadge /> : null}
             </button>
             {item.item_type === "file" ? (
               <IconButton

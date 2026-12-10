@@ -2215,7 +2215,7 @@ describe("DrivePage drag and drop upload", () => {
     const renamed = {
       ...item,
       id: 50,
-      name: "001_到着案内",
+      name: "001_到着案内".repeat(12),
       ai_collection_pending: true,
     };
     const pending = {
@@ -2227,8 +2227,25 @@ describe("DrivePage drag and drop upload", () => {
     const ordinary = { ...item, id: 52, name: "別の音声" };
     mocks.fetchDriveItems.mockResolvedValue([renamed, pending, ordinary]);
     const { queryClient } = renderDrivePage("/organizations/13/drive/folder/42");
-    await screen.findByText("001_到着案内.mp3");
+    const name = await screen.findByTitle(`${renamed.name}.mp3`);
+    const row = name.closest("tr")!;
+    const badge = within(row).getByTitle("AI全体補正が未完了");
+    const actionMenu = within(row).getByRole("button", {
+      name: `${renamed.name}の操作メニュー`,
+    });
+    expect(name).toHaveClass("file-name");
+    expect(name).not.toContainElement(badge);
+    expect(actionMenu.nextElementSibling).toContainElement(badge);
+    expect(actionMenu.parentElement?.lastElementChild).toContainElement(badge);
     expect(screen.getAllByTitle("AI全体補正が未完了")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "画像プレビュー" }));
+    const tile = (await screen.findByTitle(`${renamed.name}.mp3`)).closest("article")!;
+    const tileName = within(tile).getByTitle(`${renamed.name}.mp3`);
+    expect(tileName.nextElementSibling).toBe(
+      within(tile).getByTitle("AI全体補正が未完了"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "ファイル" }));
     mocks.fetchDriveItems.mockResolvedValue([
       { ...renamed, ai_collection_pending: undefined },
       { ...pending, ai_collection_pending: undefined },
