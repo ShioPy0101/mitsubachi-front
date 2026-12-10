@@ -67,9 +67,7 @@ export function useAudioOrganizing(
 ) {
   const client = useQueryClient();
   const toast = useToast();
-  const [visibility, setVisibility] = useState<"expanded" | "minimized" | "dismissed">(
-    "minimized",
-  );
+  const [visibility, setVisibility] = useState<"expanded" | "minimized">("minimized");
   const [activeSegment, setActiveSegment] = useState<{
     jobId: number;
     segmentId: number;
@@ -104,7 +102,14 @@ export function useAudioOrganizing(
     actor: number | undefined;
     snapshot: AudioJob[] | undefined;
     ids: Set<number>;
-  }>({ org, actor, snapshot: undefined, ids: new Set() });
+    hiddenInterruptedIds: Set<number>;
+  }>({
+    org,
+    actor,
+    snapshot: undefined,
+    ids: new Set(),
+    hiddenInterruptedIds: new Set(),
+  });
   const key = ["audio-organizing", org, actor];
   useEffect(() => {
     const abort = new AbortController();
@@ -149,12 +154,44 @@ export function useAudioOrganizing(
         (job) =>
           (sameScope && progressJobs.ids.has(job.id)) ||
           (audioJobActive(job) && !localFailures[job.id]) ||
-          job.browser_run_state === "interrupted",
+          (job.browser_run_state === "interrupted" &&
+            (!sameScope || !progressJobs.hiddenInterruptedIds.has(job.id))),
       )
       .map(({ id }) => id);
-    setProgressJobs({ org, actor, snapshot: jobs.data, ids: new Set(ids) });
+    setProgressJobs({
+      org,
+      actor,
+      snapshot: jobs.data,
+      ids: new Set(ids),
+      hiddenInterruptedIds: new Set(
+        (jobs.data ?? [])
+          .filter(
+            (job) =>
+              sameScope &&
+              job.browser_run_state === "interrupted" &&
+              progressJobs.hiddenInterruptedIds.has(job.id),
+          )
+          .map(({ id }) => id),
+      ),
+    });
   }
   const visibleJobs = (jobs.data ?? []).filter(({ id }) => progressJobs.ids.has(id));
+  const dismissInactive = () => {
+    setProgressJobs({
+      ...progressJobs,
+      ids: new Set(
+        visibleJobs
+          .filter((job) => audioJobActive(job) && !localFailures[job.id])
+          .map(({ id }) => id),
+      ),
+      hiddenInterruptedIds: new Set([
+        ...progressJobs.hiddenInterruptedIds,
+        ...visibleJobs
+          .filter((job) => job.browser_run_state === "interrupted")
+          .map(({ id }) => id),
+      ]),
+    });
+  };
   const pendingItems =
     pendingSources?.org === org
       ? (pendingSources?.items ?? []).filter(
@@ -167,6 +204,7 @@ export function useAudioOrganizing(
       org,
       actor,
       snapshot: jobs.data,
+      hiddenInterruptedIds: new Set(),
       ids: new Set(
         (jobs.data ?? [])
           .filter(
@@ -185,9 +223,7 @@ export function useAudioOrganizing(
       signal,
       run,
       destination,
-      isPaused,
     }: {
-      isPaused?: () => boolean;
       run?: AudioRunSettings;
       destination: number | null;
       items: DriveItem[];
@@ -210,8 +246,7 @@ export function useAudioOrganizing(
           model: run.model,
           routing: run.destination === "auto",
         };
-        const startPaused = !!lease && isPaused?.() === true;
-        let submitted = await queueAudioJobs(
+        const submitted = await queueAudioJobs(
           org,
           items.map(({ id }) => id),
           destination,
@@ -220,16 +255,9 @@ export function useAudioOrganizing(
           true,
           request,
           lease,
-          startPaused,
+          false,
         );
         signal.throwIfAborted();
-        if (lease && !startPaused && isPaused?.()) {
-          const token = lease;
-          submitted = await Promise.all(
-            submitted.map((job) => transitionBrowserRun(org, job.id, "pause", token)),
-          );
-          signal.throwIfAborted();
-        }
         if (lease)
           for (const job of submitted) {
             if (job.browser_run_state === "active") leases.current.set(job.id, lease);
@@ -280,7 +308,6 @@ export function useAudioOrganizing(
       show = true,
       run?: AudioRunSettings,
       destination: number | null = null,
-      isPaused?: () => boolean,
     ) => {
       const signal = scope.current?.signal;
       if (org === null || !options || !signal || signal.aborted) return;
@@ -292,7 +319,7 @@ export function useAudioOrganizing(
         items: [...(previous?.org === org ? previous.items : []), ...next],
       }));
       if (show) beginProgress();
-      submit({ items: next, signal, run, destination, isPaused });
+      submit({ items: next, signal, run, destination });
     },
     [org, options, beginProgress, submit],
   );
@@ -630,6 +657,8 @@ export function useAudioOrganizing(
     visibility,
     setVisibility,
     showProgress: beginProgress,
+    dismissInactive,
+    hasHiddenInterruptedJobs: progressJobs.hiddenInterruptedIds.size > 0,
     actor,
     activeSegment,
     localFailures,

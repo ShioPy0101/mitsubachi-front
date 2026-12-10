@@ -104,15 +104,13 @@ export function AudioOrganizingProgress({
   organizationId,
   controller,
   capability,
-  uploadHasBrowserWork,
   uploads,
-  onPauseUpload,
+  onDismissInactiveUploads,
 }: {
   organizationId: number;
   capability: BrowserCapability;
-  uploadHasBrowserWork: boolean;
   uploads: { id: string; fileName: string; status: string }[];
-  onPauseUpload: () => void;
+  onDismissInactiveUploads: () => void;
   controller: ReturnType<typeof useAudioOrganizing>;
 }) {
   const {
@@ -121,6 +119,7 @@ export function AudioOrganizingProgress({
     detecting,
     visibility,
     setVisibility,
+    dismissInactive,
     localFailures,
     retry,
     busy,
@@ -132,12 +131,17 @@ export function AudioOrganizingProgress({
     transition,
     changingRun,
   } = controller;
-  const [pause, setPause] = useState<{ ids: number[]; dismiss: boolean }>();
+  const [pauseId, setPauseId] = useState<number>();
+  const [confirmClose, setConfirmClose] = useState(false);
   const [resumeModels, setResumeModels] = useState<Record<number, AudioModel>>({});
+  const dismiss = () => {
+    dismissInactive();
+    onDismissInactiveUploads();
+    setConfirmClose(false);
+  };
   const close = () => {
-    if (interruptibleIds.length || uploadHasBrowserWork)
-      setPause({ ids: interruptibleIds, dismiss: true });
-    else setVisibility("dismissed");
+    if (interruptibleIds.length || detecting || activeSegment) setConfirmClose(true);
+    else dismiss();
   };
   const needsStandard = (job: AudioJob) =>
     job.processing_options?.mode === "fast" && capability !== "available";
@@ -170,15 +174,7 @@ export function AudioOrganizingProgress({
         });
     }
   };
-  if (visibility === "dismissed") return null;
-  if (
-    !jobs.length &&
-    !pendingItems.length &&
-    !detecting &&
-    !busy &&
-    !uploadHasBrowserWork &&
-    !uploads.length
-  )
+  if (!jobs.length && !pendingItems.length && !detecting && !busy && !uploads.length)
     return null;
   const expanded = visibility === "expanded";
   const entries = jobs.map((job) => ({
@@ -337,7 +333,7 @@ export function AudioOrganizingProgress({
                         type="button"
                         variant="secondary"
                         disabled={changingRun}
-                        onClick={() => setPause({ ids: [job.id], dismiss: false })}
+                        onClick={() => setPauseId(job.id)}
                       >
                         中断
                       </Button>
@@ -464,25 +460,25 @@ export function AudioOrganizingProgress({
         </>
       )}
       <ConfirmDialog
-        open={!!pause}
+        open={confirmClose}
+        title="ブラウザ処理は継続します"
+        message="進行中の項目は表示したまま、完了・失敗・中断などの項目を非表示にします。"
+        confirmLabel="表示を整理"
+        onClose={() => setConfirmClose(false)}
+        onConfirm={dismiss}
+      />
+      <ConfirmDialog
+        open={pauseId !== undefined}
         title="ブラウザ処理を中断"
-        message={
-          pause?.dismiss
-            ? "表示中のブラウザ処理を一括で中断します。アップロード中の音声も、保存後に中断した状態で登録されます。"
-            : "この音声のブラウザ処理を中断します。保存済みの結果は保持されます。"
-        }
-        confirmLabel={pause?.dismiss ? "中断して閉じる" : "この音声を中断"}
+        message="この音声のブラウザ処理を中断します。保存済みの結果は保持されます。"
+        confirmLabel="この音声を中断"
         loading={changingRun}
-        onClose={() => setPause(undefined)}
+        onClose={() => setPauseId(undefined)}
         onConfirm={() => {
-          if (!pause) return;
-          if (pause.dismiss) onPauseUpload();
-          void transition({ ids: pause.ids, action: "pause" }).then(
-            () => {
-              if (pause.dismiss) setVisibility("dismissed");
-              setPause(undefined);
-            },
-            () => setPause(undefined),
+          if (pauseId === undefined) return;
+          void transition({ ids: [pauseId], action: "pause" }).then(
+            () => setPauseId(undefined),
+            () => setPauseId(undefined),
           );
         }}
       />

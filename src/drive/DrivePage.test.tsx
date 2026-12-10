@@ -1987,9 +1987,18 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "処理を再開" }));
     await waitFor(() => expect(signal).toBeDefined());
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    const closeAlert = await screen.findByRole("dialog", {
+      name: "ブラウザ処理は継続します",
+    });
+    expect(signal?.aborted).toBe(false);
+    fireEvent.click(within(closeAlert).getByRole("button", { name: "表示を整理" }));
+    expect(panel).toBeVisible();
+    expect(signal?.aborted).toBe(false);
+    expect(mocks.transitionBrowserRun).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(panel).getByRole("button", { name: "中断" }));
     const dialog = await screen.findByRole("dialog", { name: "ブラウザ処理を中断" });
     expect(signal?.aborted).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", { name: "中断して閉じる" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "この音声を中断" }));
     await waitFor(() => expect(signal?.aborted).toBe(true));
     expect(mocks.transitionBrowserRun).toHaveBeenCalledWith(
       13,
@@ -1999,6 +2008,14 @@ describe("DrivePage drag and drop upload", () => {
       undefined,
     );
     expect(mocks.completeBrowserVad).not.toHaveBeenCalled();
+    expect(await within(panel).findByText("中断中")).toBeVisible();
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+    );
+    expect(panel).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "AI素材整理の進捗を表示" }));
+    expect(screen.getByRole("button", { name: "処理を再開" })).toBeVisible();
   });
 
   it("waits for the prepared source folder before starting browser speech detection", async () => {
@@ -2087,7 +2104,7 @@ describe("DrivePage drag and drop upload", () => {
     );
   });
 
-  it("keeps audio progress closed as other uploads in the batch finish and jobs update", async () => {
+  it("dismisses inactive audio progress and keeps work in progress visible", async () => {
     let finishSecondUpload: (() => void) | undefined;
     mocks.uploadFile
       .mockResolvedValueOnce({ id: 91, name: "先の音声" })
@@ -2138,7 +2155,7 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
     expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
-    expect(panel).not.toBeInTheDocument();
+    expect(panel).toBeVisible();
     finishSecondUpload?.();
     await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(2));
     await waitFor(() =>
@@ -2148,7 +2165,23 @@ describe("DrivePage drag and drop upload", () => {
         ]),
       ),
     );
-    expect(screen.queryByRole("region", { name: "AI素材整理の進捗" })).toBeNull();
+    expect(within(panel).getByText("1 / 2 件完了")).toBeVisible();
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    expect(within(panel).getByText("0 / 1 件完了")).toBeVisible();
+    fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
+    expect(within(panel).getByText("後の音声")).toBeVisible();
+    expect(within(panel).queryByText("先の音声")).not.toBeInTheDocument();
+
+    mocks.fetchAudioJobs.mockResolvedValue([
+      { ...makeJob(91), state: "completed" },
+      { ...makeJob(92), state: "completed" },
+    ]);
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+    );
+    expect(await within(panel).findByText("1 / 1 件完了")).toBeVisible();
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    expect(panel).not.toBeInTheDocument();
   });
 
   it("tracks the whole collection separately and retries only the final review", async () => {

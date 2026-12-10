@@ -130,8 +130,6 @@ function driveUiPath(organizationId: number | null, suffix = "") {
 type AudioUploadRun = {
   settings: AudioRunSettings;
   destination: number | null;
-  browser: boolean;
-  paused: boolean;
 };
 
 type UploadTask = {
@@ -159,6 +157,7 @@ type UploadTask = {
   sourceTaskId?: string;
   organizeAfterUpload?: boolean;
   audioRun?: AudioUploadRun;
+  hiddenFromAudioProgress?: boolean;
 };
 
 type UploadBatch = {
@@ -255,8 +254,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const uploadProgressPatchesRef = useRef(new Map<string, Partial<UploadTask>>());
   const uploadProgressFlushTimerRef = useRef<number | null>(null);
   const uploadObservationRef = useRef<UploadObservation | null>(null);
-  const activeAudioUpload = useRef<AudioUploadRun>();
-  const [uploadHasBrowserWork, setUploadHasBrowserWork] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [viewMode, setViewMode] = useState<"files" | "media">("files");
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -946,6 +943,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   total: file.size,
                   percent: 0,
                   status: "uploading",
+                  hiddenFromAudioProgress: false,
                   message: undefined,
                   error: undefined,
                   abortController,
@@ -1045,7 +1043,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             false,
             options.audioRun.settings,
             options.audioRun.destination,
-            () => options.audioRun?.paused === true,
           );
         return "done";
       } catch (error) {
@@ -1144,22 +1141,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         organizeAfterUpload && audioSettings
           ? {
               settings: audioSettings,
-              browser:
-                audioOptions?.detection === "browser_vad" ||
-                audioSettings.mode === "standard" ||
-                audioSettings.mode === "fast",
-              paused: false,
               destination:
                 audioSettings.destination === "current"
                   ? folderId
                   : audioSettings.folderId,
             }
           : undefined;
-      if (audioRun) {
-        activeAudioUpload.current = audioRun;
-        setUploadHasBrowserWork(audioRun.browser);
-        showOrganizingProgress();
-      }
+      if (audioRun) showOrganizingProgress();
       if (existingBatchId) {
         updateUploadBatch({
           scanCompleted: true,
@@ -1235,15 +1223,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           );
           uploadObservationRef.current = null;
         }
-        activeAudioUpload.current = undefined;
-        setUploadHasBrowserWork(false);
         uploadInProgressRef.current = false;
         setIsUploading(false);
       }
     },
     [
       audioSettings,
-      audioOptions?.detection,
       buildUploadTask,
       folderId,
       invalidateCurrent,
@@ -1888,15 +1873,11 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             event.currentTarget.value = "";
           }}
         />
-        {organizing.visibility === "dismissed" &&
-          (organizing.jobs.some(
-            (job) => audioJobActive(job) || job.browser_run_state === "interrupted",
-          ) ||
-            uploadHasBrowserWork) && (
-            <Button type="button" variant="ghost" onClick={showOrganizingProgress}>
-              AI素材整理の進捗を表示
-            </Button>
-          )}
+        {organizing.hasHiddenInterruptedJobs && (
+          <Button type="button" variant="ghost" onClick={showOrganizingProgress}>
+            AI素材整理の進捗を表示
+          </Button>
+        )}
         {canUploadAi ? (
           <input
             id="drive-ai-upload"
@@ -2047,14 +2028,22 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           organizationId={organizationId}
           controller={organizing}
           capability={capability}
-          uploadHasBrowserWork={uploadHasBrowserWork}
           uploads={uploadTasks.filter(
-            (task) => task.audioRun && !["done", "restored"].includes(task.status),
+            (task) =>
+              task.audioRun &&
+              !task.hiddenFromAudioProgress &&
+              !["done", "restored"].includes(task.status),
           )}
-          onPauseUpload={() => {
-            if (activeAudioUpload.current?.browser)
-              activeAudioUpload.current.paused = true;
-          }}
+          onDismissInactiveUploads={() =>
+            setUploadTasks((current) =>
+              current.map((task) =>
+                task.audioRun &&
+                ["failed", "canceled", "conflict"].includes(task.status)
+                  ? { ...task, hiddenFromAudioProgress: true }
+                  : task,
+              ),
+            )
+          }
         />
       ) : null}
       {visibleError ? (
