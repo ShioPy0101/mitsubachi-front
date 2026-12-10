@@ -24,10 +24,13 @@ export function AudioTranscriptionTimeline({
   activeSegmentId?: number;
 }) {
   const cloud = job.processing_options?.transcription === "cloud";
+  const splitComplete = job.state === "completed";
   const correctionEnabled = job.processing_options?.gemini === true;
   const { data, isError, refetch } = useQuery({
     queryKey: driveAudioAnalysesKey(organizationId, job.id, actor),
     queryFn: () => fetchDriveAudioAnalyses(organizationId, job.id),
+    // 区間解析 API は素材分割が完了したジョブのみ取得できる。
+    enabled: splitComplete,
     refetchInterval: ({ state }) =>
       ((cloud || correctionEnabled) && job.analysis_running) ||
       (correctionEnabled &&
@@ -41,10 +44,11 @@ export function AudioTranscriptionTimeline({
   });
   useEffect(() => {
     // ジョブ側の監視が完了を先に受け取った場合も、最後の文字起こし結果を取得する。
-    if (cloud || correctionEnabled) void refetch();
+    if (splitComplete && (cloud || correctionEnabled)) void refetch();
   }, [
     cloud,
     correctionEnabled,
+    splitComplete,
     job.transcribed_count,
     job.naming_count,
     job.analysis_running,
@@ -69,7 +73,7 @@ export function AudioTranscriptionTimeline({
   const waveform = useQuery({
     queryKey: audioWaveformKey(organizationId, job.id, actor),
     queryFn: ({ signal }) => loadAudioWaveform(organizationId, job.source_id, signal),
-    enabled: inView && Boolean(data?.data.length),
+    enabled: inView && (cloud || Boolean(data?.data.length)),
     staleTime: Infinity,
     retry: false,
   });
@@ -129,13 +133,29 @@ export function AudioTranscriptionTimeline({
       aria-label="元音声の文字起こし区間"
     >
       {segments.length === 0 ? (
-        <span>
-          {isError
-            ? "文字起こし区間を取得できませんでした。"
-            : data
-              ? "表示できる文字起こし区間がありません。"
-              : "文字起こし区間を読み込み中"}
-        </span>
+        <>
+          {waveform.data && (
+            <AudioWaveformTrack
+              waveform={waveform.data}
+              intervals={[]}
+              durationMs={waveform.data.durationMs}
+            />
+          )}
+          <span role="status">
+            {!splitComplete
+              ? "素材分割の完了を待っています。"
+              : isError
+                ? "文字起こし区間を取得できませんでした。"
+                : data
+                  ? "表示できる文字起こし区間がありません。"
+                  : "文字起こし区間を読み込み中"}
+          </span>
+          {cloud && !waveform.data && (
+            <span role="status">
+              {waveform.isError ? "波形を表示できません" : "波形を読み込み中"}
+            </span>
+          )}
+        </>
       ) : (
         <>
           <div className="audio-transcription-heading">

@@ -7,11 +7,16 @@ import {
   fetchDriveAudioAnalyses,
 } from "./driveAudioAnalysisApi";
 import type { AudioJob } from "./audioJobs";
-import { audioWaveformKey } from "./audioWaveform";
+import { audioWaveformKey, loadAudioWaveform } from "./audioWaveform";
 
 vi.mock("./driveAudioAnalysisApi", async (original) => ({
   ...(await original<typeof import("./driveAudioAnalysisApi")>()),
   fetchDriveAudioAnalyses: vi.fn(),
+}));
+
+vi.mock("./audioWaveform", async (original) => ({
+  ...(await original<typeof import("./audioWaveform")>()),
+  loadAudioWaveform: vi.fn(),
 }));
 
 const succeeded = {
@@ -163,3 +168,34 @@ it.each(["browser", "cloud"] as const)(
     expect(screen.queryByText("先に補正された文章")).toBeNull();
   },
 );
+
+it("loads the original waveform during cloud processing before segments exist", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.mocked(fetchDriveAudioAnalyses).mockClear();
+  vi.mocked(loadAudioWaveform).mockResolvedValueOnce({
+    durationMs: 20_000,
+    bucketMs: 5_000,
+    peaks: Uint8Array.of(50, 10, 80, 0),
+  });
+  const job: AudioJob = {
+    id: 4,
+    source_id: 12,
+    state: "running",
+    split_stage: "generating",
+    output_folder_id: 9,
+    error_code: null,
+    processing_options: { transcription: "cloud", gemini: false },
+  };
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <AudioTranscriptionTimeline organizationId={13} job={job} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByText("波形を読み込み中")).toBeVisible();
+  expect(await screen.findByText("0:20")).toBeInTheDocument();
+  expect(container.querySelector(".audio-waveform-outside")).toBeInTheDocument();
+  expect(screen.getByText("素材分割の完了を待っています。")).toBeVisible();
+  expect(fetchDriveAudioAnalyses).not.toHaveBeenCalled();
+  expect(loadAudioWaveform).toHaveBeenCalledWith(13, 12, expect.any(AbortSignal));
+});

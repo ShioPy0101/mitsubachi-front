@@ -276,9 +276,12 @@ export function AudioOrganizingProgress({
                 !!failure ||
                 collectionFailure;
               const hasTimeline =
-                job.state === "completed" &&
-                !!job.generated_count &&
-                job.processing_options?.transcription !== "none";
+                (job.state === "completed" &&
+                  !!job.generated_count &&
+                  job.processing_options?.transcription !== "none") ||
+                (running &&
+                  job.processing_options?.transcription === "cloud" &&
+                  job.state !== "completed");
               return (
                 <li key={job.id}>
                   <div>
