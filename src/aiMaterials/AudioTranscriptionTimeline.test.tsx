@@ -199,3 +199,71 @@ it("loads the original waveform during cloud processing before segments exist", 
   expect(fetchDriveAudioAnalyses).not.toHaveBeenCalled();
   expect(loadAudioWaveform).toHaveBeenCalledWith(13, 12, expect.any(AbortSignal));
 });
+
+it("updates the cloud cursor from segment status even before the job summary catches up", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(audioWaveformKey(13, 4), {
+    durationMs: 20_000,
+    bucketMs: 5_000,
+    peaks: Uint8Array.of(50, 10, 80, 0),
+  });
+  const job: AudioJob = {
+    id: 4,
+    source_id: 12,
+    state: "completed",
+    output_folder_id: 9,
+    error_code: null,
+    generated_count: 2,
+    transcribed_count: 0,
+    analysis_running: false,
+    processing_options: { transcription: "cloud", gemini: false },
+  };
+  const analysis = {
+    ...succeeded,
+    transcription_method: "cloud",
+    summary_state: "idle",
+    corrected_transcription: null,
+  } as const;
+  const response: Awaited<ReturnType<typeof fetchDriveAudioAnalyses>> = {
+    data: [
+      {
+        id: 1,
+        drive_item_id: 30,
+        name: "1",
+        start_ms: 500,
+        end_ms: 2500,
+        analysis: null,
+      },
+      {
+        id: 2,
+        drive_item_id: 31,
+        name: "2",
+        start_ms: 5000,
+        end_ms: 8500,
+        analysis: { ...analysis, transcription_state: "running", transcription: null },
+      },
+    ],
+    available: { browser_transcription: false, transcription: true, summary: false },
+    usage: { daily: usage, monthly: usage },
+  };
+  vi.mocked(fetchDriveAudioAnalyses).mockResolvedValue(response);
+  render(
+    <QueryClientProvider client={client}>
+      <AudioTranscriptionTimeline organizationId={13} job={job} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("0:05.0 – 0:08.5")).toBeVisible();
+  expect(screen.getByText("0 / 2 区間完了")).toBeVisible();
+  expect(screen.getByText("0:20")).toBeInTheDocument();
+  vi.mocked(fetchDriveAudioAnalyses).mockResolvedValue({
+    ...response,
+    data: response.data.map((segment) =>
+      segment.id === 2 ? { ...segment, analysis } : segment,
+    ),
+  });
+  expect(
+    await screen.findByText("1 / 2 区間完了", {}, { timeout: 3500 }),
+  ).toBeVisible();
+  expect(screen.getByText("0:08.5", { selector: "time" })).toBeVisible();
+  expect(screen.queryByText("現在処理中")).toBeNull();
+});

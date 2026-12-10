@@ -106,7 +106,9 @@ export function useAudioOrganizing(
 ) {
   const client = useQueryClient();
   const toast = useToast();
-  const [visibility, setVisibility] = useState<"expanded" | "minimized">("minimized");
+  const [visibility, setVisibility] = useState<"auto" | "expanded" | "minimized">(
+    "auto",
+  );
   const [activeSegment, setActiveSegment] = useState<{
     jobId: number;
     segmentId: number;
@@ -250,6 +252,14 @@ export function useAudioOrganizing(
     });
   }
   const visibleJobs = (jobs.data ?? []).filter(({ id }) => progressJobs.ids.has(id));
+  if (
+    visibility === "auto" &&
+    visibleJobs.some(
+      (job) => job.processing_options?.transcription === "cloud" && audioJobActive(job),
+    )
+  ) {
+    setVisibility("expanded");
+  }
   const unmanagedBrowserIds = visibleJobs
     .filter((job) => job.browser_run_state == null && browserPhase(job))
     .map(({ id }) => id);

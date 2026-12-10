@@ -33,12 +33,15 @@ export function AudioTranscriptionTimeline({
     enabled: splitComplete,
     refetchInterval: ({ state }) =>
       ((cloud || correctionEnabled) && job.analysis_running) ||
-      (correctionEnabled &&
-        state.data?.data.some(
-          ({ analysis }) =>
-            analysis?.summary_state === "queued" ||
-            analysis?.summary_state === "running",
-        ))
+      state.data?.data.some(
+        ({ analysis }) =>
+          (cloud &&
+            (analysis?.transcription_state === "queued" ||
+              analysis?.transcription_state === "running")) ||
+          (correctionEnabled &&
+            (analysis?.summary_state === "queued" ||
+              analysis?.summary_state === "running")),
+      )
         ? 2000
         : false,
   });
@@ -132,15 +135,29 @@ export function AudioTranscriptionTimeline({
       role="group"
       aria-label="元音声の文字起こし区間"
     >
+      {(cloud || segments.length > 0) && (
+        <div className="audio-transcription-heading">
+          <strong>
+            文字起こし完了位置{" "}
+            {latest ? <time>{formatAudioTime(latest.end_ms)}</time> : "—"}
+          </strong>
+          {segments.length > 0 && (
+            <span>
+              {completed.length} / {segments.length} 区間完了
+            </span>
+          )}
+        </div>
+      )}
+      {(waveform.data || segments.length > 0) && (
+        <AudioWaveformTrack
+          waveform={waveform.data}
+          intervals={intervals}
+          durationMs={end}
+          cursorMs={latest?.end_ms}
+        />
+      )}
       {segments.length === 0 ? (
         <>
-          {waveform.data && (
-            <AudioWaveformTrack
-              waveform={waveform.data}
-              intervals={[]}
-              durationMs={waveform.data.durationMs}
-            />
-          )}
           <span role="status">
             {!splitComplete
               ? "素材分割の完了を待っています。"
@@ -158,21 +175,6 @@ export function AudioTranscriptionTimeline({
         </>
       ) : (
         <>
-          <div className="audio-transcription-heading">
-            <strong>
-              文字起こし完了位置{" "}
-              {latest ? <time>{formatAudioTime(latest.end_ms)}</time> : "—"}
-            </strong>
-            <span>
-              {completed.length} / {segments.length} 区間完了
-            </span>
-          </div>
-          <AudioWaveformTrack
-            waveform={waveform.data}
-            intervals={intervals}
-            durationMs={end}
-            cursorMs={latest?.end_ms}
-          />
           <div className="audio-transcription-legend">
             <span data-state="done">処理済み</span>
             <span data-state="running">処理中</span>

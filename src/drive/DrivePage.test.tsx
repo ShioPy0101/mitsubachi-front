@@ -2364,15 +2364,19 @@ describe("DrivePage drag and drop upload", () => {
       audio_organizing: { detection: "silence", transcription: "cloud", gemini: true },
     });
     const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
-    fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
     const timeline = within(panel).getByRole("group", {
       name: "元音声の文字起こし区間",
     });
     expect(within(timeline).getByText("素材分割の完了を待っています。")).toBeVisible();
+    expect(within(timeline).getByText(/文字起こし完了位置/)).toBeVisible();
+    fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
     mocks.fetchAudioJobs.mockResolvedValue([job]);
     await act(() =>
       queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
     );
+    expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
+    expect(timeline).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
     expect(
       await within(panel).findByText("素材群全体の表記と命名を補正しています。"),
     ).toBeVisible();
