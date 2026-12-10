@@ -21,7 +21,14 @@ import {
   requestDriveAudioAnalysis,
 } from "./driveAudioAnalysisApi";
 import type { AudioMode, AudioModel, AudioRunSettings } from "./audioRunSettings";
-import type { BrowserTranscriptionSession } from "./browserTranscription";
+import {
+  BrowserTranscriptionError,
+  BrowserTranscriptionSession,
+  traceBrowserTranscription,
+  transcribeInBrowser,
+  type BrowserRunFailure,
+  type BrowserTranscriptionAttempt,
+} from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
 
 export const audioJobActive = (job: AudioJob) =>
@@ -64,6 +71,8 @@ const browserRequestTimeout = 30_000;
 // 音声取得・デコードと、最大3回の推論試行を含めた1区間の上限。
 const browserPhaseTimeout = 17 * 60_000;
 
+class BrowserStepTimeout extends Error {}
+
 async function browserStep<T>(
   parent: AbortSignal,
   timeoutMs: number,
@@ -74,7 +83,8 @@ async function browserStep<T>(
   const cancel = () => abort.abort(parent.reason);
   parent.addEventListener("abort", cancel, { once: true });
   const timeout = window.setTimeout(
-    () => abort.abort(new Error("端末の処理が時間内に完了しませんでした。")),
+    () =>
+      abort.abort(new BrowserStepTimeout("端末の処理が時間内に完了しませんでした。")),
     timeoutMs,
   );
   try {
@@ -333,17 +343,35 @@ export function useAudioOrganizing(
           model: run.model,
           routing: run.destination === "auto",
         };
-        const submitted = await queueAudioJobs(
-          org,
-          items.map(({ id }) => id),
-          destination,
-          crypto.randomUUID(),
-          undefined,
-          true,
-          request,
-          lease,
-          false,
-        );
+        const submission = crypto.randomUUID();
+        const submitted = await browserStep(
+          signal,
+          browserRequestTimeout,
+          (requestSignal) =>
+            queueAudioJobs(
+              org,
+              items.map(({ id }) => id),
+              destination,
+              submission,
+              undefined,
+              true,
+              request,
+              lease,
+              false,
+              requestSignal,
+            ),
+        ).catch(async (error: unknown) => {
+          signal.throwIfAborted();
+          if (error instanceof ApiError) throw error;
+          // サーバーが登録した後に応答だけを失った場合は、同じ送信IDで登録済みのジョブを確認する。
+          const registered = await browserStep(
+            signal,
+            browserRequestTimeout,
+            (requestSignal) => fetchAudioJobs(org, submission, requestSignal),
+          ).catch(() => []);
+          if (!registered.length) throw error;
+          return registered;
+        });
         signal.throwIfAborted();
         if (lease)
           for (const job of submitted) {
@@ -412,7 +440,13 @@ export function useAudioOrganizing(
   );
 
   const pauseBrowser = useCallback(
-    async (organization: number, id: number, token: string, reason?: string) => {
+    async (
+      organization: number,
+      id: number,
+      token: string,
+      reason?: string,
+      failure?: BrowserRunFailure,
+    ) => {
       const signal = scope.current?.signal;
       if (!signal || signal.aborted || leases.current.get(id) !== token) return;
       // 中断要求が届かなくても、稼働していない実行権を更新し続けない。
@@ -433,6 +467,7 @@ export function useAudioOrganizing(
               token,
               undefined,
               requestSignal,
+              failure,
             ),
         );
         await client.cancelQueries({ queryKey: key, exact: true });
@@ -466,7 +501,20 @@ export function useAudioOrganizing(
       signal,
       browserPhaseTimeout,
       (stepSignal) =>
-        detectBrowserSpeech(organization, { itemId: job.source_id }, stepSignal),
+        detectBrowserSpeech(
+          organization,
+          { itemId: job.source_id },
+          stepSignal,
+          (message) => {
+            traceBrowserTranscription("vad_phase", {
+              fileId: job.source_id,
+              jobId: job.id,
+              phase: "vad",
+              step: message,
+            });
+            setDetecting(message);
+          },
+        ),
     );
     await browserStep(signal, browserRequestTimeout, (stepSignal) =>
       completeBrowserVad(
@@ -489,65 +537,132 @@ export function useAudioOrganizing(
     const analysisKey = driveAudioAnalysesKey(organization, job.id, actor);
     const segments = await browserStep(signal, browserRequestTimeout, (stepSignal) =>
       fetchDriveAudioAnalyses(organization, job.id, stepSignal),
-    );
+    ).catch((error: unknown) => {
+      signal.throwIfAborted();
+      throw new BrowserTranscriptionError(
+        error instanceof Error ? error.message : "分割済み区間を取得できませんでした。",
+        {
+          stage: "segments",
+          code: error instanceof BrowserStepTimeout ? "deadline" : "request_failed",
+        },
+      );
+    });
     client.setQueryData(analysisKey, segments);
     if (!segments.available.browser_transcription)
-      throw new Error("現在の組織設定ではブラウザで文字起こしできません。");
-    const { transcribeInBrowser, BrowserTranscriptionSession } =
-      await import("./browserTranscription");
+      throw new BrowserTranscriptionError(
+        "現在の組織設定ではブラウザで文字起こしできません。",
+        { stage: "segments", code: "request_failed" },
+      );
+    if (
+      segments.data.length !== job.generated_count &&
+      job.generated_count !== undefined
+    )
+      throw new BrowserTranscriptionError(
+        "分割済みの素材をすべて取得できなかったため、文字起こしを中断しました。",
+        { stage: "segments", code: "incomplete_segments" },
+      );
     signal.throwIfAborted();
     session.current ??= new BrowserTranscriptionSession();
-    for (const { id, drive_item_id, analysis } of segments.data) {
+    for (const [index, { id, drive_item_id, analysis }] of segments.data.entries()) {
       if (analysis?.transcription_state === "succeeded") continue;
       signal.throwIfAborted();
       setActiveSegment({ jobId: job.id, segmentId: id });
-      const output = await browserStep(signal, browserPhaseTimeout, (stepSignal) =>
-        transcribeInBrowser(organization, drive_item_id, "ja", stepSignal, undefined, {
-          mode: job.processing_options?.mode,
-          model: job.processing_options?.model,
-          session: session.current,
-          onAttempt: (attempt) =>
-            setActualModes((previous) => ({
-              ...previous,
-              [job.id]: {
-                mode: attempt.startsWith("wasm") ? "standard" : "fast",
-                model:
-                  attempt === "webgpu-turbo"
-                    ? "large"
-                    : attempt.endsWith("tiny")
-                      ? "small"
-                      : "medium",
+      const diagnostics = {
+        jobId: job.id,
+        fileId: drive_item_id,
+        segmentNumber: index + 1,
+      };
+      let attempt: BrowserTranscriptionAttempt | undefined;
+      let saving = false;
+      try {
+        const output = await browserStep(signal, browserPhaseTimeout, (stepSignal) =>
+          transcribeInBrowser(
+            organization,
+            drive_item_id,
+            "ja",
+            stepSignal,
+            undefined,
+            {
+              ...diagnostics,
+              mode: job.processing_options?.mode,
+              model: job.processing_options?.model,
+              session: session.current,
+              onAttempt: (method) => {
+                attempt = method;
+                setActualModes((previous) => ({
+                  ...previous,
+                  [job.id]: {
+                    mode: method.startsWith("wasm") ? "standard" : "fast",
+                    model:
+                      method === "webgpu-turbo"
+                        ? "large"
+                        : method.endsWith("tiny")
+                          ? "small"
+                          : "medium",
+                  },
+                }));
               },
-            })),
-        }),
-      );
-      const saved = await browserStep(signal, browserRequestTimeout, (stepSignal) =>
-        requestDriveAudioAnalysis(
-          organization,
-          job.id,
-          {
-            ...output,
-            segment_id: id,
-            operation: "browser_transcription",
-            ...(leases.current.has(job.id)
-              ? { browser_lease: leases.current.get(job.id) }
-              : {}),
-          },
-          stepSignal,
-        ),
-      );
-      signal.throwIfAborted();
-      client.setQueryData<typeof segments>(
-        analysisKey,
-        (current) =>
-          current && {
-            ...current,
-            data: current.data.map((segment) =>
-              segment.id === id ? { ...segment, analysis: saved } : segment,
-            ),
-          },
-      );
-      if (!signal.aborted) setActiveSegment(undefined);
+            },
+          ),
+        );
+        saving = true;
+        traceBrowserTranscription("saving", { ...diagnostics, attempt });
+        const saved = await browserStep(signal, browserRequestTimeout, (stepSignal) =>
+          requestDriveAudioAnalysis(
+            organization,
+            job.id,
+            {
+              ...output,
+              segment_id: id,
+              operation: "browser_transcription",
+              ...(leases.current.has(job.id)
+                ? { browser_lease: leases.current.get(job.id) }
+                : {}),
+            },
+            stepSignal,
+          ),
+        );
+        signal.throwIfAborted();
+        if (saved.transcription_state !== "succeeded")
+          throw new Error("サーバーで文字起こし結果の保存を確認できませんでした。");
+        client.setQueryData<typeof segments>(
+          analysisKey,
+          (current) =>
+            current && {
+              ...current,
+              data: current.data.map((segment) =>
+                segment.id === id ? { ...segment, analysis: saved } : segment,
+              ),
+            },
+        );
+        traceBrowserTranscription("saved", { ...diagnostics, attempt });
+        setActiveSegment(undefined);
+      } catch (error) {
+        signal.throwIfAborted();
+        const failure: BrowserRunFailure =
+          error instanceof BrowserTranscriptionError
+            ? error.failure
+            : {
+                stage: saving ? "save" : "inference",
+                code:
+                  error instanceof BrowserStepTimeout
+                    ? "deadline"
+                    : saving
+                      ? "request_failed"
+                      : "inference_error",
+                attempt,
+              };
+        traceBrowserTranscription("segment_failed", {
+          ...diagnostics,
+          attempt: failure.attempt,
+          phase: failure.stage,
+          code: failure.code,
+        });
+        throw new BrowserTranscriptionError(
+          error instanceof Error ? error.message : "端末の文字起こしに失敗しました。",
+          { ...failure, segment_id: id },
+        );
+      }
     }
   };
 
@@ -574,6 +689,12 @@ export function useAudioOrganizing(
             job.id,
             token,
             error instanceof Error ? error.message : "端末の処理に失敗しました。",
+            error instanceof BrowserTranscriptionError
+              ? error.failure
+              : {
+                  stage: phase === "vad" ? "vad" : "inference",
+                  code: "request_failed",
+                },
           );
         }
       } finally {
@@ -692,6 +813,7 @@ export function useAudioOrganizing(
                 id,
                 token,
                 "サーバーでブラウザ処理を継続できませんでした。",
+                { stage: "lease", code: "lease_rejected" },
               );
             }
           })

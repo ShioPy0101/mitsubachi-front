@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiRequest } from "../api/client";
 import type { DriveItem } from "../api/schemas";
 import type { BrowserVadResult } from "./browserVad";
+import type { BrowserRunFailure } from "./browserTranscription";
 
 import { audioMode, audioModel } from "./audioRunSettings";
 
@@ -75,11 +76,13 @@ export async function queueAudioJobs(
   settings?: AudioRunRequest,
   browserLease?: string,
   startPaused?: boolean,
+  signal?: AbortSignal,
 ) {
   const reply = await apiRequest<unknown>(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs`,
     {
       method: "POST",
+      signal,
       body: {
         source_ids: ids,
         destination_id: destination,
@@ -163,13 +166,14 @@ export async function transitionBrowserRun(
   token: string,
   replacement?: Pick<AudioRunRequest, "mode" | "model">,
   signal?: AbortSignal,
+  failure?: BrowserRunFailure,
 ) {
   const response = await apiRequest(
     `/api/v1/organizations/${org}/ai_audio_jobs/${job}/browser_run`,
     {
       method: "POST",
       signal,
-      body: { transition, browser_lease: token, ...replacement },
+      body: { transition, browser_lease: token, ...replacement, failure },
     },
   );
   return z.object({ data: jobSchema }).parse(response).data;

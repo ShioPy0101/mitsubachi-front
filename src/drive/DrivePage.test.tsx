@@ -1730,6 +1730,7 @@ describe("DrivePage drag and drop upload", () => {
           { scope: "split", mode: null, model: null, routing: false },
           undefined,
           false,
+          expect.any(AbortSignal),
         ),
       );
       expect(
@@ -1787,6 +1788,7 @@ describe("DrivePage drag and drop upload", () => {
         { scope: "split", mode: null, model: null, routing: false },
         undefined,
         false,
+        expect.any(AbortSignal),
       ),
     );
     expect(mocks.uploadFile).toHaveBeenCalledWith(
@@ -1949,6 +1951,7 @@ describe("DrivePage drag and drop upload", () => {
           { scope: "transcription", mode: "standard", model: "small", routing: false },
           expect.any(String),
           false,
+          expect.any(AbortSignal),
         );
       }
     } finally {
@@ -2026,6 +2029,7 @@ describe("DrivePage drag and drop upload", () => {
       expect.any(String),
       undefined,
       expect.any(AbortSignal),
+      undefined,
     );
     expect(mocks.completeBrowserVad).not.toHaveBeenCalled();
     expect(await within(panel).findByText("中断中")).toBeVisible();
@@ -2154,6 +2158,12 @@ describe("DrivePage drag and drop upload", () => {
         lease,
         undefined,
         expect.any(AbortSignal),
+        {
+          stage: "inference",
+          code: "inference_error",
+          attempt: undefined,
+          segment_id: 2,
+        },
       );
       expect(mocks.transcribeInBrowser).toHaveBeenCalledTimes(1);
       fireEvent.click(resumeAfterFailure);
@@ -2236,6 +2246,7 @@ describe("DrivePage drag and drop upload", () => {
         { scope: "split", mode: null, model: null, routing: false },
         expect.any(String),
         false,
+        expect.any(AbortSignal),
       ),
     );
     expect(mocks.detectBrowserSpeech).not.toHaveBeenCalled();
@@ -2253,6 +2264,7 @@ describe("DrivePage drag and drop upload", () => {
       13,
       { itemId: 41 },
       expect.any(AbortSignal),
+      expect.any(Function),
     );
     expect(screen.getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
       "href",
