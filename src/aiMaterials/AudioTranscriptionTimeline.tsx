@@ -26,6 +26,8 @@ export function AudioTranscriptionTimeline({
   const cloud = job.processing_options?.transcription === "cloud";
   const splitComplete = job.state === "completed";
   const correctionEnabled = job.processing_options?.gemini === true;
+  const individualCorrection =
+    correctionEnabled && job.processing_options?.collection_pipeline !== "two_stage";
   const { data, isError, refetch } = useQuery({
     queryKey: driveAudioAnalysesKey(organizationId, job.id, actor),
     queryFn: () => fetchDriveAudioAnalyses(organizationId, job.id),
@@ -38,7 +40,7 @@ export function AudioTranscriptionTimeline({
           (cloud &&
             (analysis?.transcription_state === "queued" ||
               analysis?.transcription_state === "running")) ||
-          (correctionEnabled &&
+          (individualCorrection &&
             (analysis?.summary_state === "queued" ||
               analysis?.summary_state === "running")),
       )
@@ -56,6 +58,7 @@ export function AudioTranscriptionTimeline({
     job.naming_count,
     job.analysis_running,
     job.collection_review?.state,
+    job.collection_review?.syntax_count,
     refetch,
   ]);
 
