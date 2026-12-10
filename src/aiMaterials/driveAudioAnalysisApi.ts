@@ -59,8 +59,12 @@ const endpoint = (org: number, job: number) =>
 export const driveAudioAnalysesKey = (org: number, job: number, actor?: number) =>
   ["drive-audio-analyses", org, actor, job] as const;
 
-export async function fetchDriveAudioAnalyses(org: number, job: number) {
-  return data.parse(await apiRequest(endpoint(org, job)));
+export async function fetchDriveAudioAnalyses(
+  org: number,
+  job: number,
+  signal?: AbortSignal,
+) {
+  return data.parse(await apiRequest(endpoint(org, job), { signal }));
 }
 
 export type AudioAnalysisRequest =
@@ -80,11 +84,13 @@ export async function requestDriveAudioAnalysis(
   org: number,
   job: number,
   body: AudioAnalysisRequest,
+  signal?: AbortSignal,
 ) {
   return z.object({ data: analysis }).parse(
     await apiRequest(endpoint(org, job), {
       method: "POST",
       body,
+      signal,
     }),
   ).data;
 }

@@ -95,10 +95,15 @@ export async function queueAudioJobs(
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;
 }
 
-export async function fetchAudioJobs(organizationId: number, submission?: string) {
+export async function fetchAudioJobs(
+  organizationId: number,
+  submission?: string,
+  signal?: AbortSignal,
+) {
   const query = submission ? `?submission_id=${encodeURIComponent(submission)}` : "";
   const reply = await apiRequest<unknown>(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs${query}`,
+    { signal },
   );
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;
 }
@@ -128,11 +133,13 @@ export async function completeBrowserVad(
   jobId: number,
   result: BrowserVadResult | null,
   browserLease?: string,
+  signal?: AbortSignal,
 ) {
   const reply = await apiRequest(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/complete_browser_vad`,
     {
       method: "POST",
+      signal,
       body: {
         browser_lease: browserLease,
         ...(result ? { browser_vad: result } : { failed: true }),
@@ -155,10 +162,15 @@ export async function transitionBrowserRun(
   transition: "resume" | "pause" | "end" | "heartbeat",
   token: string,
   replacement?: Pick<AudioRunRequest, "mode" | "model">,
+  signal?: AbortSignal,
 ) {
   const response = await apiRequest(
     `/api/v1/organizations/${org}/ai_audio_jobs/${job}/browser_run`,
-    { method: "POST", body: { transition, browser_lease: token, ...replacement } },
+    {
+      method: "POST",
+      signal,
+      body: { transition, browser_lease: token, ...replacement },
+    },
   );
   return z.object({ data: jobSchema }).parse(response).data;
 }
