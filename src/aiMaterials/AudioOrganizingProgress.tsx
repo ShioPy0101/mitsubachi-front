@@ -29,6 +29,12 @@ function AudioSteps({
   const total = job.generated_count ?? 0;
   const transcribed = job.transcribed_count ?? 0;
   const named = job.naming_count ?? 0;
+  const grouped = job.processing_options?.collection_pipeline === "two_stage";
+  const syntaxDone =
+    grouped && total > 0 && (job.collection_review?.syntax_count ?? 0) === total;
+  const stepLabels = grouped
+    ? [...labels.slice(0, 3), "構文補正", "内容整理・命名"]
+    : labels;
   const locations = [
     job.processing_options?.detection === "browser_vad" ? "ブラウザ" : "サーバー",
     "サーバー",
@@ -53,14 +59,18 @@ function AudioSteps({
         : 0
       : transcribed < total
         ? 2
-        : job.collection_review?.state === "running" ||
-            job.collection_review?.state === "applying" ||
-            (!!job.collection_review && !job.analysis_running)
-          ? 4
-          : 3;
+        : grouped
+          ? syntaxDone
+            ? 4
+            : 3
+          : job.collection_review?.state === "running" ||
+              job.collection_review?.state === "applying" ||
+              (!!job.collection_review && !job.analysis_running)
+            ? 4
+            : 3;
   return (
     <ol className="audio-organizing-steps" aria-label="処理工程">
-      {labels.map((label, index) => {
+      {stepLabels.map((label, index) => {
         const optional =
           (index === 2 && job.processing_options?.transcription === "none") ||
           (index === 3 && !job.processing_options?.gemini) ||
@@ -72,7 +82,7 @@ function AudioSteps({
           detectionDone,
           job.state === "completed",
           total > 0 && transcribed === total,
-          total > 0 && named === total,
+          grouped ? syntaxDone : total > 0 && named === total,
           job.collection_review?.state === "succeeded",
         ];
         const done = !skipped && completed[index];
@@ -274,6 +284,14 @@ export function AudioOrganizingProgress({
                     ? "端末で発話区間を検出できませんでした。"
                     : undefined);
               const collectionFailure = job.collection_review?.state === "failed";
+              const grouped =
+                job.processing_options?.collection_pipeline === "two_stage";
+              const reviewLabel = grouped
+                ? (job.collection_review?.syntax_count ?? 0) <
+                  (job.generated_count ?? 0)
+                  ? "構文補正"
+                  : "内容整理・命名"
+                : "全体補正";
               const empty =
                 job.state === "completed" && (job.generated_count ?? 0) === 0;
               const failed =
@@ -327,7 +345,9 @@ export function AudioOrganizingProgress({
                       <span role="alert">
                         {failure ??
                           (collectionFailure
-                            ? "全体補正に失敗しました。個別の処理結果は保存されています。"
+                            ? grouped
+                              ? `${reviewLabel}に失敗しました。文字起こしと完了済みの補正結果は保存されています。`
+                              : "全体補正に失敗しました。個別の処理結果は保存されています。"
                             : "一部の処理に失敗しました。")}
                       </span>
                     ) : null}
@@ -414,7 +434,7 @@ export function AudioOrganizingProgress({
                           onClick={() => retry(job)}
                         >
                           {collectionFailure
-                            ? "全体補正を再試行"
+                            ? `${reviewLabel}を再試行`
                             : failedDetection
                               ? "発話検出を再試行"
                               : "再試行"}
@@ -446,15 +466,20 @@ export function AudioOrganizingProgress({
                   {job.collection_review?.state === "waiting" &&
                     job.collection_review.error_code === "provider_rpm_limit" && (
                       <p role="status" className="audio-organizing-naming">
-                        しばらく待ってから全体補正を自動で再試行します。
+                        しばらく待ってから{reviewLabel}を自動で再試行します。
                       </p>
                     )}
                   {(job.collection_review?.state === "running" ||
                     job.collection_review?.state === "applying") && (
                     <p role="status" className="audio-organizing-naming">
-                      {job.collection_review.state === "running"
-                        ? "素材群全体の表記と命名を補正しています。"
-                        : "素材群の補正結果を反映しています。"}
+                      {job.collection_review.state === "applying"
+                        ? "素材群の補正結果を反映しています。"
+                        : job.processing_options?.collection_pipeline === "two_stage"
+                          ? (job.collection_review.syntax_count ?? 0) <
+                            (job.generated_count ?? 0)
+                            ? "素材群全体の文脈を参照して構文を補正しています。"
+                            : "素材群の内容を整理し、フォルダと素材を命名しています。"
+                          : "素材群全体の表記と命名を補正しています。"}
                     </p>
                   )}
                 </li>

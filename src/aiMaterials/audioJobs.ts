@@ -36,6 +36,7 @@ const jobSchema = z.object({
       detection: z.enum(["silence", "browser_vad"]).optional(),
       transcription: z.enum(["none", "browser", "cloud"]),
       gemini: z.boolean(),
+      collection_pipeline: z.literal("two_stage").optional(),
       mode: audioMode.optional(),
       model: audioModel.optional(),
     })
@@ -60,6 +61,7 @@ const jobSchema = z.object({
         "skipped",
       ]),
       error_code: z.string().nullable(),
+      syntax_count: z.number().optional(),
     })
     .nullish(),
 });

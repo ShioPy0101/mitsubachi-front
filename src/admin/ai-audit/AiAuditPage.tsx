@@ -35,6 +35,7 @@ const events: Record<string, string> = {
   queued: "受付",
   claimed: "実行開始",
   saved: "端末の結果を保存",
+  stage_saved: "補正段階の結果を保存",
   completed: "完了",
   failed: "失敗",
   retry_scheduled: "再試行待ち",

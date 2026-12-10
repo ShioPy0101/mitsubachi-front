@@ -17,7 +17,7 @@ import {
 const scopeLabels = {
   split: "発話検出・素材分割のみ",
   transcription: "文字起こしまで",
-  full: "文章補正・自動命名・全体補正まで",
+  full: "構文補正・内容整理・命名まで",
 };
 
 export function AudioRunSettingsPanel({
