@@ -2397,16 +2397,23 @@ describe("DrivePage drag and drop upload", () => {
     const retry = await within(panel).findByRole("button", {
       name: "全体補正を再試行",
     });
-    mocks.retryAudioCollection.mockImplementation(() => {
-      mocks.fetchAudioJobs.mockResolvedValue([
-        { ...job, collection_review: { state: "applying", error_code: null } },
-      ]);
-      return Promise.resolve();
-    });
+    let finishRetry: (() => void) | undefined;
+    mocks.retryAudioCollection.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRetry = resolve;
+        }),
+    );
     fireEvent.click(retry);
-    expect(
-      await within(panel).findByText("素材群の補正結果を反映しています。"),
-    ).toBeVisible();
+    await waitFor(() => expect(retry).toBeDisabled());
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    expect(screen.queryByRole("region", { name: "AI素材整理の進捗" })).toBeNull();
+
+    mocks.fetchAudioJobs.mockResolvedValue([
+      { ...job, collection_review: { state: "applying", error_code: null } },
+    ]);
+    finishRetry?.();
+    expect(await screen.findByText("素材群の補正結果を反映しています。")).toBeVisible();
     expect(mocks.retryAudioCollection).toHaveBeenCalledExactlyOnceWith(13, 60);
     expect(mocks.queueAudioJobs).not.toHaveBeenCalled();
   });

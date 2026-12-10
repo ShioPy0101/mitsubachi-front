@@ -135,6 +135,9 @@ export function AudioOrganizingProgress({
   } = controller;
   const [pauseId, setPauseId] = useState<number>();
   const [resumeModels, setResumeModels] = useState<Record<number, AudioModel>>({});
+  const total = jobs.length + pendingItems.length + uploads.length;
+  if (total === 0) return null;
+
   const close = () => {
     dismissInactive();
     onDismissInactiveUploads();
@@ -170,8 +173,6 @@ export function AudioOrganizingProgress({
         });
     }
   };
-  if (!jobs.length && !pendingItems.length && !detecting && !busy && !uploads.length)
-    return null;
   const expanded = visibility === "expanded";
   const entries = jobs.map((job) => ({
     job,
@@ -190,7 +191,7 @@ export function AudioOrganizingProgress({
       !(job.failed_count ?? 0) &&
       job.collection_review?.state !== "failed",
   ).length;
-  const summary = `${completed} / ${jobs.length + pendingItems.length + uploads.length} 件完了`;
+  const summary = `${completed} / ${total} 件完了`;
   return (
     <section
       className={`upload-progress${expanded ? "" : " upload-progress-compact"}`}
