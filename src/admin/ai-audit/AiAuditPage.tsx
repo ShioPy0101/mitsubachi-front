@@ -12,7 +12,7 @@ import {
 } from "../components/AdminScaffold";
 import { formatCompactDateTime } from "../components/logFormat";
 
-import { DevkitGatewaySettings } from "./DevkitGatewaySettings";
+import { GatewaySettings } from "./GatewaySettings";
 
 const providerPost = z.object({
   destination: z.string(),
@@ -44,7 +44,7 @@ const response = z.object({
     per_page: z.number(),
     total_count: z.number(),
     total_pages: z.number(),
-    devkit_gateway_settings: z.boolean().optional(),
+    gateway_settings: z.boolean().optional(),
   }),
 });
 const events: Record<string, string> = {
@@ -71,6 +71,7 @@ const operations: Record<string, string> = {
   collection_review: "全体補正",
   feature_flag: "Feature Flag",
   tenant_settings: "組織設定",
+  gateway_settings: "AI Gateway設定",
   devkit_gateway_settings: "開発用Gateway設定",
   membership_settings: "ユーザー設定",
 };
@@ -98,6 +99,7 @@ const failureReasons: Record<string, string> = {
   gateway_http_error: "GatewayからHTTPエラーが返りました",
   usage_limit: "Gatewayの使用量上限（種類未記録）",
   development_limit: "開発用Gatewayのリクエスト回数上限",
+  gateway_settings_unavailable: "Gateway設定を取得できませんでした",
   development_settings_unavailable: "開発用Gatewayの上限設定を取得できませんでした",
   invalid_development_signature: "開発用Gatewayが上限値の署名を確認できませんでした",
   gateway_monthly_cost: "Gatewayの月額費用上限",
@@ -309,7 +311,7 @@ export function AiAuditPage() {
 
   return (
     <AdminFrame title="AI監査ログ">
-      {!org && query.data?.meta.devkit_gateway_settings && <DevkitGatewaySettings />}
+      {!org && query.data?.meta.gateway_settings && <GatewaySettings />}
       <AdminSearch
         fields={[
           {
