@@ -37,6 +37,9 @@ const mocks = vi.hoisted(() => ({
   queueAudioJobs: vi.fn(),
   completeBrowserVad: vi.fn(),
   detectBrowserSpeech: vi.fn(),
+  transcribeInBrowser: vi.fn(),
+  fetchDriveAudioAnalyses: vi.fn(),
+  requestDriveAudioAnalysis: vi.fn(),
   retryAudioCollection: vi.fn(),
   transitionBrowserRun: vi.fn(),
   fetchDriveItem: vi.fn(),
@@ -114,9 +117,24 @@ vi.mock("../aiMaterials/browserVad", () => ({
   detectBrowserSpeech: mocks.detectBrowserSpeech,
 }));
 
+vi.mock("../aiMaterials/browserTranscription", async (original) => ({
+  ...(await original<typeof import("../aiMaterials/browserTranscription")>()),
+  transcribeInBrowser: mocks.transcribeInBrowser,
+}));
+
+vi.mock("../aiMaterials/driveAudioAnalysisApi", async (original) => ({
+  ...(await original<typeof import("../aiMaterials/driveAudioAnalysisApi")>()),
+  fetchDriveAudioAnalyses: mocks.fetchDriveAudioAnalyses,
+  requestDriveAudioAnalysis: mocks.requestDriveAudioAnalysis,
+}));
+
 describe("DrivePage drag and drop upload", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.fetchDriveAudioAnalyses.mockResolvedValue({
+      data: [],
+      available: { browser_transcription: true },
+    });
     mocks.fetchDriveItems.mockResolvedValue([]);
     mocks.fetchDriveItem.mockResolvedValue({
       id: 42,
@@ -2007,6 +2025,7 @@ describe("DrivePage drag and drop upload", () => {
       "pause",
       expect.any(String),
       undefined,
+      expect.any(AbortSignal),
     );
     expect(mocks.completeBrowserVad).not.toHaveBeenCalled();
     expect(await within(panel).findByText("中断中")).toBeVisible();
@@ -2019,6 +2038,140 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(screen.getByRole("button", { name: "AI素材整理の進捗を表示" }));
     expect(screen.getByRole("button", { name: "処理を再開" })).toBeVisible();
   });
+
+  it.each([true, false])(
+    "resumes only unfinished segments after failure (pause acknowledged: %s)",
+    async (pauseAcknowledged) => {
+      const job = {
+        id: 125,
+        source_id: 45,
+        source_name: "再開する音声",
+        state: "completed",
+        generated_count: 2,
+        transcribed_count: 1,
+        analysis_running: true,
+        browser_run_state: "active",
+        processing_options: { transcription: "browser", gemini: true },
+      };
+      const saved = { transcription_state: "succeeded", summary_state: "queued" };
+      const segments = [
+        { id: 1, drive_item_id: 51, start_ms: 0, end_ms: 1000, analysis: saved },
+        { id: 2, drive_item_id: 52, start_ms: 1000, end_ms: 2000, analysis: null },
+      ];
+      mocks.fetchAudioJobs.mockResolvedValue([job]);
+      mocks.fetchDriveAudioAnalyses.mockResolvedValue({
+        data: segments,
+        available: { browser_transcription: true },
+      });
+      mocks.transitionBrowserRun.mockImplementation((_org, _id, action: string) => {
+        if (action === "pause" && !pauseAcknowledged)
+          return Promise.reject(new Error("通信が切断されました。"));
+        const updated = {
+          ...job,
+          browser_run_state: action === "pause" ? "interrupted" : "active",
+        };
+        mocks.fetchAudioJobs.mockResolvedValue([updated]);
+        return Promise.resolve(updated);
+      });
+      const result = { transcription: "再開後の文字起こし" };
+      const savedAfterResume = { ...saved, ...result };
+      let rejectInference: ((error: Error) => void) | undefined;
+      mocks.transcribeInBrowser
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              rejectInference = reject;
+            }),
+        )
+        .mockResolvedValueOnce(result);
+      mocks.requestDriveAudioAnalysis.mockImplementationOnce(() => {
+        mocks.fetchAudioJobs.mockResolvedValue([
+          {
+            ...job,
+            transcribed_count: 2,
+            analysis_running: false,
+            browser_run_state: null,
+          },
+        ]);
+        mocks.fetchDriveAudioAnalyses.mockResolvedValue({
+          data: [segments[0], { ...segments[1], analysis: savedAfterResume }],
+          available: { browser_transcription: true },
+        });
+        return Promise.resolve(savedAfterResume);
+      });
+
+      const { queryClient } = renderDrivePage("/organizations/13/drive");
+      queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+        audio_organizing: { ...job.processing_options, detection: "silence" },
+      });
+      const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+      fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
+      expect(
+        await within(panel).findByText("ブラウザ処理の状態を確認中"),
+      ).toBeVisible();
+      expect(mocks.transcribeInBrowser).not.toHaveBeenCalled();
+      expect(
+        within(panel).queryByRole("button", { name: "中断" }),
+      ).not.toBeInTheDocument();
+      mocks.fetchAudioJobs.mockResolvedValue([
+        { ...job, browser_run_state: "interrupted" },
+      ]);
+      await act(() =>
+        queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+      );
+      const resume = await within(panel).findByRole("button", { name: "処理を再開" });
+      expect(mocks.transcribeInBrowser).not.toHaveBeenCalled();
+      fireEvent.click(resume);
+
+      expect(await within(panel).findByRole("button", { name: "中断" })).toBeVisible();
+      await waitFor(() => expect(rejectInference).toBeDefined());
+      act(() => rejectInference?.(new Error("端末の推論に失敗しました。")));
+      expect(
+        await within(panel).findByText(/端末の推論に失敗しました。/),
+      ).toBeVisible();
+      if (!pauseAcknowledged) {
+        expect(
+          await within(panel).findByText(/中断状態をサーバーで確認しています。/),
+        ).toBeVisible();
+        expect(
+          within(panel).queryByRole("button", { name: "処理を再開" }),
+        ).not.toBeInTheDocument();
+        mocks.fetchAudioJobs.mockResolvedValue([
+          { ...job, browser_run_state: "interrupted" },
+        ]);
+        await act(() =>
+          queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+        );
+      }
+      const resumeAfterFailure = await within(panel).findByRole("button", {
+        name: "処理を再開",
+      });
+      const lease: unknown = mocks.transitionBrowserRun.mock.calls[0]?.[3];
+      expect(mocks.transitionBrowserRun).toHaveBeenCalledWith(
+        13,
+        125,
+        "pause",
+        lease,
+        undefined,
+        expect.any(AbortSignal),
+      );
+      expect(mocks.transcribeInBrowser).toHaveBeenCalledTimes(1);
+      fireEvent.click(resumeAfterFailure);
+      await waitFor(() =>
+        expect(mocks.requestDriveAudioAnalysis).toHaveBeenCalledWith(
+          13,
+          125,
+          expect.objectContaining({ segment_id: 2, ...result }),
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(
+        mocks.transcribeInBrowser.mock.calls.map((call: unknown[]) => call[1]),
+      ).toEqual([52, 52]);
+      expect(mocks.queueAudioJobs).not.toHaveBeenCalled();
+      expect(mocks.detectBrowserSpeech).not.toHaveBeenCalled();
+    },
+  );
 
   it("waits for the prepared source folder before starting browser speech detection", async () => {
     mocks.fetchDriveItems.mockResolvedValue([
@@ -2093,6 +2246,7 @@ describe("DrivePage drag and drop upload", () => {
         99,
         result,
         expect.any(String),
+        expect.any(AbortSignal),
       ),
     );
     expect(mocks.detectBrowserSpeech).toHaveBeenCalledExactlyOnceWith(

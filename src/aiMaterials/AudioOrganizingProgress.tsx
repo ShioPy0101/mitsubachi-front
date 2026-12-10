@@ -128,6 +128,8 @@ export function AudioOrganizingProgress({
     actualModes,
     options,
     interruptibleIds,
+    activeBrowserJobId,
+    unmanagedBrowserIds,
     transition,
     changingRun,
   } = controller;
@@ -173,7 +175,10 @@ export function AudioOrganizingProgress({
   const expanded = visibility === "expanded";
   const entries = jobs.map((job) => ({
     job,
-    running: audioJobActive(job) && !localFailures[job.id],
+    running:
+      audioJobActive(job) &&
+      !localFailures[job.id] &&
+      !unmanagedBrowserIds.includes(job.id),
   }));
   const completed = entries.filter(
     ({ job, running }) =>
@@ -255,12 +260,18 @@ export function AudioOrganizingProgress({
               const interrupted = job.browser_run_state === "interrupted";
               const ended = job.browser_run_state === "ended";
               const interruptible = interruptibleIds.includes(job.id);
+              const processingHere = running && activeBrowserJobId === job.id;
+              const waitingForBrowser =
+                job.browser_run_state === "active" && !interruptible;
               const failedDetection = job.error_code === "browser_vad_failed";
+              const unmanaged = unmanagedBrowserIds.includes(job.id);
               const failure =
                 localFailures[job.id] ??
-                (failedDetection
-                  ? "端末で発話区間を検出できませんでした。"
-                  : undefined);
+                (unmanaged
+                  ? "ブラウザ処理の実行状態を取得できませんでした。"
+                  : failedDetection
+                    ? "端末で発話区間を検出できませんでした。"
+                    : undefined);
               const collectionFailure = job.collection_review?.state === "failed";
               const empty =
                 job.state === "completed" && (job.generated_count ?? 0) === 0;
@@ -284,12 +295,15 @@ export function AudioOrganizingProgress({
                       <span>中断中</span>
                     ) : ended ? (
                       <span>終了</span>
-                    ) : job.state === "queued" ||
-                      (running &&
-                        interruptible &&
-                        activeSegment?.jobId !== job.id &&
-                        !detecting &&
-                        job.state === "completed") ? (
+                    ) : failed && !running ? (
+                      <span>失敗</span>
+                    ) : processingHere ? (
+                      <span>処理中</span>
+                    ) : waitingForBrowser && running ? (
+                      <span>ブラウザ処理の状態を確認中</span>
+                    ) : running &&
+                      (job.state === "queued" ||
+                        (interruptible && job.state === "completed")) ? (
                       <span>待機中</span>
                     ) : running ? (
                       <span>処理中</span>
@@ -386,20 +400,25 @@ export function AudioOrganizingProgress({
                         処理を終了
                       </Button>
                     )}
-                    {failed && !interrupted && !ended && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => retry(job)}
-                      >
-                        {collectionFailure
-                          ? "全体補正を再試行"
-                          : failedDetection
-                            ? "発話検出を再試行"
-                            : "再試行"}
-                      </Button>
-                    )}
+                    {failed &&
+                      !interrupted &&
+                      !ended &&
+                      !unmanaged &&
+                      (!localFailures[job.id] ||
+                        job.browser_run_state !== "active") && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => retry(job)}
+                        >
+                          {collectionFailure
+                            ? "全体補正を再試行"
+                            : failedDetection
+                              ? "発話検出を再試行"
+                              : "再試行"}
+                        </Button>
+                      )}
                   </div>
                   <AudioSteps
                     job={job}
