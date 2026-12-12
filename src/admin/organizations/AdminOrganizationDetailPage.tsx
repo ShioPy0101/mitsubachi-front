@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { adminKeys, fetchOrganization } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
+import { AudioSplitOrganizationSettings } from "./AudioSplitOrganizationSettings";
 import { formatDateTime } from "../components/logFormat";
 
 export function AdminOrganizationDetailPage() {
@@ -56,7 +57,7 @@ export function AdminOrganizationDetailPage() {
                 <div className="toolbar">
                   <Link
                     className="button button-secondary"
-                    to={`/system-admin/users${organizationFilter}`}
+                    to={`/system-admin/organizations/${id}/members`}
                   >
                     所属ユーザーを表示
                   </Link>
@@ -83,6 +84,7 @@ export function AdminOrganizationDetailPage() {
                 </div>
               </section>
             </div>
+            <AudioSplitOrganizationSettings organizationId={organization.id} />
           </AdminFrame>
         );
       }}
