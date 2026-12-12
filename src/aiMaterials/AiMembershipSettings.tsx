@@ -44,7 +44,7 @@ export function AiMembershipSettings({
         .data,
     onSuccess: (value) => {
       client.setQueryData(key, value);
-      void client.invalidateQueries({ queryKey: ["organization-feature-flags"] });
+      void client.invalidateQueries({ queryKey: ["organization-audio-preferences"] });
     },
     onError: (error) => toast.show({ tone: "danger", message: error.message }),
   });
