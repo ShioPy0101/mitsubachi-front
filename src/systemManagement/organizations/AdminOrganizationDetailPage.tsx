@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
 import { AudioOrganizationSettings } from "../../aiMaterials/AudioOrganizationSettings";
+import { organizationManagementPath } from "../../organizationManagement/paths";
 import { adminKeys, fetchOrganization } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
-import { formatDateTime } from "../components/logFormat";
+import { formatDateTime } from "../../components/auditFormat";
 
 export function AdminOrganizationDetailPage() {
   const id = Number(useParams().organizationId);
@@ -21,7 +22,14 @@ export function AdminOrganizationDetailPage() {
         return (
           <AdminFrame
             title={organization.name}
-            actions={<Link to="/system-admin/organizations">組織一覧へ戻る</Link>}
+            actions={
+              <>
+                <Link to={organizationManagementPath(organization.id)}>
+                  組織管理を開く
+                </Link>
+                <Link to="/system-admin/organizations">組織一覧へ戻る</Link>
+              </>
+            }
           >
             <div className="system-admin-grid">
               <section
@@ -80,6 +88,9 @@ export function AdminOrganizationDetailPage() {
                   </Link>
                   <Link to={`/system-admin/operation-logs${organizationFilter}`}>
                     操作履歴
+                  </Link>
+                  <Link to={`/system-admin/file-access-logs${organizationFilter}`}>
+                    ファイルアクセス履歴
                   </Link>
                 </div>
               </section>

@@ -10,6 +10,8 @@ import { VerifyPage } from "../auth/VerifyPage";
 import { useAuth } from "../auth/useAuth";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ToastProvider } from "../components/ToastProvider";
+import { selectedOrganizationIdFor } from "../drive/organizationSelection";
+import { organizationManagementRoute } from "../organizationManagement/routes";
 import { DrivePage } from "../drive/DrivePage";
 import { EmailChangeVerifyPage } from "../EmailChangeVerifyPage";
 import { PublicSharePage } from "../externalShares/PublicSharePage";
@@ -68,6 +70,7 @@ const router = createBrowserRouter([
           { path: "/settings/group", element: <GroupDashboardPage /> },
         ],
       },
+      organizationManagementRoute,
       systemManagementRoute,
     ],
   },
@@ -94,7 +97,7 @@ export function App() {
 
 function NavigateToDrive() {
   const auth = useAuth();
-  const organizationId = auth.user?.memberships[0]?.organization.id;
+  const organizationId = selectedOrganizationIdFor("/", auth.user);
 
   return (
     <Navigate

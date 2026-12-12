@@ -16,10 +16,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
-import { canUseSystemAdmin } from "../auth/permissions";
+import { canManageOrganization, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
+import { selectedOrganizationIdFor } from "../drive/organizationSelection";
+import { organizationManagementHome } from "../organizationManagement/paths";
 import {
   applyColorMode,
   getInitialColorMode,
@@ -134,7 +136,7 @@ export function AppLayout() {
             {auth.user?.display_name ?? auth.user?.name ?? "未設定ユーザー"}
           </span>
           <span className="role-chip">
-            {selectedMembership?.role ?? auth.user?.role}
+            {canUseSystemAdmin(auth.user) ? "system_admin" : selectedMembership?.role}
           </span>
           <IconButton
             label={colorModeLabel}
@@ -250,6 +252,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           新しい組織に参加
         </NavLink>
       </div>
+      {canManageOrganization(auth.user) ? (
+        <div className="sidebar-section">
+          <NavLink to={organizationManagementHome} onClick={onNavigate}>
+            <Users size={18} aria-hidden="true" />
+            組織管理
+          </NavLink>
+        </div>
+      ) : null}
       {canUseSystemAdmin(auth.user) ? (
         <div className="sidebar-section">
           <NavLink to="/system-admin/dashboard" onClick={onNavigate}>
@@ -259,32 +269,5 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       ) : null}
     </nav>
-  );
-}
-
-function selectedOrganizationIdFor(
-  pathname: string,
-  user: ReturnType<typeof useAuth>["user"],
-) {
-  const match = /^\/organizations\/(\d+)/.exec(pathname);
-  if (match) return Number(match[1]);
-
-  const storedOrganizationId = Number(
-    window.localStorage.getItem("mitsubachi.currentOrganizationId"),
-  );
-  if (
-    Number.isFinite(storedOrganizationId) &&
-    user?.memberships.some(
-      (membership) =>
-        membership.status === "active" &&
-        membership.organization.id === storedOrganizationId,
-    )
-  ) {
-    return storedOrganizationId;
-  }
-
-  return (
-    user?.memberships.find((membership) => membership.status === "active")?.organization
-      .id ?? null
   );
 }
