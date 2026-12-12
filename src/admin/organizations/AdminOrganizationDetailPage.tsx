@@ -4,7 +4,6 @@ import { Link, useParams } from "react-router-dom";
 import { adminKeys, fetchOrganization } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
 import { AudioOrganizationSettings } from "../../aiMaterials/AudioOrganizationSettings";
-import { FeatureFlagSettings } from "../../featureFlags/FeatureFlagSettings";
 
 export function AdminOrganizationDetailPage() {
   const id = Number(useParams().organizationId);
@@ -52,10 +51,6 @@ export function AdminOrganizationDetailPage() {
               この組織に切り替えて共有ドライブを開く
             </Link>
             <AudioOrganizationSettings organizationId={organization.id} />
-            <FeatureFlagSettings
-              organizationId={organization.id}
-              organizationName={organization.name}
-            />
           </div>
         )}
       </QueryState>
