@@ -1,0 +1,424 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import { z } from "zod";
+import { apiRequest } from "../../api/client";
+import {
+  AdminFrame,
+  AdminSearch,
+  PaginatedState,
+  adminQueryString,
+} from "../components/AdminScaffold";
+import { formatCompactDateTime } from "../components/logFormat";
+
+const providerPost = z.object({
+  destination: z.string(),
+  sent_at: z.string(),
+  gateway_request_id: z.string(),
+  provider_request_id: z.string().optional(),
+  status: z.number().nullable(),
+});
+const providerPostDetail = z.object({
+  data: z.array(providerPost.extend({ body: z.unknown() })),
+});
+
+const event = z.object({
+  id: z.number(),
+  created_at: z.string(),
+  organization_id: z.number().nullable(),
+  actor_user_id: z.number().nullable(),
+  audio_job_id: z.number().nullable(),
+  analysis_id: z.number().nullable(),
+  event: z.string(),
+  operation: z.string(),
+  details: z.record(z.string(), z.unknown()),
+  provider_posts: z.array(providerPost).optional(),
+});
+const response = z.object({
+  data: z.array(event),
+  meta: z.object({
+    current_page: z.number(),
+    per_page: z.number(),
+    total_count: z.number(),
+    total_pages: z.number(),
+  }),
+});
+const events: Record<string, string> = {
+  queued: "受付",
+  claimed: "実行開始",
+  saved: "端末の結果を保存",
+  provider_post: "外部API送信",
+  stage_saved: "補正段階の結果を保存",
+  completed: "完了",
+  failed: "失敗",
+  retry_scheduled: "再試行待ち",
+  interrupted: "異常中断",
+  usage_rejected: "使用量上限で拒否",
+  settings_updated: "設定変更",
+};
+const operations: Record<string, string> = {
+  split: "音声分割",
+  transcription: "クラウド文字起こし",
+  browser_transcription: "ブラウザ文字起こし",
+  summary: "クラウド補正・要約",
+  collection_review: "全体補正",
+  tenant_settings: "組織設定",
+  gateway_settings: "AI Gateway設定",
+  devkit_gateway_settings: "開発用Gateway設定",
+  membership_settings: "ユーザー設定",
+};
+
+const failureSources = {
+  mitsubachi: "Mitsubachi",
+  gateway: "AI Gateway",
+  gemini: "Gemini",
+  workers_ai: "Cloudflare Workers AI",
+} as const;
+const failureDetails = z.object({
+  failure_source: z.enum(["mitsubachi", "gateway", "gemini", "workers_ai"]),
+  failure_code: z.string(),
+  provider_status: z.number().optional(),
+  gateway_status: z.number().optional(),
+  gateway_request_id: z.string().optional(),
+  retry_attempt: z.number().optional(),
+  retry_delay_seconds: z.number().optional(),
+});
+const failureReasons: Record<string, string> = {
+  prepare_failed: "解析の準備に失敗",
+  save_failed: "解析結果の保存に失敗",
+  connection_failed: "Gatewayに接続できませんでした",
+  invalid_response: "Gatewayからの応答を読み取れませんでした",
+  gateway_http_error: "GatewayからHTTPエラーが返りました",
+  usage_limit: "Gatewayの使用量上限（種類未記録）",
+  development_limit: "開発用Gatewayのリクエスト回数上限",
+  gateway_settings_unavailable: "Gateway設定を取得できませんでした",
+  development_settings_unavailable: "開発用Gatewayの上限設定を取得できませんでした",
+  invalid_development_signature: "開発用Gatewayが上限値の署名を確認できませんでした",
+  gateway_monthly_cost: "Gatewayの月額費用上限",
+  gateway_daily_gemini_calls: "Gatewayのクラウド補正・要約の日次呼び出し回数上限",
+  gateway_daily_audio: "Gatewayの日次音声時間上限",
+  gateway_rate: "Gatewayの毎分リクエスト数上限",
+  gateway_concurrency: "Gatewayの同時実行数上限",
+  gateway_duplicate_request: "Gatewayで処理中のリクエストと重複",
+  provider_limit: "提供元のリクエスト制限",
+  provider_rpm_limit: "提供元の毎分リクエスト数上限（RPM）",
+  provider_error: "提供元で推論処理に失敗",
+  provider_invalid_request: "提供元がリクエスト内容を拒否",
+  invalid_provider_response: "提供元の応答が必要な形式を満たしませんでした",
+  provider_output_truncated: "提供元の出力上限に達し、補正結果が途中で切れました",
+  provider_invalid_json: "提供元の補正結果をJSONとして読み取れませんでした",
+  provider_invalid_review_items:
+    "提供元の補正結果に不足または制約を外れた項目がありました",
+  meter_unavailable: "Gatewayの利用制限を確認できませんでした",
+  inference_paused: "Gatewayの実行設定で推論が停止しています",
+  review_source_unavailable: "全体補正の対象区間を取得できませんでした",
+  review_invalid: "全体補正の区間または本文が検証条件を満たしませんでした",
+  review_checkpoint_failed: "全体補正の結果を保存できませんでした",
+  review_apply_rejected: "全体補正の反映条件を満たしませんでした",
+  review_apply_failed: "全体補正の結果を反映できませんでした",
+  review_timeout: "全体補正が時間内に完了しませんでした",
+  provider_safety_block: "提供元の安全性チェックで停止",
+  provider_timeout: "提供元の応答がタイムアウト",
+};
+
+function withoutProviderName(value: string) {
+  return value.replace(/gemini(?:-[a-z0-9.]+)*/gi, "クラウド補正");
+}
+
+const gatewayLimitSettings: Record<string, string> = {
+  gateway_monthly_cost: "MONTHLY_LIMIT_MICRO_USD",
+  gateway_daily_audio: "DAILY_AUDIO_MS_LIMIT",
+  gateway_daily_gemini_calls: "DAILY_GEMINI_CALL_LIMIT",
+};
+
+type FailureDetails = z.infer<typeof failureDetails>;
+function InferenceFailureDetail({
+  failure,
+  limit,
+}: {
+  failure: FailureDetails;
+  limit?: z.infer<typeof usageLimit>;
+}) {
+  const setting = gatewayLimitSettings[failure.failure_code];
+  return (
+    <>
+      <strong>{failureReasons[failure.failure_code] ?? "解析に失敗"}</strong>
+      {setting && <div>設定項目 {setting}</div>}
+      {failure.failure_code === "development_limit" && (
+        <div>開発用Gatewayの起動からの累計です。文字起こしとAI補正で共用します。</div>
+      )}
+      {limit && <UsageLimitDetail limit={limit} showTitle={false} />}
+      {failure.retry_attempt !== undefined &&
+        failure.retry_delay_seconds !== undefined && (
+          <div>
+            {failure.retry_delay_seconds}秒後に再試行（{failure.retry_attempt}回目）
+          </div>
+        )}
+      {failure.provider_status !== undefined ? (
+        <div>提供元 HTTP {failure.provider_status}</div>
+      ) : null}
+      {failure.gateway_status !== undefined ? (
+        <div>Gateway HTTP {failure.gateway_status}</div>
+      ) : null}
+      {failure.gateway_request_id ? (
+        <div>リクエストID {failure.gateway_request_id}</div>
+      ) : null}
+    </>
+  );
+}
+
+const usageLimit = z.object({
+  limit_scope: z.enum(["system", "organization", "membership"]),
+  limit_period: z.enum(["daily", "monthly", "process"]),
+  limit_unit: z.enum(["estimated_cost_micro_usd", "audio_ms", "request_count"]),
+  limit_maximum: z.number(),
+  limit_used: z.number().optional(),
+  limit_requested: z.number(),
+});
+
+function usageLimitTitle(limit: z.infer<typeof usageLimit>) {
+  const scope = {
+    system: "システム全体",
+    organization: "組織",
+    membership: "ユーザー",
+  }[limit.limit_scope];
+  const period = { daily: "日次", monthly: "月次", process: "起動後の累計" }[
+    limit.limit_period
+  ];
+  const measure = {
+    estimated_cost_micro_usd: "費用",
+    audio_ms: "音声時間",
+    request_count: "リクエスト回数",
+  }[limit.limit_unit];
+  return `${scope}の${period}${measure}上限`;
+}
+
+function UsageLimitDetail({
+  limit,
+  showTitle = true,
+}: {
+  limit: z.infer<typeof usageLimit>;
+  showTitle?: boolean;
+}) {
+  function amount(value: number) {
+    switch (limit.limit_unit) {
+      case "estimated_cost_micro_usd":
+        return `${(value / 1_000_000).toLocaleString("ja-JP", { maximumFractionDigits: 6 })} USD`;
+      case "audio_ms":
+        return `${(value / 1000).toLocaleString("ja-JP", { maximumFractionDigits: 3 })}秒`;
+      case "request_count":
+        return `${value.toLocaleString("ja-JP")}回`;
+    }
+  }
+
+  return (
+    <>
+      {showTitle && <strong>{usageLimitTitle(limit)}</strong>}
+      <div>
+        上限 {amount(limit.limit_maximum)}
+        {limit.limit_used === undefined
+          ? ""
+          : ` · 計上済み ${amount(limit.limit_used)}`}
+        {` · 今回の予約 ${amount(limit.limit_requested)}`}
+      </div>
+    </>
+  );
+}
+
+function ProviderPostCell({
+  path,
+  posts,
+}: {
+  path: string;
+  posts?: z.infer<typeof providerPost>[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const query = useQuery({
+    queryKey: ["ai-audit-provider-posts", path],
+    queryFn: async ({ signal }) =>
+      providerPostDetail.parse(await apiRequest(path, { signal })).data,
+    enabled: expanded,
+    gcTime: 0,
+  });
+  if (!posts?.length) return "—";
+
+  const statusLabel = (status: number | null) =>
+    status === null ? "応答なし" : `HTTP ${status}`;
+  const statuses = [...new Set(posts.map(({ status }) => statusLabel(status)))];
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {posts.length}件 · {statuses.join(" / ")}
+      </button>
+      {expanded && (
+        <>
+          {query.isPending && <p role="status">POSTの詳細を読み込み中</p>}
+          {query.isError && (
+            <p role="alert">
+              POSTの詳細を読み込めませんでした。
+              <button type="button" onClick={() => void query.refetch()}>
+                再試行
+              </button>
+            </p>
+          )}
+          {query.data?.map((post, index) => (
+            <div className="ai-audit-post" key={index}>
+              <strong>
+                POST {index + 1} · {statusLabel(post.status)}
+              </strong>
+              <div>{post.destination}</div>
+              <div>
+                送信時刻 <time dateTime={post.sent_at}>{post.sent_at}</time>
+              </div>
+              <div>GatewayリクエストID {post.gateway_request_id}</div>
+              {post.provider_request_id && (
+                <div>提供元リクエストID {post.provider_request_id}</div>
+              )}
+              <pre aria-label={`POST ${index + 1} の送信本文`} tabIndex={0}>
+                {JSON.stringify(post.body, null, 2)}
+              </pre>
+            </div>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+export function AiAuditPage() {
+  const [params] = useSearchParams();
+  const filters = adminQueryString(params);
+  const path = "/api/v1/system_admin/ai_audit_events";
+  const query = useQuery({
+    queryKey: ["ai-audit", filters],
+    queryFn: async () => response.parse(await apiRequest(path + filters)),
+  });
+
+  return (
+    <AdminFrame title="AI監査ログ">
+      <AdminSearch
+        fields={[
+          {
+            name: "event",
+            label: "結果",
+            options: Object.entries(events).map(([value, label]) => ({ value, label })),
+          },
+          { name: "organization_id", label: "組織ID" },
+          { name: "audio_job_id", label: "音声ジョブID" },
+        ]}
+      />
+      <PaginatedState query={query}>
+        {({ data }) => (
+          <div
+            className="operation-log-table-wrapper"
+            role="region"
+            aria-label="AI監査ログ一覧"
+            tabIndex={0}
+          >
+            <table className="admin-table">
+              <caption>AI監査ログ一覧</caption>
+              <thead>
+                <tr>
+                  <th>発生日時</th>
+                  <th>組織ID</th>
+                  <th>ユーザーID</th>
+                  <th>操作</th>
+                  <th>結果</th>
+                  <th>発生元</th>
+                  <th>ジョブID</th>
+                  <th>解析ID</th>
+                  <th>外部APIへのPOST</th>
+                  <th>詳細</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.map((row) => {
+                  const failure = failureDetails.safeParse(row.details);
+                  const configuredLimit = usageLimit.safeParse(row.details);
+                  const budgetRejection =
+                    configuredLimit.success ||
+                    (!failure.success &&
+                      (row.event === "usage_rejected" ||
+                        row.details.reason === "analysis_limit"));
+                  const rejectionLabel =
+                    row.event === "usage_rejected" || budgetRejection
+                      ? failure.success
+                        ? (failureReasons[failure.data.failure_code] ??
+                          "使用量上限（種類未記録）")
+                        : configuredLimit.success
+                          ? usageLimitTitle(configuredLimit.data)
+                          : "使用量上限（種類未記録）"
+                      : undefined;
+                  return (
+                    <tr key={row.id}>
+                      <td>{formatCompactDateTime(row.created_at)}</td>
+                      <td>{row.organization_id ?? "—"}</td>
+                      <td>{row.actor_user_id ?? "—"}</td>
+                      <td>
+                        {operations[row.operation] ??
+                          withoutProviderName(row.operation)}
+                      </td>
+                      <td>
+                        {rejectionLabel ??
+                          events[row.event] ??
+                          withoutProviderName(row.event)}
+                      </td>
+                      <td>
+                        {failure.success
+                          ? failureSources[failure.data.failure_source]
+                          : typeof row.details.execution_mode === "string"
+                            ? "ブラウザ"
+                            : budgetRejection
+                              ? "Mitsubachi"
+                              : row.event === "failed"
+                                ? "未記録"
+                                : "—"}
+                      </td>
+                      <td>{row.audio_job_id ?? "—"}</td>
+                      <td>{row.analysis_id ?? "—"}</td>
+                      <td>
+                        <ProviderPostCell
+                          path={`${path}/${row.id}`}
+                          posts={row.provider_posts}
+                        />
+                      </td>
+                      <td>
+                        {failure.success ? (
+                          <InferenceFailureDetail
+                            failure={failure.data}
+                            limit={
+                              configuredLimit.success ? configuredLimit.data : undefined
+                            }
+                          />
+                        ) : configuredLimit.success ? (
+                          <UsageLimitDetail limit={configuredLimit.data} />
+                        ) : budgetRejection ? (
+                          "拒否時の上限種別は未記録です"
+                        ) : Object.keys(row.details).length ? (
+                          <details>
+                            <summary>詳細</summary>
+                            <pre>
+                              {withoutProviderName(
+                                JSON.stringify(row.details, null, 2),
+                              )}
+                            </pre>
+                          </details>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </PaginatedState>
+    </AdminFrame>
+  );
+}

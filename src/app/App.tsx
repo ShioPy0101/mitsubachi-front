@@ -2,6 +2,7 @@ import { Navigate, RouterProvider, createBrowserRouter } from "react-router-dom"
 
 import { QueryClientProvider } from "@tanstack/react-query";
 
+import { AiAuditPage } from "../admin/ai-audit/AiAuditPage";
 import { createAppQueryClient } from "../api/queryClient";
 import { DriveItemAccessLogDetailPage } from "../admin/drive-item-access-logs/DriveItemAccessLogDetailPage";
 import { DriveItemAccessLogsPage } from "../admin/drive-item-access-logs/DriveItemAccessLogsPage";
@@ -149,6 +150,7 @@ const router = createBrowserRouter([
                 element: <DriveItemAccessLogDetailPage />,
               },
               { path: "/system-admin/system-events", element: <SystemEventsPage /> },
+              { path: "/system-admin/ai-audit-logs", element: <AiAuditPage /> },
               { path: "/system-admin/upload-metrics", element: <UploadMetricsPage /> },
               {
                 path: "/system-admin/upload-metrics/:uploadSessionId",
