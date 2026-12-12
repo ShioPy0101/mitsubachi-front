@@ -47,6 +47,7 @@ export function AdminLayout() {
           >
             ログ・利用状況
           </NavLink>
+          <NavLink to="/system-admin/ai-gateway-settings">AI基盤設定</NavLink>
         </nav>
         {sectionLabel || activeLog ? (
           <nav className="admin-breadcrumbs" aria-label="パンくず">
