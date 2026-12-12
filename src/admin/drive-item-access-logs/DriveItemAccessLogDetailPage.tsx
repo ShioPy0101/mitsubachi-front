@@ -1,28 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchDriveItemAccessLog,
-} from "../api";
+import { adminKeys, adminUiPath, fetchDriveItemAccessLog } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
 import { formatDateTime } from "../components/logFormat";
 export function DriveItemAccessLogDetailPage() {
   const params = useParams();
   const id = Number(params.driveItemAccessLogId);
-  const organizationId = adminOrganizationIdFromParam(params.organizationId);
   const query = useQuery({
-    queryKey: adminKeys.driveItemAccessLog(organizationId, id),
-    queryFn: () => fetchDriveItemAccessLog(id, organizationId),
+    queryKey: adminKeys.driveItemAccessLog(id),
+    queryFn: () => fetchDriveItemAccessLog(id),
     enabled: Number.isFinite(id),
   });
   return (
     <AdminFrame
       title="ファイルアクセス履歴詳細"
-      actions={
-        <Link to={adminUiPath(organizationId, "/file-access-logs")}>一覧へ戻る</Link>
-      }
+      actions={<Link to={adminUiPath("/file-access-logs")}>一覧へ戻る</Link>}
     >
       <QueryState query={query}>
         {(log) => (

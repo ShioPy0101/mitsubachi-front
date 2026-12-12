@@ -16,7 +16,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
-import { canUseAdmin, canUseSystemAdmin } from "../auth/permissions";
+import { canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
@@ -222,12 +222,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const groupPath = organizationId
     ? `/organizations/${organizationId}/settings/group`
     : "/settings/group";
-  const currentMembership = auth.user?.memberships.find(
-    (membership) => membership.organization.id === organizationId,
-  );
-  const canManageCurrentOrganization =
-    currentMembership?.role === "organization_admin" ||
-    auth.user?.role === "system_admin";
   return (
     <nav className="sidebar" aria-label="メインナビゲーション">
       <div className="sidebar-section">
@@ -255,38 +249,12 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <PlusCircle size={18} aria-hidden="true" />
           新しい組織に参加
         </NavLink>
-        {canManageCurrentOrganization && canUseAdmin(auth.user, organizationId) ? (
-          <NavLink
-            to={
-              organizationId
-                ? `/organizations/${organizationId}/admin/dashboard`
-                : "/system-admin/dashboard"
-            }
-            onClick={onNavigate}
-          >
-            <Shield size={18} aria-hidden="true" />
-            組織管理
-          </NavLink>
-        ) : null}
       </div>
       {canUseSystemAdmin(auth.user) ? (
         <div className="sidebar-section">
-          <p className="sidebar-section-title">システム管理</p>
           <NavLink to="/system-admin/dashboard" onClick={onNavigate}>
             <Shield size={18} aria-hidden="true" />
-            ダッシュボード
-          </NavLink>
-          <NavLink to="/system-admin/organizations" onClick={onNavigate}>
-            組織
-          </NavLink>
-          <NavLink to="/system-admin/users" onClick={onNavigate}>
-            ユーザー
-          </NavLink>
-          <NavLink to="/system-admin/drive-items" onClick={onNavigate}>
-            ファイル
-          </NavLink>
-          <NavLink to="/system-admin/operation-logs" onClick={onNavigate}>
-            操作履歴
+            システム管理
           </NavLink>
         </div>
       ) : null}

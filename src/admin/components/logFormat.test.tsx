@@ -66,9 +66,7 @@ describe("log format helpers", () => {
   });
 
   it("generates system and organization admin target links separately", () => {
-    expect(targetHref("User", 10, null)).toBe("/system-admin/users/10");
-    expect(targetHref("User", 10, 7)).toBe("/organizations/7/admin/users/10");
-    expect(targetHref("Organization", 7, null)).toBe("/system-admin/organizations/7");
-    expect(targetHref("Organization", 7, 7)).toBeNull();
+    expect(targetHref("User", 10)).toBe("/system-admin/users/10");
+    expect(targetHref("Organization", 7)).toBe("/system-admin/organizations/7");
   });
 });

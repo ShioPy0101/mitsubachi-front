@@ -1,11 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchDriveItemAccessLogs,
-} from "../api";
+import { Link, useSearchParams } from "react-router-dom";
+import { adminKeys, adminUiPath, fetchDriveItemAccessLogs } from "../api";
 import {
   AdminFrame,
   AdminSearch,
@@ -23,20 +18,17 @@ const actionLabels: Record<string, string> = {
 };
 export function DriveItemAccessLogsPage() {
   const [params] = useSearchParams();
-  const organizationId = adminOrganizationIdFromParam(useParams().organizationId);
   const queryString = adminQueryString(params);
   const query = useQuery({
-    queryKey: adminKeys.driveItemAccessLogs(organizationId, queryString),
-    queryFn: () => fetchDriveItemAccessLogs(queryString, organizationId),
+    queryKey: adminKeys.driveItemAccessLogs(queryString),
+    queryFn: () => fetchDriveItemAccessLogs(queryString),
   });
   return (
     <AdminFrame title="ファイルアクセス履歴">
       <AdminSearch
         busy={query.isFetching}
         fields={[
-          ...(organizationId === null
-            ? [{ name: "organization_id", label: "Organization" }]
-            : []),
+          { name: "organization_id", label: "Organization" },
           { name: "user_id", label: "ユーザーID" },
           { name: "external_share_id", label: "外部共有ID" },
           { name: "action", label: "アクセス種別" },
@@ -113,12 +105,7 @@ export function DriveItemAccessLogsPage() {
                       </td>
                       <td className="access-log-nowrap">{log.ip_address ?? "—"}</td>
                       <td>
-                        <Link
-                          to={adminUiPath(
-                            organizationId,
-                            `/file-access-logs/${log.id}`,
-                          )}
-                        >
+                        <Link to={adminUiPath(`/file-access-logs/${log.id}`)}>
                           詳細
                         </Link>
                       </td>

@@ -11,6 +11,7 @@ import { SystemEventDetailPage } from "../admin/system-events/SystemEventDetailP
 import { SystemEventsPage } from "../admin/system-events/SystemEventsPage";
 import { UploadMetricsPage } from "../admin/upload-metrics/UploadMetricsPage";
 import { UploadMetricDetailPage } from "../admin/upload-metrics/UploadMetricDetailPage";
+import { AdminMonitoringPage } from "../admin/components/AdminMonitoringPage";
 import { AdminLayout } from "../admin/components/AdminScaffold";
 import { AdminDashboardPage } from "../admin/dashboard/AdminDashboardPage";
 import { AdminDriveItemDetailPage } from "../admin/drive-items/AdminDriveItemDetailPage";
@@ -88,65 +89,14 @@ const router = createBrowserRouter([
         ],
       },
       {
-        element: <RequireAuth admin />,
+        element: <RequireAuth system />,
         children: [
           {
             element: <AdminLayout />,
             children: [
-              {
-                path: "/organizations/:organizationId/admin",
-                element: <Navigate to="dashboard" replace />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/dashboard",
-                element: <AdminDashboardPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/users",
-                element: <AdminUsersPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/users/:userId/edit",
-                element: <AdminUserEditPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/users/:userId",
-                element: <AdminUserDetailPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/drive-items",
-                element: <AdminDriveItemsPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/drive-items/:driveItemId",
-                element: <AdminDriveItemDetailPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/operation-logs",
-                element: <OperationLogsPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/operation-logs/:operationLogId",
-                element: <OperationLogDetailPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/file-access-logs",
-                element: <DriveItemAccessLogsPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/file-access-logs/:driveItemAccessLogId",
-                element: <DriveItemAccessLogDetailPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/system-events",
-                element: <SystemEventsPage />,
-              },
-              {
-                path: "/organizations/:organizationId/admin/system-events/:systemEventId",
-                element: <SystemEventDetailPage />,
-              },
               { path: "/admin", element: <Navigate to="/system-admin" replace /> },
               { path: "/system-admin", element: <Navigate to="dashboard" replace /> },
+              { path: "/system-admin/monitoring", element: <AdminMonitoringPage /> },
               { path: "/system-admin/dashboard", element: <AdminDashboardPage /> },
               {
                 path: "/system-admin/organizations",

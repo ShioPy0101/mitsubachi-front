@@ -3,55 +3,89 @@ import { Link, useParams } from "react-router-dom";
 
 import { adminKeys, fetchOrganization } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
+import { formatDateTime } from "../components/logFormat";
 
 export function AdminOrganizationDetailPage() {
   const id = Number(useParams().organizationId);
   const query = useQuery({
     queryKey: adminKeys.organization(id),
     queryFn: () => fetchOrganization(id),
-    enabled: Number.isFinite(id),
+    enabled: Number.isSafeInteger(id) && id > 0,
   });
+
   return (
-    <AdminFrame
-      title="組織詳細"
-      actions={
-        <>
-          <Link to="/system-admin/organizations">一覧へ戻る</Link>
-          <Link to={`/system-admin/organizations/${id}/edit`}>編集</Link>
-          <Link to={`/system-admin/organizations/${id}/invites/new`}>
-            招待コードを発行
-          </Link>
-        </>
-      }
-    >
-      <QueryState query={query}>
-        {(organization) => (
-          <div className="system-admin-grid">
-            <DetailList
-              items={[
-                { label: "ID", value: organization.id },
-                { label: "Name", value: organization.name },
-                { label: "Users", value: organization.users_count },
-                { label: "DriveItems", value: organization.drive_items_count },
-                { label: "Storage", value: organization.storage_bytes },
-                { label: "Created", value: organization.created_at },
-              ]}
-            />
-            <Link
-              className="button button-secondary"
-              to={`/organizations/${organization.id}/drive`}
-              onClick={() => {
-                window.localStorage.setItem(
-                  "mitsubachi.currentOrganizationId",
-                  String(organization.id),
-                );
-              }}
-            >
-              この組織に切り替えて共有ドライブを開く
-            </Link>
-          </div>
-        )}
-      </QueryState>
-    </AdminFrame>
+    <QueryState query={query}>
+      {(organization) => {
+        const organizationFilter = `?organization_id=${organization.id}`;
+        return (
+          <AdminFrame
+            title={organization.name}
+            actions={<Link to="/system-admin/organizations">組織一覧へ戻る</Link>}
+          >
+            <div className="system-admin-grid">
+              <section
+                className="system-admin-panel"
+                aria-labelledby="organization-settings-title"
+              >
+                <h3 id="organization-settings-title">基本設定</h3>
+                <DetailList
+                  items={[
+                    { label: "組織ID", value: organization.id },
+                    { label: "説明", value: organization.description },
+                    {
+                      label: "作成日時",
+                      value: formatDateTime(organization.created_at),
+                    },
+                  ]}
+                />
+                <Link
+                  className="button button-secondary"
+                  to={`/system-admin/organizations/${id}/edit`}
+                >
+                  基本設定を編集
+                </Link>
+              </section>
+              <section
+                className="system-admin-panel"
+                aria-labelledby="organization-members-title"
+              >
+                <h3 id="organization-members-title">メンバー</h3>
+                <DetailList
+                  items={[{ label: "有効な所属数", value: organization.users_count }]}
+                />
+                <div className="toolbar">
+                  <Link
+                    className="button button-secondary"
+                    to={`/system-admin/users${organizationFilter}`}
+                  >
+                    所属ユーザーを表示
+                  </Link>
+                  <Link
+                    className="button button-primary"
+                    to={`/system-admin/organizations/${id}/invites/new`}
+                  >
+                    招待コードを発行
+                  </Link>
+                </div>
+              </section>
+              <section
+                className="system-admin-panel"
+                aria-labelledby="organization-files-title"
+              >
+                <h3 id="organization-files-title">ファイルと操作履歴</h3>
+                <div className="toolbar">
+                  <Link to={`/system-admin/drive-items${organizationFilter}`}>
+                    ファイル一覧
+                  </Link>
+                  <Link to={`/system-admin/operation-logs${organizationFilter}`}>
+                    操作履歴
+                  </Link>
+                </div>
+              </section>
+            </div>
+          </AdminFrame>
+        );
+      }}
+    </QueryState>
   );
 }

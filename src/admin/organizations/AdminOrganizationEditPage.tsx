@@ -38,7 +38,7 @@ export function AdminOrganizationEditPage() {
           <OrganizationEditForm
             organization={organization}
             isSaving={mutation.isPending}
-            onSave={(name) => mutation.mutate({ id, name })}
+            onSave={(name, description) => mutation.mutate({ id, name, description })}
           />
         )}
       </QueryState>
@@ -53,20 +53,28 @@ function OrganizationEditForm({
 }: {
   organization: AdminOrganization;
   isSaving: boolean;
-  onSave: (name: string) => void;
+  onSave: (name: string, description: string) => void;
 }) {
   const [name, setName] = useState(organization.name);
+  const [description, setDescription] = useState(organization.description ?? "");
   return (
     <form
       className="form-stack admin-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (name.trim()) onSave(name.trim());
+        if (name.trim()) onSave(name.trim(), description.trim());
       }}
     >
       <label className="field">
         <span>組織名</span>
         <input value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <label className="field">
+        <span>説明</span>
+        <textarea
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
       </label>
       <Button type="submit" loading={isSaving} disabled={!name.trim()}>
         保存
