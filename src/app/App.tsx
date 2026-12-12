@@ -2,6 +2,7 @@ import { Navigate, RouterProvider, createBrowserRouter } from "react-router-dom"
 
 import { QueryClientProvider } from "@tanstack/react-query";
 
+import { AiAuditPage } from "../admin/ai-audit/AiAuditPage";
 import { createAppQueryClient } from "../api/queryClient";
 import { DriveItemAccessLogDetailPage } from "../admin/drive-item-access-logs/DriveItemAccessLogDetailPage";
 import { DriveItemAccessLogsPage } from "../admin/drive-item-access-logs/DriveItemAccessLogsPage";
@@ -12,7 +13,6 @@ import { SystemEventsPage } from "../admin/system-events/SystemEventsPage";
 import { UploadMetricsPage } from "../admin/upload-metrics/UploadMetricsPage";
 import { UploadMetricDetailPage } from "../admin/upload-metrics/UploadMetricDetailPage";
 import { AdminMonitoringPage } from "../admin/components/AdminMonitoringPage";
-import { AiAuditPage } from "../admin/ai-audit/AiAuditPage";
 import { AdminLayout } from "../admin/components/AdminScaffold";
 import { AdminDashboardPage } from "../admin/dashboard/AdminDashboardPage";
 import { AdminDriveItemDetailPage } from "../admin/drive-items/AdminDriveItemDetailPage";
@@ -97,7 +97,6 @@ const router = createBrowserRouter([
             children: [
               { path: "/admin", element: <Navigate to="/system-admin" replace /> },
               { path: "/system-admin", element: <Navigate to="dashboard" replace /> },
-              { path: "/system-admin/ai-audit-logs", element: <AiAuditPage /> },
               { path: "/system-admin/monitoring", element: <AdminMonitoringPage /> },
               { path: "/system-admin/dashboard", element: <AdminDashboardPage /> },
               {
@@ -151,6 +150,7 @@ const router = createBrowserRouter([
                 element: <DriveItemAccessLogDetailPage />,
               },
               { path: "/system-admin/system-events", element: <SystemEventsPage /> },
+              { path: "/system-admin/ai-audit-logs", element: <AiAuditPage /> },
               { path: "/system-admin/upload-metrics", element: <UploadMetricsPage /> },
               {
                 path: "/system-admin/upload-metrics/:uploadSessionId",
