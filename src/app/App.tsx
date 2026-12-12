@@ -12,6 +12,7 @@ import { SystemEventsPage } from "../admin/system-events/SystemEventsPage";
 import { UploadMetricsPage } from "../admin/upload-metrics/UploadMetricsPage";
 import { UploadMetricDetailPage } from "../admin/upload-metrics/UploadMetricDetailPage";
 import { AdminMonitoringPage } from "../admin/components/AdminMonitoringPage";
+import { AiAuditPage } from "../admin/ai-audit/AiAuditPage";
 import { AdminLayout } from "../admin/components/AdminScaffold";
 import { AdminDashboardPage } from "../admin/dashboard/AdminDashboardPage";
 import { AdminDriveItemDetailPage } from "../admin/drive-items/AdminDriveItemDetailPage";
@@ -96,6 +97,7 @@ const router = createBrowserRouter([
             children: [
               { path: "/admin", element: <Navigate to="/system-admin" replace /> },
               { path: "/system-admin", element: <Navigate to="dashboard" replace /> },
+              { path: "/system-admin/ai-audit-logs", element: <AiAuditPage /> },
               { path: "/system-admin/monitoring", element: <AdminMonitoringPage /> },
               { path: "/system-admin/dashboard", element: <AdminDashboardPage /> },
               {
