@@ -17,6 +17,7 @@ import { AdminDashboardPage } from "../admin/dashboard/AdminDashboardPage";
 import { AdminDriveItemDetailPage } from "../admin/drive-items/AdminDriveItemDetailPage";
 import { AdminDriveItemsPage } from "../admin/drive-items/AdminDriveItemsPage";
 import { AdminOrganizationDetailPage } from "../admin/organizations/AdminOrganizationDetailPage";
+import { AdminOrganizationMembersPage } from "../admin/organizations/AdminOrganizationMembersPage";
 import { AdminOrganizationEditPage } from "../admin/organizations/AdminOrganizationEditPage";
 import { AdminOrganizationInviteNewPage } from "../admin/organizations/AdminOrganizationInviteNewPage";
 import { AdminOrganizationNewPage } from "../admin/organizations/AdminOrganizationNewPage";
@@ -109,6 +110,10 @@ const router = createBrowserRouter([
               {
                 path: "/system-admin/organizations/:organizationId/invites/new",
                 element: <AdminOrganizationInviteNewPage />,
+              },
+              {
+                path: "/system-admin/organizations/:organizationId/members",
+                element: <AdminOrganizationMembersPage />,
               },
               {
                 path: "/system-admin/organizations/:organizationId/edit",
