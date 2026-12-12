@@ -10,7 +10,7 @@ import {
 } from "../api/schemas";
 
 export const adminKeys = {
-  all: ["admin"] as const,
+  all: ["system-management"] as const,
   dashboard: () => [...adminKeys.all, "dashboard"] as const,
   organizations: (query: string) => [...adminKeys.all, "organizations", query] as const,
   organization: (id: number) => [...adminKeys.all, "organizations", id] as const,
