@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
+import { authKeys } from "../../auth/api";
+import { groupKeys } from "../../groupApi";
+import { organizationManagementKeys } from "../../organizationManagement/api";
 import { Button } from "../../components/Button";
 import { useToast } from "../../components/ToastProvider";
 import {
@@ -10,7 +13,8 @@ import {
   updateOrganization,
   type AdminOrganization,
 } from "../api";
-import { AdminFrame, QueryState, errorMessage } from "../components/AdminScaffold";
+import { AdminFrame, QueryState } from "../components/AdminScaffold";
+import { errorMessage } from "../../api/errors";
 
 export function AdminOrganizationEditPage() {
   const id = Number(useParams().organizationId);
@@ -25,7 +29,12 @@ export function AdminOrganizationEditPage() {
   const mutation = useMutation({
     mutationFn: updateOrganization,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: adminKeys.organization(id) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.all }),
+        queryClient.invalidateQueries({ queryKey: organizationManagementKeys.all }),
+        queryClient.invalidateQueries({ queryKey: groupKeys.detail(id) }),
+        queryClient.invalidateQueries({ queryKey: authKeys.me }),
+      ]);
       toast.show({ tone: "success", message: "組織を更新しました。" });
       void navigate(`/system-admin/organizations/${id}`, { replace: true });
     },
