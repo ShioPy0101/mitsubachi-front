@@ -20,6 +20,7 @@ const fixtureUser = {
   role: "member",
   system_admin: false,
   suspended: false,
+  organization: null,
   memberships: [],
 } satisfies CurrentUser;
 const meta = { current_page: 1, per_page: 20, total_pages: 1, total_count: 1 };
