@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
+import { AudioOrganizationSettings } from "../../aiMaterials/AudioOrganizationSettings";
 import { adminKeys, fetchOrganization } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
-import { AudioSplitOrganizationSettings } from "./AudioSplitOrganizationSettings";
 import { formatDateTime } from "../components/logFormat";
 
 export function AdminOrganizationDetailPage() {
@@ -84,7 +84,7 @@ export function AdminOrganizationDetailPage() {
                 </div>
               </section>
             </div>
-            <AudioSplitOrganizationSettings organizationId={organization.id} />
+            <AudioOrganizationSettings organizationId={organization.id} />
           </AdminFrame>
         );
       }}

@@ -5,15 +5,17 @@ import { apiRequest } from "../api/client";
 import { useToast } from "../components/ToastProvider";
 
 const fields = {
-  enabled: "音声素材の利用",
+  enabled: "AI素材管理の利用",
   can_upload: "音声アップロード",
   can_split: "音声分割",
+  can_analyze: "AI解析",
 };
 type Permission = keyof typeof fields;
 const permissions = z.object({
   enabled: z.boolean(),
   can_upload: z.boolean(),
   can_split: z.boolean(),
+  can_analyze: z.boolean(),
 });
 const schema = z.object({ data: z.object({ permissions, available: permissions }) });
 
@@ -45,7 +47,7 @@ export function AiMembershipSettings({
 
   return (
     <section className="admin-section" aria-labelledby="ai-membership-title">
-      <h2 id="ai-membership-title">音声素材の利用権限</h2>
+      <h2 id="ai-membership-title">AI素材管理の利用権限</h2>
       <QueryState query={query}>
         {({ permissions: current, available }) => (
           <fieldset disabled={update.isPending}>
