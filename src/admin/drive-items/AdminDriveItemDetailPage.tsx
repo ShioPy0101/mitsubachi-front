@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
+import { canUseSystemAdmin } from "../../auth/permissions";
 import { useAuth } from "../../auth/useAuth";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -11,7 +12,6 @@ import {
   adminDriveItemPreviewUrl,
   adminDriveItemStreamUrl,
   adminKeys,
-  adminOrganizationIdFromParam,
   adminUiPath,
   type AdminDriveItem,
   deleteAdminDriveItem,
@@ -30,28 +30,25 @@ import { formatCompactDateTime } from "../components/logFormat";
 export function AdminDriveItemDetailPage() {
   const params = useParams();
   const id = Number(params.driveItemId);
-  const organizationId = adminOrganizationIdFromParam(params.organizationId);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false);
   const auth = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: adminKeys.driveItem(organizationId, id),
-    queryFn: () => fetchAdminDriveItem(id, organizationId),
+    queryKey: adminKeys.driveItem(id),
+    queryFn: () => fetchAdminDriveItem(id),
     enabled: Number.isFinite(id),
   });
   const mutation = useMutation({
     mutationFn: () =>
-      query.data?.deleted_at
-        ? restoreAdminDriveItem(id, organizationId)
-        : deleteAdminDriveItem(id, organizationId),
+      query.data?.deleted_at ? restoreAdminDriveItem(id) : deleteAdminDriveItem(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: adminKeys.driveItem(organizationId, id),
+        queryKey: adminKeys.driveItem(id),
       });
       await queryClient.invalidateQueries({
-        queryKey: adminKeys.driveItems(organizationId, ""),
+        queryKey: adminKeys.driveItems(""),
       });
       setConfirmOpen(false);
       toast.show({ tone: "success", message: "ファイル状態を更新しました。" });
@@ -59,13 +56,13 @@ export function AdminDriveItemDetailPage() {
     onError: (error) => toast.show({ tone: "danger", message: errorMessage(error) }),
   });
   const purgeMutation = useMutation({
-    mutationFn: () => purgeAdminDriveItem(id, organizationId),
+    mutationFn: () => purgeAdminDriveItem(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: adminKeys.driveItem(organizationId, id),
+        queryKey: adminKeys.driveItem(id),
       });
       await queryClient.invalidateQueries({
-        queryKey: adminKeys.driveItems(organizationId, ""),
+        queryKey: adminKeys.driveItems(""),
       });
       setPurgeConfirmOpen(false);
       toast.show({ tone: "success", message: "ファイルを完全削除しました。" });
@@ -75,7 +72,7 @@ export function AdminDriveItemDetailPage() {
   return (
     <AdminFrame
       title="ファイル詳細"
-      actions={<Link to={adminUiPath(organizationId, "/drive-items")}>一覧へ戻る</Link>}
+      actions={<Link to={adminUiPath("/drive-items")}>一覧へ戻る</Link>}
     >
       <QueryState query={query}>
         {(item) => (
@@ -113,9 +110,9 @@ export function AdminDriveItemDetailPage() {
             >
               {item.deleted_at ? "復元" : "削除"}
             </Button>
-            {auth.user?.role === "system_admin" ? (
+            {canUseSystemAdmin(auth.user) ? (
               <>
-                <AdminDriveItemFileAccess item={item} organizationId={organizationId} />
+                <AdminDriveItemFileAccess item={item} />
                 {item.deleted_at ? (
                   <section
                     className="system-admin-panel"
@@ -172,13 +169,7 @@ function formatFileSize(value?: number | null) {
   }).format(value);
 }
 
-function AdminDriveItemFileAccess({
-  item,
-  organizationId,
-}: {
-  item: AdminDriveItem;
-  organizationId: number | null;
-}) {
+function AdminDriveItemFileAccess({ item }: { item: AdminDriveItem }) {
   if (item.item_type !== "file") {
     return (
       <section className="system-admin-panel" aria-labelledby="file-access-title">
@@ -210,7 +201,7 @@ function AdminDriveItemFileAccess({
       <div className="toolbar">
         <a
           className="button button-secondary"
-          href={adminDriveItemPreviewUrl(item.id, organizationId)}
+          href={adminDriveItemPreviewUrl(item.id)}
           target="_blank"
           rel="noreferrer"
         >
@@ -218,7 +209,7 @@ function AdminDriveItemFileAccess({
         </a>
         <a
           className="button button-secondary"
-          href={adminDriveItemStreamUrl(item.id, organizationId)}
+          href={adminDriveItemStreamUrl(item.id)}
           target="_blank"
           rel="noreferrer"
         >
@@ -226,7 +217,7 @@ function AdminDriveItemFileAccess({
         </a>
         <a
           className="button button-secondary"
-          href={adminDriveItemDownloadUrl(item.id, organizationId)}
+          href={adminDriveItemDownloadUrl(item.id)}
         >
           ダウンロード
         </a>

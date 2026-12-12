@@ -1,12 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchAdminDriveItems,
-} from "../api";
+import { adminKeys, adminUiPath, fetchAdminDriveItems } from "../api";
 import {
   AdminFrame,
   AdminSearch,
@@ -16,20 +11,17 @@ import {
 
 export function AdminDriveItemsPage() {
   const [params] = useSearchParams();
-  const organizationId = adminOrganizationIdFromParam(useParams().organizationId);
   const queryString = adminQueryString(params);
   const query = useQuery({
-    queryKey: adminKeys.driveItems(organizationId, queryString),
-    queryFn: () => fetchAdminDriveItems(queryString, organizationId),
+    queryKey: adminKeys.driveItems(queryString),
+    queryFn: () => fetchAdminDriveItems(queryString),
   });
   return (
     <AdminFrame title="ファイル">
       <AdminSearch
         fields={[
           { name: "q", label: "検索" },
-          ...(organizationId === null
-            ? [{ name: "organization_id", label: "組織ID" }]
-            : []),
+          { name: "organization_id", label: "組織ID" },
           { name: "user_id", label: "所有者ID" },
           {
             name: "item_type",
@@ -71,9 +63,7 @@ export function AdminDriveItemsPage() {
                   <td>{item.organization_name ?? item.organization_id}</td>
                   <td>{item.deleted_at ? "削除済み" : "—"}</td>
                   <td>
-                    <Link to={adminUiPath(organizationId, `/drive-items/${item.id}`)}>
-                      詳細
-                    </Link>
+                    <Link to={adminUiPath(`/drive-items/${item.id}`)}>詳細</Link>
                   </td>
                 </tr>
               ))}

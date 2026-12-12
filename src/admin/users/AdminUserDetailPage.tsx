@@ -5,14 +5,7 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useToast } from "../../components/ToastProvider";
 import { useState } from "react";
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchUser,
-  suspendUser,
-  unsuspendUser,
-} from "../api";
+import { adminKeys, adminUiPath, fetchUser, suspendUser, unsuspendUser } from "../api";
 import {
   AdminFrame,
   DetailList,
@@ -23,23 +16,19 @@ import {
 export function AdminUserDetailPage() {
   const params = useParams();
   const id = Number(params.userId);
-  const organizationId = adminOrganizationIdFromParam(params.organizationId);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const toast = useToast();
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: adminKeys.user(organizationId, id),
-    queryFn: () => fetchUser(id, organizationId),
+    queryKey: adminKeys.user(id),
+    queryFn: () => fetchUser(id),
     enabled: Number.isFinite(id),
   });
   const mutation = useMutation({
-    mutationFn: () =>
-      query.data?.suspended
-        ? unsuspendUser(id, organizationId)
-        : suspendUser(id, organizationId),
+    mutationFn: () => (query.data?.suspended ? unsuspendUser(id) : suspendUser(id)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: adminKeys.user(organizationId, id),
+        queryKey: adminKeys.user(id),
       });
       setConfirmOpen(false);
       toast.show({ tone: "success", message: "ユーザー状態を更新しました。" });
@@ -51,8 +40,8 @@ export function AdminUserDetailPage() {
       title="ユーザー詳細"
       actions={
         <>
-          <Link to={adminUiPath(organizationId, "/users")}>一覧へ戻る</Link>
-          <Link to={adminUiPath(organizationId, `/users/${id}/edit`)}>編集</Link>
+          <Link to={adminUiPath("/users")}>一覧へ戻る</Link>
+          <Link to={adminUiPath(`/users/${id}/edit`)}>編集</Link>
         </>
       }
     >
@@ -62,14 +51,20 @@ export function AdminUserDetailPage() {
             <DetailList
               items={[
                 { label: "ID", value: user.id },
-                { label: "Email", value: user.email },
-                { label: "Name", value: user.name },
-                { label: "Role", value: user.role },
+                { label: "メールアドレス", value: user.email },
+                { label: "名前", value: user.name },
                 {
-                  label: "Organization",
+                  label: "システム権限",
+                  value:
+                    (user.system_admin ?? user.role === "system_admin")
+                      ? "システム管理者"
+                      : "一般ユーザー",
+                },
+                {
+                  label: "登録時の組織",
                   value: user.organization_name ?? user.organization_id,
                 },
-                { label: "Status", value: user.suspended ? "停止中" : "有効" },
+                { label: "状態", value: user.suspended ? "停止中" : "有効" },
               ]}
             />
             <Button
@@ -82,7 +77,7 @@ export function AdminUserDetailPage() {
             <ConfirmDialog
               open={confirmOpen}
               title={user.suspended ? "停止解除" : "ユーザー停止"}
-              message={`${user.email} の状態を変更しますか？`}
+              message={`${user.email} のアカウント全体の状態を変更しますか？`}
               confirmLabel={user.suspended ? "停止解除" : "停止"}
               danger={!user.suspended}
               loading={mutation.isPending}

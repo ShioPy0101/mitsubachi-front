@@ -1,12 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { StatusBadge } from "../../components/StatusBadge";
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchSystemEvents,
-} from "../api";
+import { adminKeys, adminUiPath, fetchSystemEvents } from "../api";
 import {
   AdminFrame,
   AdminSearch,
@@ -22,20 +17,17 @@ const eventLabels: Record<string, string> = {
 };
 export function SystemEventsPage() {
   const [params] = useSearchParams();
-  const organizationId = adminOrganizationIdFromParam(useParams().organizationId);
   const queryString = adminQueryString(params);
   const query = useQuery({
-    queryKey: adminKeys.systemEvents(organizationId, queryString),
-    queryFn: () => fetchSystemEvents(queryString, organizationId),
+    queryKey: adminKeys.systemEvents(queryString),
+    queryFn: () => fetchSystemEvents(queryString),
   });
   return (
     <AdminFrame title="システムイベント">
       <AdminSearch
         busy={query.isFetching}
         fields={[
-          ...(organizationId === null
-            ? [{ name: "organization_id", label: "Organization" }]
-            : []),
+          { name: "organization_id", label: "Organization" },
           {
             name: "severity",
             label: "Severity",
@@ -96,11 +88,7 @@ export function SystemEventsPage() {
                     {event.summary ?? eventLabels[event.event_type] ?? event.event_type}
                   </td>
                   <td>
-                    <Link
-                      to={adminUiPath(organizationId, `/system-events/${event.id}`)}
-                    >
-                      詳細
-                    </Link>
+                    <Link to={adminUiPath(`/system-events/${event.id}`)}>詳細</Link>
                   </td>
                 </tr>
               ))}

@@ -1,12 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import {
-  type OperationLog,
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchOperationLogs,
-} from "../api";
+import { Link, useSearchParams } from "react-router-dom";
+import { type OperationLog, adminKeys, adminUiPath, fetchOperationLogs } from "../api";
 import {
   AdminFrame,
   AdminSearch,
@@ -21,20 +15,17 @@ import {
 
 export function OperationLogsPage() {
   const [params] = useSearchParams();
-  const organizationId = adminOrganizationIdFromParam(useParams().organizationId);
   const queryString = adminQueryString(params);
   const query = useQuery({
-    queryKey: adminKeys.operationLogs(organizationId, queryString),
-    queryFn: () => fetchOperationLogs(queryString, organizationId),
+    queryKey: adminKeys.operationLogs(queryString),
+    queryFn: () => fetchOperationLogs(queryString),
   });
   return (
     <AdminFrame title="操作履歴">
       <AdminSearch
         busy={query.isFetching}
         fields={[
-          ...(organizationId === null
-            ? [{ name: "organization_id", label: "Organization" }]
-            : []),
+          { name: "organization_id", label: "Organization" },
           { name: "actor_user_id", label: "操作者ID" },
           { name: "operation_type", label: "操作種別" },
           {
@@ -112,11 +103,7 @@ export function OperationLogsPage() {
                       </td>
                       <td className="operation-log-nowrap">{log.ip_address ?? "—"}</td>
                       <td className="operation-log-nowrap">
-                        <Link
-                          to={adminUiPath(organizationId, `/operation-logs/${log.id}`)}
-                        >
-                          詳細
-                        </Link>
+                        <Link to={adminUiPath(`/operation-logs/${log.id}`)}>詳細</Link>
                       </td>
                     </tr>
                   );

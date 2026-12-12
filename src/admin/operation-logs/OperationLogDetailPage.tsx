@@ -1,11 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchOperationLog,
-} from "../api";
+import { adminKeys, adminUiPath, fetchOperationLog } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
 import {
   formatAuditAction,
@@ -16,18 +11,15 @@ import {
 export function OperationLogDetailPage() {
   const params = useParams();
   const id = Number(params.operationLogId);
-  const organizationId = adminOrganizationIdFromParam(params.organizationId);
   const query = useQuery({
-    queryKey: adminKeys.operationLog(organizationId, id),
-    queryFn: () => fetchOperationLog(id, organizationId),
+    queryKey: adminKeys.operationLog(id),
+    queryFn: () => fetchOperationLog(id),
     enabled: Number.isFinite(id),
   });
   return (
     <AdminFrame
       title="操作履歴詳細"
-      actions={
-        <Link to={adminUiPath(organizationId, "/operation-logs")}>一覧へ戻る</Link>
-      }
+      actions={<Link to={adminUiPath("/operation-logs")}>一覧へ戻る</Link>}
     >
       <QueryState query={query}>
         {(log) => (

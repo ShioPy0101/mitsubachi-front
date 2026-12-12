@@ -1,11 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchUsers,
-} from "../api";
+import { Link, useSearchParams } from "react-router-dom";
+import { adminKeys, adminUiPath, fetchUsers } from "../api";
 import {
   AdminFrame,
   AdminSearch,
@@ -15,32 +10,28 @@ import {
 
 export function AdminUsersPage() {
   const [params] = useSearchParams();
-  const organizationId = adminOrganizationIdFromParam(useParams().organizationId);
   const queryString = adminQueryString(params);
   const query = useQuery({
-    queryKey: adminKeys.users(organizationId, queryString),
-    queryFn: () => fetchUsers(queryString, organizationId),
+    queryKey: adminKeys.users(queryString),
+    queryFn: () => fetchUsers(queryString),
   });
   return (
     <AdminFrame title="ユーザー">
       <AdminSearch
         fields={[
           { name: "q", label: "検索" },
-          ...(organizationId === null
-            ? [{ name: "organization_id", label: "組織ID" }]
-            : []),
+          { name: "organization_id", label: "組織ID" },
           {
             name: "role",
-            label: "Role",
+            label: "システム権限",
             options: [
-              { value: "member", label: "member" },
-              { value: "organization_admin", label: "organization_admin" },
-              { value: "system_admin", label: "system_admin" },
+              { value: "member", label: "一般ユーザー" },
+              { value: "system_admin", label: "システム管理者" },
             ],
           },
           {
             name: "status",
-            label: "Status",
+            label: "状態",
             options: [
               { value: "active", label: "有効" },
               { value: "suspended", label: "停止中" },
@@ -54,11 +45,11 @@ export function AdminUsersPage() {
             <thead>
               <tr>
                 <th>ID</th>
-                <th>Email</th>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th>Detail</th>
+                <th>メールアドレス</th>
+                <th>名前</th>
+                <th>システム権限</th>
+                <th>状態</th>
+                <th>詳細</th>
               </tr>
             </thead>
             <tbody>
@@ -67,12 +58,14 @@ export function AdminUsersPage() {
                   <td>{user.id}</td>
                   <td>{user.email}</td>
                   <td>{user.name ?? "—"}</td>
-                  <td>{user.role}</td>
+                  <td>
+                    {(user.system_admin ?? user.role === "system_admin")
+                      ? "システム管理者"
+                      : "一般ユーザー"}
+                  </td>
                   <td>{user.suspended ? "停止中" : "有効"}</td>
                   <td>
-                    <Link to={adminUiPath(organizationId, `/users/${user.id}`)}>
-                      詳細
-                    </Link>
+                    <Link to={adminUiPath(`/users/${user.id}`)}>詳細</Link>
                   </td>
                 </tr>
               ))}

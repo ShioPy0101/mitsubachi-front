@@ -184,29 +184,23 @@ export function AuditMetadataView({
 export function AuditTargetLink({
   targetType,
   targetId,
-  organizationId = null,
 }: {
   targetType?: string | null;
   targetId?: number | null;
-  organizationId?: number | null;
 }) {
   if (!targetType || !targetId) return <>{formatAuditTargetType(targetType)}</>;
-  const href = targetHref(targetType, targetId, organizationId);
+  const href = targetHref(targetType, targetId);
   const label = `${formatAuditTargetType(targetType)} ${targetId}`;
   return href ? <Link to={href}>{label}</Link> : <>{label}</>;
 }
 
-export function targetHref(
-  targetType: string,
-  targetId: number,
-  organizationId: number | null = null,
-) {
-  if (targetType === "User") return adminUiPath(organizationId, `/users/${targetId}`);
-  if (targetType === "Organization" && organizationId === null) {
+export function targetHref(targetType: string, targetId: number) {
+  if (targetType === "User") return adminUiPath(`/users/${targetId}`);
+  if (targetType === "Organization") {
     return `/system-admin/organizations/${targetId}`;
   }
   if (targetType === "DriveItem") {
-    return adminUiPath(organizationId, `/drive-items/${targetId}`);
+    return adminUiPath(`/drive-items/${targetId}`);
   }
   return null;
 }

@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { useParams } from "react-router-dom";
-import { adminKeys, adminOrganizationIdFromParam, fetchDashboard } from "../api";
+import {} from "react-router-dom";
+import { adminKeys, fetchDashboard } from "../api";
 import { AdminFrame, QueryState } from "../components/AdminScaffold";
 
 export function AdminDashboardPage() {
-  const organizationId = adminOrganizationIdFromParam(useParams().organizationId);
   const query = useQuery({
-    queryKey: adminKeys.dashboard(organizationId),
-    queryFn: () => fetchDashboard(organizationId),
+    queryKey: adminKeys.dashboard(),
+    queryFn: () => fetchDashboard(),
   });
   return (
     <AdminFrame title="ダッシュボード">

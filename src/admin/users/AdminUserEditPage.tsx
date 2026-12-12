@@ -4,36 +4,28 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import { Button } from "../../components/Button";
 import { useToast } from "../../components/ToastProvider";
-import {
-  adminKeys,
-  adminOrganizationIdFromParam,
-  adminUiPath,
-  fetchUser,
-  updateUser,
-  type AdminUser,
-} from "../api";
+import { adminKeys, adminUiPath, fetchUser, updateUser, type AdminUser } from "../api";
 import { AdminFrame, QueryState, errorMessage } from "../components/AdminScaffold";
 
 export function AdminUserEditPage() {
   const params = useParams();
   const id = Number(params.userId);
-  const organizationId = adminOrganizationIdFromParam(params.organizationId);
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: adminKeys.user(organizationId, id),
-    queryFn: () => fetchUser(id, organizationId),
+    queryKey: adminKeys.user(id),
+    queryFn: () => fetchUser(id),
     enabled: Number.isFinite(id),
   });
   const mutation = useMutation({
     mutationFn: updateUser,
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: adminKeys.user(organizationId, id),
+        queryKey: adminKeys.user(id),
       });
       toast.show({ tone: "success", message: "ユーザーを更新しました。" });
-      void navigate(adminUiPath(organizationId, `/users/${id}`), { replace: true });
+      void navigate(adminUiPath(`/users/${id}`), { replace: true });
     },
     onError: (error) => toast.show({ tone: "danger", message: errorMessage(error) }),
   });
@@ -44,17 +36,7 @@ export function AdminUserEditPage() {
           <UserEditForm
             user={user}
             isSaving={mutation.isPending}
-            onSave={(form) =>
-              mutation.mutate({
-                id,
-                name: form.name,
-                email: form.email,
-                role: form.role,
-                organizationId: form.organizationId
-                  ? Number(form.organizationId)
-                  : undefined,
-              })
-            }
+            onSave={(form) => mutation.mutate({ id, ...form })}
           />
         )}
       </QueryState>
@@ -72,15 +54,18 @@ function UserEditForm({
   onSave: (form: {
     name: string;
     email: string;
-    role: AdminUser["role"];
-    organizationId: string;
+    role: "member" | "system_admin";
   }) => void;
 }) {
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<{
+    name: string;
+    email: string;
+    role: "member" | "system_admin";
+  }>({
     name: user.name ?? "",
     email: user.email,
-    role: user.role,
-    organizationId: user.organization_id ? String(user.organization_id) : "",
+    role:
+      (user.system_admin ?? user.role === "system_admin") ? "system_admin" : "member",
   });
 
   return (
@@ -92,14 +77,14 @@ function UserEditForm({
       }}
     >
       <label className="field">
-        <span>Name</span>
+        <span>名前</span>
         <input
           value={form.name}
           onChange={(event) => setForm({ ...form, name: event.target.value })}
         />
       </label>
       <label className="field">
-        <span>Email</span>
+        <span>メールアドレス</span>
         <input
           type="email"
           value={form.email}
@@ -107,24 +92,19 @@ function UserEditForm({
         />
       </label>
       <label className="field">
-        <span>Role</span>
+        <span>システム権限</span>
         <select
           value={form.role}
           onChange={(event) =>
-            setForm({ ...form, role: event.target.value as AdminUser["role"] })
+            setForm({
+              ...form,
+              role: event.target.value === "system_admin" ? "system_admin" : "member",
+            })
           }
         >
-          <option value="member">member</option>
-          <option value="organization_admin">organization_admin</option>
-          <option value="system_admin">system_admin</option>
+          <option value="member">一般ユーザー</option>
+          <option value="system_admin">システム管理者</option>
         </select>
-      </label>
-      <label className="field">
-        <span>Organization ID</span>
-        <input
-          value={form.organizationId}
-          onChange={(event) => setForm({ ...form, organizationId: event.target.value })}
-        />
       </label>
       <Button type="submit" loading={isSaving}>
         保存

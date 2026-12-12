@@ -52,10 +52,6 @@ export function GroupDashboardPage() {
           <span>メンバー数</span>
           <strong>{group.member_count}</strong>
         </div>
-        <div>
-          <span>自分の権限</span>
-          <strong>{group.current_user_role}</strong>
-        </div>
       </div>
       <section className="admin-section" aria-labelledby="members-title">
         <div className="admin-section-header">
@@ -66,7 +62,6 @@ export function GroupDashboardPage() {
             <thead>
               <tr>
                 <th scope="col">表示名</th>
-                <th scope="col">ロール</th>
                 <th scope="col">参加日時</th>
                 <th scope="col">状態</th>
               </tr>
@@ -75,7 +70,6 @@ export function GroupDashboardPage() {
               {group.members.map((member) => (
                 <tr key={member.id}>
                   <td>{member.display_name}</td>
-                  <td>{member.role}</td>
                   <td>{member.joined_at ? formatDate(member.joined_at) : "-"}</td>
                   <td>{member.suspended ? "停止中" : "利用中"}</td>
                 </tr>
