@@ -2496,6 +2496,51 @@ tr.dragging-row .drive-item-info-action {
   border: 1px solid var(--color-border);
 }
 
+.audio-file-preview-modal.modal {
+  width: min(840px, calc(100% - 32px));
+}
+
+.audio-file-preview {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.audio-file-preview-waveform {
+  position: relative;
+}
+
+.audio-file-preview-waveform .audio-waveform-plot {
+  height: clamp(100px, 24vh, 180px);
+}
+
+.audio-file-preview-waveform .audio-waveform-outside {
+  --segment-color: var(--color-border-strong);
+}
+
+.audio-file-preview-waveform [data-state="done"] {
+  --segment-color: var(--color-primary);
+}
+
+.audio-file-preview-waveform input[type="range"] {
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(100px, 24vh, 180px);
+  width: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.audio-file-preview-waveform:focus-within .audio-waveform-plot {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.audio-file-preview p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
 .spin {
   animation: spin 900ms linear infinite;
 }

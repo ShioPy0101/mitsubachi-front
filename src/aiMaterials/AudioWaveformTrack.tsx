@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { formatAudioTime } from "./audioWaveform";
 import type { AudioWaveform } from "./waveformPeaks";
 
@@ -35,15 +35,18 @@ export function AudioWaveformTrack({
 }) {
   const id = useId();
   const x = (ms: number) => Math.max(0, Math.min(width, (ms / durationMs) * width));
-  const path = waveform
-    ? Array.from(waveform.peaks, (peak, index) => {
-        const position = x(
-          Math.min((index + 0.5) * waveform.bucketMs, waveform.durationMs),
-        );
-        const amplitude = (peak / 255) * (middle - 3);
-        return `M${position.toFixed(2)} ${(middle - amplitude).toFixed(2)}V${(middle + amplitude).toFixed(2)}`;
-      }).join(" ")
-    : undefined;
+  const path = useMemo(
+    () =>
+      waveform
+        ? Array.from(waveform.peaks, (peak, index) => {
+            const ms = Math.min((index + 0.5) * waveform.bucketMs, waveform.durationMs);
+            const position = Math.min(width, (ms / durationMs) * width);
+            const amplitude = (peak / 255) * (middle - 3);
+            return `M${position.toFixed(2)} ${(middle - amplitude).toFixed(2)}V${(middle + amplitude).toFixed(2)}`;
+          }).join(" ")
+        : undefined,
+    [durationMs, waveform],
+  );
   const cursor = cursorMs === undefined ? undefined : x(cursorMs) / 10;
   const ticks = timeTicks(durationMs);
 
