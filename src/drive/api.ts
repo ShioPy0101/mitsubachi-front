@@ -1,5 +1,6 @@
 import { apiFetch, apiRequest, apiUrl, getCsrfToken } from "../api/client";
 import { parseApiError } from "../api/errors";
+import { z } from "zod";
 import {
   driveItemSchema,
   driveItemsSchema,
@@ -103,6 +104,39 @@ export async function fetchDriveItem(
   return driveItemSchema.parse(
     await apiRequest<unknown>(drivePath(organizationId, `/${id}`)),
   );
+}
+
+const audioItemReference = z.object({ id: z.number(), name: z.string() });
+const audioInterval = audioItemReference.extend({
+  start_ms: z.number().nonnegative(),
+  end_ms: z.number().nonnegative(),
+});
+const audioSplitRelations = z.object({
+  source: audioInterval.nullable(),
+  runs: z.array(
+    z.object({
+      id: z.number(),
+      created_at: z.string(),
+      folder: audioItemReference.nullable(),
+      segments: z.array(audioInterval),
+    }),
+  ),
+  next_page: z.number().nullable(),
+});
+
+export type AudioSplitInterval = z.infer<typeof audioInterval>;
+
+export async function fetchAudioSplitRelations(
+  organizationId: number | null,
+  itemId: number,
+  page: number,
+  signal: AbortSignal,
+) {
+  const reply = await apiRequest(
+    drivePath(organizationId, `/${itemId}/audio_split_relations?page=${page}`),
+    { signal },
+  );
+  return z.object({ data: audioSplitRelations }).parse(reply).data;
 }
 
 export async function fetchTrash(organizationId: number | null): Promise<DriveItem[]> {

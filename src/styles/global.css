@@ -2507,10 +2507,11 @@ tr.dragging-row .drive-item-info-action {
 
 .audio-file-preview-waveform {
   position: relative;
+  --audio-waveform-height: clamp(100px, 24vh, 180px);
 }
 
 .audio-file-preview-waveform .audio-waveform-plot {
-  height: clamp(100px, 24vh, 180px);
+  height: var(--audio-waveform-height);
 }
 
 .audio-file-preview-waveform .audio-waveform-outside {
@@ -2524,7 +2525,7 @@ tr.dragging-row .drive-item-info-action {
 .audio-file-preview-waveform input[type="range"] {
   position: absolute;
   inset: 0 0 auto;
-  height: clamp(100px, 24vh, 180px);
+  height: var(--audio-waveform-height);
   width: 100%;
   margin: 0;
   opacity: 0;
@@ -2539,6 +2540,48 @@ tr.dragging-row .drive-item-info-action {
 .audio-file-preview p {
   margin: 0;
   color: var(--color-text-secondary);
+}
+
+.audio-file-preview-markers {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--audio-waveform-height);
+  pointer-events: none;
+}
+
+.audio-file-preview-markers button {
+  position: absolute;
+  inset-block: 0;
+  min-width: 2px;
+  padding: 0;
+  border: 0;
+  border-inline: 1px solid var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.audio-file-preview-markers button[data-selected="true"] {
+  background: color-mix(in srgb, var(--color-primary) 28%, transparent);
+}
+
+.audio-file-preview-split-actions,
+.audio-file-preview-splits li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.audio-file-preview-splits ul {
+  max-height: 12rem;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.audio-file-preview-splits [aria-pressed="true"] {
+  background: var(--color-primary-soft);
 }
 
 .spin {
