@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Mail } from "lucide-react";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
@@ -10,7 +10,7 @@ import { ApiError } from "../api/errors";
 import { Button } from "../components/Button";
 import { FieldError } from "../components/FieldError";
 import { useToast } from "../components/ToastProvider";
-import { login, registerByInvite } from "./api";
+import { checkRegistrationInvitation, login, registerByInvite } from "./api";
 
 export const AUTH_RETURN_PATH_KEY = "mitsubachi.auth.returnPath";
 
@@ -29,6 +29,19 @@ type AuthFormValues = {
 export function LoginPage({ mode }: { mode: "login" | "register" }) {
   const location = useLocation();
   const navigationState: unknown = location.state;
+  const urlInvite =
+    mode === "register" ? new URLSearchParams(location.search).get("invite") : null;
+  const inviteCheck = useQuery({
+    queryKey: ["signup-invitation", location.key],
+    queryFn: async ({ signal }) => {
+      await checkRegistrationInvitation(urlInvite ?? "", signal);
+      return true;
+    },
+    enabled: urlInvite !== null,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
   const toast = useToast();
   const form = useForm<AuthFormValues>({
     resolver: zodResolver(authSchema),
@@ -50,6 +63,14 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
       });
     },
     onError: (error) => {
+      if (
+        mode === "register" &&
+        error instanceof ApiError &&
+        (error.code?.startsWith("invitation_") || error.code === "invalid_invitation")
+      ) {
+        form.setError("inviteCode", { message: error.message });
+        return;
+      }
       if (error instanceof ApiError && error.status === 409) {
         toast.show({
           tone: "danger",
@@ -86,13 +107,15 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         <form
           onSubmit={(event) => {
             void form.handleSubmit((values) => {
-              if (mode === "register" && !values.inviteCode?.trim()) {
+              if (urlInvite !== null && !inviteCheck.data) return;
+              const inviteCode = urlInvite ?? values.inviteCode?.trim();
+              if (mode === "register" && !inviteCode) {
                 form.setError("inviteCode", {
                   message: "招待コードを入力してください。",
                 });
                 return;
               }
-              mutation.mutate(values);
+              mutation.mutate({ ...values, inviteCode });
             })(event);
           }}
           noValidate
@@ -122,23 +145,54 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
               </label>
               <label className="field">
                 <span>招待コード</span>
-                <input
-                  type="text"
-                  autoComplete="one-time-code"
-                  aria-invalid={Boolean(form.formState.errors.inviteCode)}
-                  {...form.register("inviteCode")}
-                />
+                {urlInvite === null ? (
+                  <input
+                    key="manual"
+                    type="text"
+                    autoComplete="one-time-code"
+                    aria-invalid={Boolean(form.formState.errors.inviteCode)}
+                    {...form.register("inviteCode")}
+                  />
+                ) : (
+                  <input
+                    key="invitation-url"
+                    type="text"
+                    value={urlInvite}
+                    readOnly
+                    aria-invalid={
+                      inviteCheck.isError || Boolean(form.formState.errors.inviteCode)
+                    }
+                  />
+                )}
                 <FieldError
                   error={
                     typeof form.formState.errors.inviteCode?.message === "string"
                       ? form.formState.errors.inviteCode.message
-                      : undefined
+                      : urlInvite !== null
+                        ? inviteCheck.error?.message
+                        : undefined
                   }
                 />
               </label>
+              {urlInvite !== null && inviteCheck.isPending && (
+                <p role="status">招待コードを確認中です。</p>
+              )}
+              {urlInvite !== null && inviteCheck.isError && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void inviteCheck.refetch()}
+                >
+                  招待コードを再確認
+                </Button>
+              )}
             </>
           ) : null}
-          <Button type="submit" loading={mutation.isPending}>
+          <Button
+            type="submit"
+            loading={mutation.isPending}
+            disabled={urlInvite !== null && !inviteCheck.data}
+          >
             <Mail size={16} aria-hidden="true" />
             メールを送信
           </Button>
