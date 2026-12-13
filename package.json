@@ -13,6 +13,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:admin-layout": "node scripts/admin-layout-smoke.mjs",
     "smoke:production": "node scripts/production-smoke.mjs"
   },
   "dependencies": {
@@ -46,6 +47,7 @@
     "eslint-plugin-react-refresh": "^0.4.24",
     "jsdom": "^27.2.0",
     "msw": "^2.12.4",
+    "playwright": "^1.66.0",
     "prettier": "^3.7.4",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.49.0",
