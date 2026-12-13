@@ -362,7 +362,7 @@ function stubSmokeDeployment(context, overrides = {}) {
       }
 
       const result = Object.assign(new EventEmitter(), { statusCode: status, headers });
-      queueMicrotask(() => {
+      globalThis.queueMicrotask(() => {
         onResponse(result);
         result.emit(
           "data",
