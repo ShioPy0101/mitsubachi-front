@@ -59,6 +59,15 @@ it("distinguishes providers and the exact configured limit in the audit log", as
       limit_maximum: 20,
       limit_requested: 1,
     },
+    {
+      failure_source: "gateway",
+      failure_code: "gateway_authentication_failed",
+      gateway_status: 403,
+    },
+    {
+      failure_source: "gateway",
+      failure_code: "gateway_settings_unavailable",
+    },
   ];
   vi.mocked(apiRequest).mockResolvedValue({
     data: details.map((detail, index) => ({
@@ -69,11 +78,17 @@ it("distinguishes providers and the exact configured limit in the audit log", as
       audio_job_id: 20,
       analysis_id: 68,
       event:
-        index === 7 ? "retry_scheduled" : index === 6 ? "completed" : "usage_rejected",
+        index > 8
+          ? "failed"
+          : index === 7
+            ? "retry_scheduled"
+            : index === 6
+              ? "completed"
+              : "usage_rejected",
       operation: index === 4 || index === 7 ? "collection_review" : "summary",
       details: detail,
     })),
-    meta: { current_page: 1, per_page: 20, total_count: 9, total_pages: 1 },
+    meta: { current_page: 1, per_page: 20, total_count: 11, total_pages: 1 },
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -82,6 +97,14 @@ it("distinguishes providers and the exact configured limit in the audit log", as
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
+  const auth = await screen.findByRole("row", {
+    name: /Gatewayの送信元IPまたは認証設定を確認してください/,
+  });
+  expect(auth).toHaveTextContent("Gateway HTTP 403");
+  expect(
+    screen.getByText("Gatewayの上限設定を取得できませんでした"),
+  ).toBeInTheDocument();
 
   const membership = await screen.findByRole("row", {
     name: /ユーザーの日次リクエスト回数上限/,
