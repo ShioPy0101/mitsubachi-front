@@ -53,12 +53,7 @@ function RecordsTable({
   children: React.ReactNode;
 }) {
   return (
-    <div
-      className="operation-log-table-wrapper"
-      role="region"
-      aria-label={label}
-      tabIndex={0}
-    >
+    <div className="admin-table-scroll" role="region" aria-label={label} tabIndex={0}>
       <table className="admin-table">
         <thead>
           <tr>

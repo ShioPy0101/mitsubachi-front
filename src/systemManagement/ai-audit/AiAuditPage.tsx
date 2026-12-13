@@ -314,7 +314,7 @@ export function AiAuditPage() {
       <PaginatedState query={query}>
         {({ data }) => (
           <div
-            className="operation-log-table-wrapper"
+            className="admin-table-scroll"
             role="region"
             aria-label="AI監査ログ一覧"
             tabIndex={0}
@@ -323,14 +323,28 @@ export function AiAuditPage() {
               <caption>AI監査ログ一覧</caption>
               <thead>
                 <tr>
-                  <th>発生日時</th>
-                  <th>組織ID</th>
-                  <th>ユーザーID</th>
-                  <th>操作</th>
+                  <th scope="col" className="admin-table-compact">
+                    発生日時
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    組織ID
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    ユーザーID
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    操作
+                  </th>
                   <th>結果</th>
-                  <th>発生元</th>
-                  <th>ジョブID</th>
-                  <th>解析ID</th>
+                  <th scope="col" className="admin-table-compact">
+                    発生元
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    ジョブID
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    解析ID
+                  </th>
                   <th>外部APIへのPOST</th>
                   <th>詳細</th>
                 </tr>
@@ -356,8 +370,10 @@ export function AiAuditPage() {
                   return (
                     <tr key={row.id}>
                       <td>{formatCompactDateTime(row.created_at)}</td>
-                      <td>{row.organization_id ?? "—"}</td>
-                      <td>{row.actor_user_id ?? "—"}</td>
+                      <td className="admin-table-number">
+                        {row.organization_id ?? "—"}
+                      </td>
+                      <td className="admin-table-number">{row.actor_user_id ?? "—"}</td>
                       <td>
                         {operations[row.operation] ??
                           withoutProviderName(row.operation)}
@@ -378,8 +394,8 @@ export function AiAuditPage() {
                                 ? "未記録"
                                 : "—"}
                       </td>
-                      <td>{row.audio_job_id ?? "—"}</td>
-                      <td>{row.analysis_id ?? "—"}</td>
+                      <td className="admin-table-number">{row.audio_job_id ?? "—"}</td>
+                      <td className="admin-table-number">{row.analysis_id ?? "—"}</td>
                       <td>
                         <ProviderPostCell
                           path={`${path}/${row.id}`}

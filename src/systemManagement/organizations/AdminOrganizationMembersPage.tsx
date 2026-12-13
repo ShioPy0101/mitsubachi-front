@@ -62,7 +62,7 @@ export function AdminOrganizationMembersPage() {
             {({ data }) => (
               <>
                 <div
-                  className="operation-log-table-wrapper"
+                  className="admin-table-scroll"
                   role="region"
                   aria-label="所属メンバー"
                   tabIndex={0}
@@ -70,16 +70,24 @@ export function AdminOrganizationMembersPage() {
                   <table className="admin-table">
                     <thead>
                       <tr>
-                        <th scope="col">アカウント</th>
-                        <th scope="col">組織内の権限</th>
-                        <th scope="col">所属状態</th>
-                        <th scope="col">所属の操作</th>
+                        <th scope="col" className="admin-table-primary">
+                          アカウント
+                        </th>
+                        <th scope="col" className="admin-table-compact">
+                          組織内の権限
+                        </th>
+                        <th scope="col" className="admin-table-compact">
+                          所属状態
+                        </th>
+                        <th scope="col" className="admin-table-compact">
+                          所属の操作
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {data.map((member) => (
                         <tr key={member.id}>
-                          <td>
+                          <td className="admin-table-primary">
                             <Link to={`/system-admin/users/${member.user_id}`}>
                               {member.display_name}
                             </Link>

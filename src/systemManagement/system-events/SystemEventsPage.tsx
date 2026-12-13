@@ -45,55 +45,74 @@ export function SystemEventsPage() {
       />
       <PaginatedState query={query}>
         {(data) => (
-          <table className="admin-table">
-            <caption>システムイベント一覧</caption>
-            <thead>
-              <tr>
-                <th>発生日時</th>
-                <th>Severity</th>
-                <th>Source</th>
-                <th>Event type</th>
-                <th>Organization</th>
-                <th>対象</th>
-                <th>概要</th>
-                <th>詳細</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.data.map((event) => (
-                <tr key={event.id}>
-                  <td>{formatCompactDateTime(event.occurred_at)}</td>
-                  <td>
-                    <StatusBadge
-                      tone={
-                        event.severity === "critical" || event.severity === "error"
-                          ? "danger"
-                          : event.severity === "warning"
-                            ? "warning"
-                            : "neutral"
-                      }
-                    >
-                      {event.severity}
-                    </StatusBadge>
-                  </td>
-                  <td>{event.source}</td>
-                  <td>{eventLabels[event.event_type] ?? event.event_type}</td>
-                  <td>{event.organization_id ?? "システム全体"}</td>
-                  <td>
-                    {event.target.type
-                      ? `${event.target.type} #${event.target.id ?? "削除済み"}`
-                      : "—"}
-                  </td>
-                  <td>
-                    {event.summary ?? eventLabels[event.event_type] ?? event.event_type}
-                  </td>
-                  <td>
-                    <Link to={adminUiPath(`/system-events/${event.id}`)}>詳細</Link>
-                  </td>
+          <div
+            className="admin-table-scroll"
+            role="region"
+            aria-label="システムイベント"
+            tabIndex={0}
+          >
+            <table className="admin-table">
+              <caption>システムイベント一覧</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="admin-table-compact">
+                    発生日時
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    Severity
+                  </th>
+                  <th>Source</th>
+                  <th scope="col" className="admin-table-primary">
+                    Event type
+                  </th>
+                  <th>Organization</th>
+                  <th>対象</th>
+                  <th scope="col" className="admin-table-primary">
+                    概要
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    詳細
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.data.map((event) => (
+                  <tr key={event.id}>
+                    <td>{formatCompactDateTime(event.occurred_at)}</td>
+                    <td>
+                      <StatusBadge
+                        tone={
+                          event.severity === "critical" || event.severity === "error"
+                            ? "danger"
+                            : event.severity === "warning"
+                              ? "warning"
+                              : "neutral"
+                        }
+                      >
+                        {event.severity}
+                      </StatusBadge>
+                    </td>
+                    <td>{event.source}</td>
+                    <td>{eventLabels[event.event_type] ?? event.event_type}</td>
+                    <td>{event.organization_id ?? "システム全体"}</td>
+                    <td>
+                      {event.target.type
+                        ? `${event.target.type} #${event.target.id ?? "削除済み"}`
+                        : "—"}
+                    </td>
+                    <td>
+                      {event.summary ??
+                        eventLabels[event.event_type] ??
+                        event.event_type}
+                    </td>
+                    <td>
+                      <Link to={adminUiPath(`/system-events/${event.id}`)}>詳細</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </PaginatedState>
     </AdminFrame>

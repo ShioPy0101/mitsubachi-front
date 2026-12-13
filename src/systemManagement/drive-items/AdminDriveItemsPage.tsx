@@ -43,32 +43,49 @@ export function AdminDriveItemsPage() {
       />
       <PaginatedState query={query}>
         {(data) => (
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Name</th>
-                <th>Type</th>
-                <th>Organization</th>
-                <th>Deleted</th>
-                <th>Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.data.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.id}</td>
-                  <td>{item.name}</td>
-                  <td>{item.item_type}</td>
-                  <td>{item.organization_name ?? item.organization_id}</td>
-                  <td>{item.deleted_at ? "削除済み" : "—"}</td>
-                  <td>
-                    <Link to={adminUiPath(`/drive-items/${item.id}`)}>詳細</Link>
-                  </td>
+          <div
+            className="admin-table-scroll"
+            role="region"
+            aria-label="ファイル一覧"
+            tabIndex={0}
+          >
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col" className="admin-table-number">
+                    ID
+                  </th>
+                  <th scope="col" className="admin-table-primary">
+                    Name
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    Type
+                  </th>
+                  <th>Organization</th>
+                  <th scope="col" className="admin-table-compact">
+                    Deleted
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    Detail
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.data.map((item) => (
+                  <tr key={item.id}>
+                    <td className="admin-table-number">{item.id}</td>
+                    <td className="admin-table-primary">{item.name}</td>
+                    <td>{item.item_type}</td>
+                    <td>{item.organization_name ?? item.organization_id}</td>
+                    <td>{item.deleted_at ? "削除済み" : "—"}</td>
+                    <td>
+                      <Link to={adminUiPath(`/drive-items/${item.id}`)}>詳細</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </PaginatedState>
     </AdminFrame>

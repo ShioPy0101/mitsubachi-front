@@ -54,7 +54,7 @@ export function AdminOrganizationsPage() {
       <PaginatedState query={query}>
         {(data) => (
           <div
-            className="operation-log-table-wrapper"
+            className="admin-table-scroll"
             role="region"
             aria-label="組織一覧"
             tabIndex={0}
@@ -62,10 +62,18 @@ export function AdminOrganizationsPage() {
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th scope="col">組織名</th>
-                  <th scope="col">組織ID</th>
-                  <th scope="col">有効な所属数</th>
-                  <th scope="col">使用容量（バイト）</th>
+                  <th scope="col" className="admin-table-primary">
+                    組織名
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    組織ID
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    有効な所属数
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    使用容量（バイト）
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -79,9 +87,11 @@ export function AdminOrganizationsPage() {
                         {organization.name}
                       </Link>
                     </td>
-                    <td>{organization.id}</td>
-                    <td>{organization.users_count ?? "—"}</td>
-                    <td>
+                    <td className="admin-table-number">{organization.id}</td>
+                    <td className="admin-table-number">
+                      {organization.users_count ?? "—"}
+                    </td>
+                    <td className="admin-table-number">
                       {organization.storage_bytes?.toLocaleString("ja-JP") ?? "—"}
                     </td>
                   </tr>

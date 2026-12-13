@@ -892,7 +892,6 @@ a {
 table {
   width: 100%;
   border-collapse: collapse;
-  table-layout: fixed;
 }
 
 th,
@@ -936,11 +935,11 @@ tr.dragging-row .drive-item-info-action {
   cursor: grabbing;
 }
 
-tr.selected {
+.file-list-viewport tr.selected {
   background: var(--color-surface-selected);
 }
 
-tr.selected td {
+.file-list-viewport tr.selected td {
   border-bottom-color: color-mix(
     in srgb,
     var(--color-primary) 32%,
@@ -967,28 +966,28 @@ tr.selected td {
   background: var(--color-surface-hover);
 }
 
-:root[data-color-mode="dark"] tr.selected {
+:root[data-color-mode="dark"] .file-list-viewport tr.selected {
   background: var(--color-surface-selected);
 }
 
-th:first-child,
+.file-list-viewport th:first-child,
 .file-select-cell {
   width: 56px;
 }
 
-th:nth-child(3),
+.file-list-viewport th:nth-child(3),
 .drive-item-owner {
   width: 180px;
 }
 
-th:nth-child(4),
-th:nth-child(5),
+.file-list-viewport th:nth-child(4),
+.file-list-viewport th:nth-child(5),
 .drive-item-updated,
 .drive-item-size {
   width: 110px;
 }
 
-th:last-child,
+.file-list-viewport th:last-child,
 .file-actions-cell {
   width: 112px;
 }
@@ -2110,11 +2109,26 @@ th:last-child,
   background: var(--color-surface);
 }
 
-.admin-table {
-  border: 1px solid var(--color-border);
+.admin-table th {
+  background: var(--color-surface-subtle);
 }
 
-.access-log-table-wrapper,
+.admin-table-primary {
+  min-inline-size: 12rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-table-compact,
+.admin-table-number {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.admin-table-number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
 .ai-audit-post {
   min-inline-size: 15rem;
   max-inline-size: 32rem;
@@ -2128,6 +2142,8 @@ th:last-child,
   white-space: pre-wrap;
 }
 
+.admin-table-scroll,
+.access-log-table-wrapper,
 .operation-log-table-wrapper {
   width: 100%;
   max-width: 100%;
@@ -2135,6 +2151,7 @@ th:last-child,
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   background: var(--color-surface);
 }
 
@@ -2860,11 +2877,6 @@ th:last-child,
     scrollbar-gutter: auto;
   }
 
-  .admin-table:not(.log-events-table):not(.access-log-table):not(.operation-log-table) {
-    display: block;
-    overflow-x: auto;
-  }
-
   .log-events-table {
     min-width: 1080px;
   }
@@ -3068,8 +3080,8 @@ th:last-child,
   color: var(--color-text-secondary);
 }
 
-:root[data-color-mode="dark"] tr.selected .directory-row,
-:root[data-color-mode="dark"] tr.selected .directory-row:hover {
+:root[data-color-mode="dark"] .file-list-viewport tr.selected .directory-row,
+:root[data-color-mode="dark"] .file-list-viewport tr.selected .directory-row:hover {
   background: transparent;
 }
 
@@ -3782,11 +3794,6 @@ th:last-child,
   height: 100%;
   background: var(--color-primary);
 }
-.admin-table-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
 @media (max-width: 640px) {
   .upload-metric-bar-row {
     grid-template-columns: 1fr;

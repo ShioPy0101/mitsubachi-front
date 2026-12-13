@@ -41,36 +41,55 @@ export function AdminUsersPage() {
       />
       <PaginatedState query={query}>
         {(data) => (
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>メールアドレス</th>
-                <th>名前</th>
-                <th>システム権限</th>
-                <th>状態</th>
-                <th>詳細</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.data.map((user) => (
-                <tr key={user.id}>
-                  <td>{user.id}</td>
-                  <td>{user.email}</td>
-                  <td>{user.name ?? "—"}</td>
-                  <td>
-                    {(user.system_admin ?? user.role === "system_admin")
-                      ? "システム管理者"
-                      : "一般ユーザー"}
-                  </td>
-                  <td>{user.suspended ? "停止中" : "有効"}</td>
-                  <td>
-                    <Link to={adminUiPath(`/users/${user.id}`)}>詳細</Link>
-                  </td>
+          <div
+            className="admin-table-scroll"
+            role="region"
+            aria-label="ユーザー一覧"
+            tabIndex={0}
+          >
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col" className="admin-table-number">
+                    ID
+                  </th>
+                  <th scope="col" className="admin-table-primary">
+                    メールアドレス
+                  </th>
+                  <th scope="col" className="admin-table-primary">
+                    名前
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    システム権限
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    状態
+                  </th>
+                  <th scope="col" className="admin-table-compact">
+                    詳細
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.data.map((user) => (
+                  <tr key={user.id}>
+                    <td className="admin-table-number">{user.id}</td>
+                    <td className="admin-table-primary">{user.email}</td>
+                    <td className="admin-table-primary">{user.name ?? "—"}</td>
+                    <td>
+                      {(user.system_admin ?? user.role === "system_admin")
+                        ? "システム管理者"
+                        : "一般ユーザー"}
+                    </td>
+                    <td>{user.suspended ? "停止中" : "有効"}</td>
+                    <td>
+                      <Link to={adminUiPath(`/users/${user.id}`)}>詳細</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </PaginatedState>
     </AdminFrame>
