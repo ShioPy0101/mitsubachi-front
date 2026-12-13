@@ -62,22 +62,32 @@ describe("AppLayout organization navigation", () => {
     expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("2");
   });
 
-  it("keeps Drive navigation for former organization administrators", () => {
+  it("offers organization management alongside Drive to an organization administrator", () => {
     renderLayout();
 
     expect(screen.getByRole("link", { name: "グループ" })).toHaveAttribute(
       "href",
       "/organizations/1/settings/group",
     );
-    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "組織管理" })).toHaveAttribute(
+      "href",
+      "/organization-management/organizations/1",
+    );
     expect(
       screen.queryByRole("link", { name: "システム管理" }),
     ).not.toBeInTheDocument();
   });
 
+  it("does not link to another organization's management when Drive is switched", () => {
+    renderLayout({ initialEntry: "/organizations/2/drive" });
+
+    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
+  });
+
   it("links to the system console independently of Drive membership", () => {
     renderLayout({ user: authUser({ system_admin: true, memberships: [] }) });
 
+    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "システム管理" })).toHaveAttribute(
       "href",
       "/system-admin/dashboard",

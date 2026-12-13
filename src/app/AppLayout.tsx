@@ -16,10 +16,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
-import { canUseSystemAdmin } from "../auth/permissions";
+import { canManageOrganization, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
+import { selectedOrganizationIdFor } from "../drive/organizationSelection";
+import { organizationManagementPath } from "../organizationManagement/paths";
 import {
   applyColorMode,
   getInitialColorMode,
@@ -43,7 +45,9 @@ export function AppLayout() {
     auth.user,
   );
   const selectedMembership = auth.user?.memberships.find(
-    (membership) => membership.organization.id === selectedOrganizationId,
+    (membership) =>
+      membership.status === "active" &&
+      membership.organization.id === selectedOrganizationId,
   );
   const isSwitchingOrganization =
     switchingOrganizationId !== null &&
@@ -70,13 +74,13 @@ export function AppLayout() {
   }, [colorMode]);
 
   useEffect(() => {
-    if (selectedOrganizationId) {
+    if (selectedMembership) {
       window.localStorage.setItem(
         "mitsubachi.currentOrganizationId",
-        String(selectedOrganizationId),
+        String(selectedMembership.organization.id),
       );
     }
-  }, [selectedOrganizationId]);
+  }, [selectedMembership]);
 
   const nextColorMode = colorMode === "light" ? "dark" : "light";
   const colorModeLabel =
@@ -134,7 +138,7 @@ export function AppLayout() {
             {auth.user?.display_name ?? auth.user?.name ?? "未設定ユーザー"}
           </span>
           <span className="role-chip">
-            {selectedMembership?.role ?? auth.user?.role}
+            {canUseSystemAdmin(auth.user) ? "system_admin" : selectedMembership?.role}
           </span>
           <IconButton
             label={colorModeLabel}
@@ -213,6 +217,13 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
+  const canOpenOrganizationManagement =
+    organizationId !== null &&
+    auth.user?.memberships.some(
+      ({ organization, status }) =>
+        organization.id === organizationId && status === "active",
+    ) &&
+    canManageOrganization(auth.user, organizationId);
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
@@ -250,6 +261,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           新しい組織に参加
         </NavLink>
       </div>
+      {canOpenOrganizationManagement && organizationId !== null ? (
+        <div className="sidebar-section">
+          <NavLink to={organizationManagementPath(organizationId)} onClick={onNavigate}>
+            <Users size={18} aria-hidden="true" />
+            組織管理
+          </NavLink>
+        </div>
+      ) : null}
       {canUseSystemAdmin(auth.user) ? (
         <div className="sidebar-section">
           <NavLink to="/system-admin/dashboard" onClick={onNavigate}>
@@ -259,32 +278,5 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       ) : null}
     </nav>
-  );
-}
-
-function selectedOrganizationIdFor(
-  pathname: string,
-  user: ReturnType<typeof useAuth>["user"],
-) {
-  const match = /^\/organizations\/(\d+)/.exec(pathname);
-  if (match) return Number(match[1]);
-
-  const storedOrganizationId = Number(
-    window.localStorage.getItem("mitsubachi.currentOrganizationId"),
-  );
-  if (
-    Number.isFinite(storedOrganizationId) &&
-    user?.memberships.some(
-      (membership) =>
-        membership.status === "active" &&
-        membership.organization.id === storedOrganizationId,
-    )
-  ) {
-    return storedOrganizationId;
-  }
-
-  return (
-    user?.memberships.find((membership) => membership.status === "active")?.organization
-      .id ?? null
   );
 }

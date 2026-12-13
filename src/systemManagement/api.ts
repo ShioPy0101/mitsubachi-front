@@ -4,16 +4,19 @@ import { apiRequest, apiUrl } from "../api/client";
 import {
   adminMetaSchema,
   driveItemSchema,
+  membershipSchema,
   organizationSchema,
   type AdminMeta,
   userSchema,
 } from "../api/schemas";
 
 export const adminKeys = {
-  all: ["admin"] as const,
+  all: ["system-management"] as const,
   dashboard: () => [...adminKeys.all, "dashboard"] as const,
   organizations: (query: string) => [...adminKeys.all, "organizations", query] as const,
   organization: (id: number) => [...adminKeys.all, "organizations", id] as const,
+  memberships: (id: number, query: string) =>
+    [...adminKeys.all, "memberships", id, query] as const,
   users: (query: string) => [...adminKeys.all, "users", query] as const,
   user: (id: number) => [...adminKeys.all, "users", id] as const,
   driveItems: (query: string) => [...adminKeys.all, "drive-items", query] as const,
@@ -511,4 +514,46 @@ export async function fetchUploadMetricTimeseries(
     `/api/v1/system_admin/upload_metrics/timeseries${query}`,
   );
   return z.object({ data: z.array(uploadMetricTimeseriesSchema) }).parse(response).data;
+}
+
+const managedMembershipSchema = membershipSchema.omit({ organization: true }).extend({
+  id: z.number(),
+  user_id: z.number(),
+  display_name: z.string(),
+  email: z.string(),
+});
+
+export type ManagedMembership = z.infer<typeof managedMembershipSchema>;
+
+function systemMembershipsPath(organizationId: number) {
+  return `/api/v1/system_admin/organizations/${organizationId}/memberships`;
+}
+
+export async function fetchSystemMemberships(
+  organizationId: number,
+  query: string,
+  signal: AbortSignal,
+) {
+  const response = await apiRequest<unknown>(
+    `${systemMembershipsPath(organizationId)}${query}`,
+    { signal },
+  );
+  return z
+    .object({ data: z.array(managedMembershipSchema), meta: adminMetaSchema })
+    .parse(response);
+}
+
+export async function updateSystemMembership(
+  organizationId: number,
+  id: number,
+  membership: { role?: ManagedMembership["role"]; status?: "active" | "suspended" },
+) {
+  const response = await apiRequest<unknown>(
+    `${systemMembershipsPath(organizationId)}/${id}`,
+    {
+      method: "PATCH",
+      body: { membership },
+    },
+  );
+  return z.object({ data: managedMembershipSchema }).parse(response).data;
 }
