@@ -14,9 +14,10 @@ export function formatAudioTime(ms: number, precision = 1) {
 }
 
 export async function loadAudioWaveform(
-  org: number,
+  org: number | null,
   source: number,
   signal: AbortSignal,
+  preview?: { durationMs: number; size: number | null | undefined },
 ) {
   signal.throwIfAborted();
   const worker = new Worker(new URL("./audioWaveform.worker.ts", import.meta.url), {
@@ -37,7 +38,7 @@ export async function loadAudioWaveform(
     worker.onmessage = ({ data }: MessageEvent<{ waveform?: AudioWaveform }>) =>
       finish(undefined, data.waveform);
     try {
-      worker.postMessage(streamUrl(org, source));
+      worker.postMessage({ url: streamUrl(org, source), preview });
     } catch (error) {
       finish(error instanceof Error ? error : undefined);
     }

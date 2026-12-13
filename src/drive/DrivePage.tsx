@@ -44,6 +44,7 @@ import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
 import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
 import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
+import { AudioFilePreview } from "./AudioFilePreview";
 import {
   normalizeAudioRunSettings,
   useBrowserCapability,
@@ -2369,11 +2370,25 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       <Modal
         open={dialog === "preview"}
         title={activeItem?.name ?? "プレビュー"}
+        className={
+          activeItem?.content_type?.startsWith("audio/")
+            ? "audio-file-preview-modal"
+            : undefined
+        }
         onClose={() => setDialog(null)}
       >
         {dialog === "preview" && activeItem ? (
           <>
-            <Preview organizationId={organizationId} item={activeItem} />
+            {activeItem.content_type?.startsWith("audio/") ? (
+              <AudioFilePreview
+                key={activeItem.id}
+                organizationId={organizationId}
+                actor={auth?.user?.id}
+                item={activeItem}
+              />
+            ) : (
+              <Preview organizationId={organizationId} item={activeItem} />
+            )}
             {organizationId !== null &&
             audioPreferences?.ai_materials?.view &&
             isAudioItem(activeItem) ? (
@@ -4101,19 +4116,6 @@ function Preview({
   if (item.content_type?.startsWith("video/")) {
     return (
       <video
-        ref={(element) => {
-          if (element) mediaRef.current = element;
-        }}
-        className="preview-media"
-        src={streamUrl(organizationId, item.id)}
-        controls
-        preload="metadata"
-      />
-    );
-  }
-  if (item.content_type?.startsWith("audio/")) {
-    return (
-      <audio
         ref={(element) => {
           if (element) mediaRef.current = element;
         }}
