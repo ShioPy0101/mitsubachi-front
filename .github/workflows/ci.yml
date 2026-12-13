@@ -97,6 +97,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Test production smoke checks
+        run: node --test scripts/production-smoke.node-test.mjs
+
   build:
     name: Build
     runs-on: ubuntu-latest
