@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { IconButton } from "./IconButton";
 
@@ -12,6 +12,7 @@ type ModalProps = {
 };
 
 export function Modal({ open, title, className = "", children, onClose }: ModalProps) {
+  const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
 
@@ -40,14 +41,24 @@ export function Modal({ open, title, className = "", children, onClose }: ModalP
       triggerRef.current?.focus();
     };
     dialog.addEventListener("close", handleClose);
-    return () => dialog.removeEventListener("close", handleClose);
+    return () => {
+      dialog.removeEventListener("close", handleClose);
+      if (
+        dialog.open &&
+        !Array.from(document.querySelectorAll("dialog[open]")).some(
+          (openDialog) => openDialog !== dialog,
+        )
+      ) {
+        document.body.classList.remove("modal-open");
+      }
+    };
   }, []);
 
   return (
     <dialog
       ref={dialogRef}
       className={`modal ${className}`.trim()}
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -57,7 +68,7 @@ export function Modal({ open, title, className = "", children, onClose }: ModalP
       }}
     >
       <div className="modal-header">
-        <h2 id="modal-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <IconButton label="閉じる" onClick={onClose}>
           <X size={18} aria-hidden="true" />
         </IconButton>
