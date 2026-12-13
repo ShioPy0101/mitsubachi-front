@@ -20,7 +20,7 @@ export function AdminFrame({
     <section className="admin-section">
       <div className="admin-section-header">
         <h2>{title}</h2>
-        {actions ? <div className="toolbar">{actions}</div> : null}
+        {actions ? <div className="action-row">{actions}</div> : null}
       </div>
       {children}
     </section>

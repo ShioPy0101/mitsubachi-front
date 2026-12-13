@@ -80,6 +80,8 @@ import {
 } from "../externalShares/api";
 import { normalizeAppError, type AppError } from "../errors/appError";
 import { useAudioPreferences } from "../aiMaterials/audioPreferences";
+import { selectedOrganizationIdFor } from "./organizationSelection";
+import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
 import {
   bulkMove,
   bulkDelete,
@@ -195,12 +197,18 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const auth = useContext(AuthContext);
   const organizationId = params.organizationId
     ? Number(params.organizationId)
-    : (auth?.user?.organization?.id ?? null);
+    : (selectedOrganizationIdFor("/", auth?.user ?? null) ??
+      auth?.user?.organization?.id ??
+      null);
   const hasOrganization = organizationId == null || Number.isFinite(organizationId);
   const folderId = params.folderId ? Number(params.folderId) : null;
-  const audioPreferences = useAudioPreferences(
-    mode === "drive" && hasOrganization ? organizationId : null,
-  ).data;
+  const driveOrganizationId =
+    mode === "drive" && hasOrganization ? organizationId : null;
+  const audioPreferencesQuery = useAudioPreferences(driveOrganizationId);
+  const audioPreferences = audioPreferencesQuery.isSuccess
+    ? audioPreferencesQuery.data
+    : undefined;
+  const uploadPolicy = useOrganizationUploadPolicy(driveOrganizationId);
   const audioOptions = audioPreferences?.audio_organizing;
   const capability = useBrowserCapability();
   const { saved: savedAudioSettings, save: saveAudioSettings } =
@@ -226,7 +234,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aiFileInputRef = useRef<HTMLInputElement>(null);
   const canUploadAi = canOrganize && audioPreferences?.ai_materials?.upload === true;
-  const audioOnlyUploads = audioPreferences?.audio_only_uploads === true;
+  const audioOnlyUploads = uploadPolicy.data?.audio_only_uploads === true;
   const startOrganizing = organizing.start;
   const organizeSelection = useCallback(
     (items: DriveItem[]) => {

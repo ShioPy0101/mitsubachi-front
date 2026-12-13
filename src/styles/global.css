@@ -533,6 +533,15 @@ a {
   border-radius: var(--radius-sm);
   font-size: var(--font-size-md);
   font-weight: 600;
+  text-decoration: none;
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .button-primary {
@@ -1271,13 +1280,15 @@ th:last-child,
 
 .field {
   display: grid;
+  min-inline-size: 0;
   gap: var(--space-1);
   text-align: left;
 }
 
-.field input,
+.field input:not([type="checkbox"], [type="radio"]),
 .field select,
-.admin-search input {
+.admin-search input:not([type="checkbox"], [type="radio"]) {
+  min-width: 0;
   min-height: 40px;
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border);
@@ -1304,7 +1315,80 @@ th:last-child,
 }
 
 .admin-form {
-  max-width: 520px;
+  width: 100%;
+  max-width: 42rem;
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.checkbox-field input[type="checkbox"] {
+  flex: 0 0 auto;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin: 0.185em 0 0;
+  accent-color: var(--color-primary);
+}
+
+.checkbox-field:has(input:disabled) {
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+
+.form-group {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form-group > legend {
+  margin-block-end: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+}
+
+.settings-section {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-4);
+  padding-block: var(--space-4) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.settings-section > h3,
+.form-group > h3,
+.system-admin-panel > h3 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.settings-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.settings-details[open] > summary {
+  margin-block-end: var(--space-3);
+}
+
+.settings-actions,
+.settings-link {
+  justify-self: start;
 }
 
 .admin-filter-grid {
@@ -1320,7 +1404,7 @@ th:last-child,
 
 .detail-list div {
   display: grid;
-  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, min(38%, 12rem)) minmax(0, 1fr);
   gap: var(--space-3);
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--color-border);
@@ -1343,8 +1427,9 @@ th:last-child,
 }
 
 .field-hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 .settings-grid {
@@ -1905,6 +1990,13 @@ th:last-child,
   font-size: var(--font-size-sm);
 }
 
+.admin-table-link {
+  color: var(--color-info);
+  font-weight: 600;
+  text-underline-offset: 0.18em;
+  overflow-wrap: anywhere;
+}
+
 .admin-breadcrumbs a {
   color: var(--color-text-secondary);
 }
@@ -1947,7 +2039,7 @@ th:last-child,
   font-weight: 600;
 }
 
-.admin-search input,
+.admin-search input:not([type="checkbox"], [type="radio"]),
 .admin-search select {
   width: 100%;
   min-width: 0;
@@ -1995,9 +2087,11 @@ th:last-child,
   border-radius: 0;
 }
 
-:root[data-color-mode="dark"] .admin-search input,
+:root[data-color-mode="dark"]
+  .admin-search
+  input:not([type="checkbox"], [type="radio"]),
 :root[data-color-mode="dark"] .admin-search select,
-:root[data-color-mode="dark"] .field input,
+:root[data-color-mode="dark"] .field input:not([type="checkbox"], [type="radio"]),
 :root[data-color-mode="dark"] .field select,
 :root[data-color-mode="dark"] .field textarea {
   color: var(--color-text-primary);
@@ -2531,7 +2625,8 @@ th:last-child,
     align-items: stretch;
   }
 
-  .toolbar .button {
+  .toolbar .button,
+  .action-row .button {
     min-height: 44px;
   }
 

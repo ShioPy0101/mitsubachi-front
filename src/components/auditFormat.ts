@@ -3,6 +3,7 @@ const actionLabels: Record<string, string> = {
   "audit_log.show": "操作履歴の詳細を閲覧",
   "organization.created": "組織を作成",
   "organization.settings_updated": "組織設定を更新",
+  "organization.upload_policy_updated": "アップロードポリシーを更新",
   "organization.membership_created": "メンバーが参加",
   "organization.membership_updated": "所属設定を更新",
   "user.profile_updated": "ユーザー情報を更新",

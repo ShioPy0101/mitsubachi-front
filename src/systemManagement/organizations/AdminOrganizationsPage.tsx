@@ -53,32 +53,42 @@ export function AdminOrganizationsPage() {
       />
       <PaginatedState query={query}>
         {(data) => (
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Name</th>
-                <th>Users</th>
-                <th>Storage</th>
-                <th>Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.data.map((organization) => (
-                <tr key={organization.id}>
-                  <td>{organization.id}</td>
-                  <td>{organization.name}</td>
-                  <td>{organization.users_count ?? "—"}</td>
-                  <td>{organization.storage_bytes ?? "—"}</td>
-                  <td>
-                    <Link to={`/system-admin/organizations/${organization.id}`}>
-                      詳細
-                    </Link>
-                  </td>
+          <div
+            className="operation-log-table-wrapper"
+            role="region"
+            aria-label="組織一覧"
+            tabIndex={0}
+          >
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">組織名</th>
+                  <th scope="col">組織ID</th>
+                  <th scope="col">有効な所属数</th>
+                  <th scope="col">使用容量（バイト）</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.data.map((organization) => (
+                  <tr key={organization.id}>
+                    <td>
+                      <Link
+                        className="admin-table-link"
+                        to={`/system-admin/organizations/${organization.id}`}
+                      >
+                        {organization.name}
+                      </Link>
+                    </td>
+                    <td>{organization.id}</td>
+                    <td>{organization.users_count ?? "—"}</td>
+                    <td>
+                      {organization.storage_bytes?.toLocaleString("ja-JP") ?? "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </PaginatedState>
     </AdminFrame>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
+import { invalidateAudioPreferences } from "../../aiMaterials/audioPreferences";
 import { AiMembershipSettings } from "../../aiMaterials/AiMembershipSettings";
 import { authKeys } from "../../auth/api";
 import { Button } from "../../components/Button";
@@ -144,6 +145,7 @@ function MembershipSettings({
       updateSystemMembership(organizationId, member.id, attributes),
     onSuccess: async () => {
       await Promise.all([
+        invalidateAudioPreferences(queryClient, organizationId, member.user_id),
         queryClient.invalidateQueries({ queryKey: adminKeys.all }),
         queryClient.invalidateQueries({ queryKey: organizationManagementKeys.all }),
         queryClient.invalidateQueries({ queryKey: groupKeys.detail(organizationId) }),

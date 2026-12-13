@@ -6,7 +6,7 @@ import { useAuth } from "../auth/useAuth";
 import { QueryState } from "../components/ManagementScaffold";
 import { fetchManagedOrganization, organizationManagementKeys } from "./api";
 
-import { organizationManagementHome, organizationManagementPath } from "./paths";
+import { organizationManagementPath } from "./paths";
 
 export function OrganizationManagementLayout() {
   const { user } = useAuth();
@@ -32,7 +32,7 @@ export function OrganizationManagementLayout() {
       <header className="admin-header">
         <div className="admin-header-inner">
           <h1>組織管理</h1>
-          <div className="toolbar">
+          <div className="action-row">
             <Link to="/" className="button button-secondary">
               共有ドライブへ戻る
             </Link>
@@ -49,7 +49,11 @@ export function OrganizationManagementLayout() {
               {(data) => (
                 <>
                   <nav className="admin-breadcrumbs" aria-label="パンくず">
-                    <Link to={organizationManagementHome}>管理対象の組織</Link>
+                    {canUseSystemAdmin(user) ? (
+                      <Link to="/system-admin/organizations">組織一覧</Link>
+                    ) : (
+                      <Link to="/">共有ドライブ</Link>
+                    )}
                     <span aria-hidden="true">/</span>
                     <span>{data.name}</span>
                   </nav>
