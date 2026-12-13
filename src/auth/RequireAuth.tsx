@@ -49,7 +49,7 @@ export function RequireAuth({ system = false }: { system?: boolean }) {
         <section className="error-state session-expired-state" role="status">
           <h2>セッションの有効期限が切れました</h2>
           <p>再度ログインしてください。</p>
-          <Link to="/login" className="button button-secondary">
+          <Link to="/sign-in" className="button button-secondary">
             ログイン画面へ
           </Link>
         </section>

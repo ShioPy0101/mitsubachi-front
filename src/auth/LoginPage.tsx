@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Mail } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation } from "react-router-dom";
 import { z } from "zod";
@@ -26,8 +26,7 @@ type AuthFormValues = {
   inviteCode?: string;
 };
 
-export function LoginPage() {
-  const [mode, setMode] = useState<"login" | "register">("login");
+export function LoginPage({ mode }: { mode: "login" | "register" }) {
   const location = useLocation();
   const toast = useToast();
   const form = useForm<AuthFormValues>({
@@ -143,13 +142,13 @@ export function LoginPage() {
             メールを送信
           </Button>
         </form>
-        <button
-          type="button"
+        <Link
+          to={mode === "login" ? "/sign-up" : "/sign-in"}
+          state={location.state}
           className="text-button"
-          onClick={() => setMode(mode === "login" ? "register" : "login")}
         >
           {mode === "login" ? "招待コードで登録する" : "ログインへ戻る"}
-        </button>
+        </Link>
         <Link to="/drive" className="muted-link">
           ログイン済みの場合はドライブへ
         </Link>

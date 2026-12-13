@@ -34,7 +34,7 @@ describe("RequireAuth", () => {
     expect(screen.getByText("再度ログインしてください。")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "ログイン画面へ" })).toHaveAttribute(
       "href",
-      "/login",
+      "/sign-in",
     );
     expect(screen.queryByRole("button", { name: "再試行" })).not.toBeInTheDocument();
     expect(screen.queryByText("Login page")).not.toBeInTheDocument();
@@ -134,7 +134,7 @@ function renderProtectedRoute({
             <Route element={<RequireAuth system={system} />}>
               <Route path="/drive" element={<div>Protected content</div>} />
             </Route>
-            <Route path="/login" element={<div>Login page</div>} />
+            <Route path="/sign-in" element={<div>Login page</div>} />
             <Route path="/403" element={<div>Forbidden page</div>} />
           </Routes>
         </MemoryRouter>

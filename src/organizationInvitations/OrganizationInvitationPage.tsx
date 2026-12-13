@@ -70,7 +70,7 @@ export function OrganizationInvitationPage() {
   if (auth.status === "unauthenticated") {
     return (
       <Navigate
-        to="/login"
+        to="/sign-in"
         replace
         state={{ from: { pathname: `/organization-invitations/${token}` } }}
       />
@@ -108,7 +108,7 @@ export function OrganizationInvitationPage() {
               void (async () => {
                 await logout();
                 await queryClient.invalidateQueries({ queryKey: authKeys.me });
-                void navigate("/login", {
+                void navigate("/sign-in", {
                   state: {
                     from: {
                       pathname: `/organization-invitations/${token}`,

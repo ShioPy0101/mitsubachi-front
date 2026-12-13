@@ -49,7 +49,7 @@ export function VerifyPage() {
       <main className="state-page">
         <h1>検証リンクが無効です</h1>
         <p>メール内のリンクをもう一度確認してください。</p>
-        <Link to="/login">ログインリンクを再発行する</Link>
+        <Link to="/sign-in">ログインリンクを再発行する</Link>
       </main>
     );
   }
@@ -60,7 +60,7 @@ export function VerifyPage() {
       {mutation.isError ? (
         <>
           <p>リンクを確認できませんでした。期限切れの可能性があります。</p>
-          <Link to="/login">ログインリンクを再発行する</Link>
+          <Link to="/sign-in">ログインリンクを再発行する</Link>
         </>
       ) : (
         <p>確認が終わるまでこの画面でお待ちください。</p>

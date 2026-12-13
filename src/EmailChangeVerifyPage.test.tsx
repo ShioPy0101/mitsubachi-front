@@ -123,7 +123,7 @@ function renderPage(
               element={<EmailChangeVerifyPage />}
             />
             <Route path="/settings/user" element={<div>settings redirected</div>} />
-            <Route path="/login" element={<div>login redirected</div>} />
+            <Route path="/sign-in" element={<div>login redirected</div>} />
           </Routes>
         </MemoryRouter>
       </AuthContext.Provider>
