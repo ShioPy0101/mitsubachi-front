@@ -89,7 +89,7 @@ const router = createBrowserRouter([
 ]);
 
 function LegacyLoginRoute() {
-  const { state } = useLocation();
+  const state: unknown = useLocation().state;
   return <Navigate to="/sign-in" state={state} replace />;
 }
 

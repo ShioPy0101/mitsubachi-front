@@ -28,6 +28,7 @@ type AuthFormValues = {
 
 export function LoginPage({ mode }: { mode: "login" | "register" }) {
   const location = useLocation();
+  const navigationState: unknown = location.state;
   const toast = useToast();
   const form = useForm<AuthFormValues>({
     resolver: zodResolver(authSchema),
@@ -63,7 +64,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
       });
     },
   });
-  const returnPath = invitationReturnPathFrom(location.state);
+  const returnPath = invitationReturnPathFrom(navigationState);
 
   useEffect(() => {
     if (!returnPath) return;
@@ -144,7 +145,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         </form>
         <Link
           to={mode === "login" ? "/sign-up" : "/sign-in"}
-          state={location.state}
+          state={navigationState}
           className="text-button"
         >
           {mode === "login" ? "招待コードで登録する" : "ログインへ戻る"}
