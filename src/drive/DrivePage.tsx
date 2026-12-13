@@ -280,6 +280,23 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     | null
   >(null);
   const [activeItem, setActiveItem] = useState<DriveItem | null>(null);
+  const requestedPreviewId = Number(searchParams.get("audioPreview"));
+  const linkedPreview =
+    mode === "drive" &&
+    Number.isSafeInteger(requestedPreviewId) &&
+    requestedPreviewId > 0;
+  const linkedAudio = useQuery({
+    queryKey: driveKeys.detail(organizationId, requestedPreviewId),
+    queryFn: () => fetchDriveItem(organizationId, requestedPreviewId),
+    enabled: linkedPreview,
+    retry: false,
+  });
+  const previewItem = linkedPreview ? linkedAudio.data : activeItem;
+  const previewStart = Number(searchParams.get("audioAt"));
+  const previewStartMs =
+    linkedPreview && Number.isSafeInteger(previewStart) && previewStart > 0
+      ? previewStart
+      : undefined;
   const [moveDialog, setMoveDialog] = useState<MoveDialogState | null>(null);
   const [createMenuAnchor, setCreateMenuAnchor] = useState<HTMLButtonElement | null>(
     null,
@@ -2368,36 +2385,53 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         />
       </Modal>
       <Modal
-        open={dialog === "preview"}
-        title={activeItem?.name ?? "プレビュー"}
+        open={dialog === "preview" || linkedPreview}
+        title={previewItem?.name ?? "プレビュー"}
         className={
-          activeItem?.content_type?.startsWith("audio/")
+          previewItem?.content_type?.startsWith("audio/")
             ? "audio-file-preview-modal"
             : undefined
         }
-        onClose={() => setDialog(null)}
+        onClose={() => {
+          setDialog(null);
+          if (linkedPreview) {
+            const next = new URLSearchParams(searchParams);
+            next.delete("audioPreview");
+            next.delete("audioAt");
+            setSearchParams(next, { replace: true });
+          }
+        }}
       >
-        {dialog === "preview" && activeItem ? (
+        {(dialog === "preview" || linkedPreview) && previewItem ? (
           <>
-            {activeItem.content_type?.startsWith("audio/") ? (
+            {previewItem.content_type?.startsWith("audio/") ? (
               <AudioFilePreview
-                key={activeItem.id}
+                key={`${previewItem.id}:${previewStartMs ?? 0}`}
                 organizationId={organizationId}
                 actor={auth?.user?.id}
-                item={activeItem}
+                item={previewItem}
+                startMs={previewStartMs}
               />
             ) : (
-              <Preview organizationId={organizationId} item={activeItem} />
+              <Preview organizationId={organizationId} item={previewItem} />
             )}
             {organizationId !== null &&
             audioPreferences?.ai_materials?.view &&
-            isAudioItem(activeItem) ? (
+            isAudioItem(previewItem) ? (
               <AudioAnalysisDetails
                 organizationId={organizationId}
-                itemId={activeItem.id}
+                itemId={previewItem.id}
               />
             ) : null}
           </>
+        ) : linkedPreview ? (
+          linkedAudio.isError ? (
+            <p role="alert">
+              この音声を開けません。移動先や閲覧権限を確認してください。
+            </p>
+          ) : (
+            <p role="status">音声を読み込み中</p>
+          )
         ) : null}
       </Modal>
       <Modal
