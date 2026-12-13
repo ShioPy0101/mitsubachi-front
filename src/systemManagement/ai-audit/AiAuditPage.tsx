@@ -109,6 +109,8 @@ const failureReasons: Record<string, string> = {
   provider_invalid_json: "提供元の補正結果をJSONとして読み取れませんでした",
   provider_invalid_review_items:
     "提供元の補正結果に不足または制約を外れた項目がありました",
+  gateway_authentication_failed: "Gatewayの送信元IPまたは認証設定を確認してください",
+  gateway_settings_unavailable: "Gatewayの上限設定を取得できませんでした",
   meter_unavailable: "Gatewayの利用制限を確認できませんでした",
   inference_paused: "Gatewayの実行設定で推論が停止しています",
   review_source_unavailable: "全体補正の対象区間を取得できませんでした",
