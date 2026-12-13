@@ -13,6 +13,7 @@ import {
   WEBM,
 } from "mediabunny";
 import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
+import { boundedAudioRangeFetch } from "./audioWaveformFetch";
 
 type WaveformRequest = {
   url: string;
@@ -33,7 +34,7 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
       maxCacheSize: 4 * 1024 * 1024,
       getRetryDelay: () => null,
       handleUnhandledError: () => undefined,
-      fetchFn: useSparse ? fetchSeekable : undefined,
+      fetchFn: useSparse ? boundedAudioRangeFetch() : undefined,
     }),
   });
   try {
@@ -43,7 +44,7 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
     const sink = new AudioSampleSink(track);
     if (useSparse) {
       const durationMs = preview.durationMs;
-      const peaks = new Uint8Array(360);
+      const peaks = new Uint8Array(120);
       const bucketMs = durationMs / peaks.length;
       const timestamps = Array.from(
         peaks,
@@ -88,13 +89,3 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
     input.dispose();
   }
 };
-
-async function fetchSeekable(...args: Parameters<typeof fetch>) {
-  const response = await fetch(...args);
-  // The large-file path relies on range reads to avoid a second full transfer.
-  if (response.status !== 206) {
-    await response.body?.cancel();
-    throw new Error("Audio source does not support range requests");
-  }
-  return response;
-}
