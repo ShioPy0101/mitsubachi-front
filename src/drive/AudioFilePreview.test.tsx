@@ -14,6 +14,7 @@ vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
   fetchAudioSplitRelations: vi.fn(),
 }));
+const pauseAudio = vi.fn();
 
 function openPreview(startMs?: number) {
   const client = new QueryClient();
@@ -43,7 +44,8 @@ beforeEach(() => {
     next_page: null,
   });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  pauseAudio.mockClear();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(pauseAudio);
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
 
@@ -82,7 +84,7 @@ it("synchronizes the selected split with the overlay and plays only its interval
   fireEvent.click(screen.getByRole("button", { name: "選択区間を再生" }));
   audio.currentTime = 46;
   fireEvent.timeUpdate(audio);
-  expect(audio.pause).toHaveBeenCalled();
+  expect(pauseAudio).toHaveBeenCalled();
   expect(audio.currentTime).toBe(45);
 });
 
