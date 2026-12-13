@@ -2323,6 +2323,7 @@ describe("DrivePage drag and drop upload", () => {
     const steps = await within(panel).findByRole("list", { name: "処理工程" });
     expect(within(steps).getAllByText("サーバー")).toHaveLength(2);
     expect(within(steps).queryByText("クラウド")).toBeNull();
+    expect(within(steps).queryByText(/文字起こし|自動命名|全体補正/)).toBeNull();
     fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
     expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
@@ -2353,6 +2354,42 @@ describe("DrivePage drag and drop upload", () => {
     expect(await within(panel).findByText("1 / 1 件完了")).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
     expect(panel).not.toBeInTheDocument();
+  });
+
+  it("restores the persisted failure after reload without marking its hidden steps active", async () => {
+    const options = { detection: "silence", transcription: "none", gemini: false };
+    mocks.fetchAudioJobs.mockResolvedValue([
+      {
+        id: 190,
+        source_id: 90,
+        source_name: "失敗した音声",
+        state: "failed",
+        split_stage: "generating",
+        output_folder_id: null,
+        processing_options: options,
+        analysis_running: true,
+        failure: { stage: "split", code: "source_unavailable", retryable: false },
+      },
+    ]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      audio_organizing: options,
+    });
+    const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+    expect(
+      await within(panel).findByRole("heading", { name: "素材分割に失敗しました" }),
+    ).toBeVisible();
+    expect(within(panel).queryByText("処理中")).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /再試行|再開/ })).toBeNull();
+    expect(
+      within(panel).getByText("完了", { selector: ".visually-hidden" }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
+    );
+    expect(panel).not.toBeInTheDocument();
+    expect(mocks.detectBrowserSpeech).not.toHaveBeenCalled();
   });
 
   it("tracks the whole collection separately and retries only the final review", async () => {

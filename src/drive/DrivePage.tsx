@@ -44,6 +44,7 @@ import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
 import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
 import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
+import { audioJobFailure } from "../aiMaterials/audioJobFailure";
 import {
   normalizeAudioRunSettings,
   useBrowserCapability,
@@ -2142,7 +2143,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             .filter(
               (job) =>
                 audioJobActive(job) &&
-                !organizing.localFailures[job.id] &&
+                !audioJobFailure(job, organizing.localFailures[job.id]) &&
                 job.output_folder_id !== null,
             )
             .map((job) => job.output_folder_id!)}

@@ -50,6 +50,13 @@ const jobSchema = z.object({
   naming_count: z.number().optional(),
   failed_count: z.number().optional(),
   analysis_running: z.boolean().optional(),
+  failure: z
+    .object({
+      stage: z.enum(["detection", "split", "transcription", "summary", "collection"]),
+      code: z.string(),
+      retryable: z.boolean(),
+    })
+    .nullish(),
   collection_review: z
     .object({
       state: z.enum([
