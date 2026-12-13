@@ -44,7 +44,6 @@ import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
 import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
 import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
-import { AudioFilePreview } from "./AudioFilePreview";
 import {
   normalizeAudioRunSettings,
   useBrowserCapability,
@@ -114,6 +113,7 @@ import {
   type RestorePreviewRequestItem,
   type RestorePreviewResponse,
 } from "./api";
+import { AudioFilePreview } from "./AudioFilePreview";
 import { UploadObservation } from "./uploadObservation";
 
 type DriveMode = "drive" | "trash";
