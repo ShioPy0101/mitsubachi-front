@@ -1,7 +1,7 @@
 import type { CurrentUser } from "../api/schemas";
 
 export function selectedOrganizationIdFor(pathname: string, user: CurrentUser | null) {
-  const match = /^\/organizations\/(\d+)/.exec(pathname);
+  const match = /^\/organizations\/(\d+)(?:\/|$)/.exec(pathname);
   if (match) return Number(match[1]);
 
   const storedOrganizationId = Number(

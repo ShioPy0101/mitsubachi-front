@@ -71,20 +71,23 @@ describe("AppLayout organization navigation", () => {
     );
     expect(screen.getByRole("link", { name: "組織管理" })).toHaveAttribute(
       "href",
-      "/organization-management",
+      "/organization-management/organizations/1",
     );
     expect(
       screen.queryByRole("link", { name: "システム管理" }),
     ).not.toBeInTheDocument();
   });
 
+  it("does not link to another organization's management when Drive is switched", () => {
+    renderLayout({ initialEntry: "/organizations/2/drive" });
+
+    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
+  });
+
   it("links to the system console independently of Drive membership", () => {
     renderLayout({ user: authUser({ system_admin: true, memberships: [] }) });
 
-    expect(screen.getByRole("link", { name: "組織管理" })).toHaveAttribute(
-      "href",
-      "/organization-management",
-    );
+    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "システム管理" })).toHaveAttribute(
       "href",
       "/system-admin/dashboard",

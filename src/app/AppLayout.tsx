@@ -21,7 +21,7 @@ import { useAuth } from "../auth/useAuth";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
 import { selectedOrganizationIdFor } from "../drive/organizationSelection";
-import { organizationManagementHome } from "../organizationManagement/paths";
+import { organizationManagementPath } from "../organizationManagement/paths";
 import {
   applyColorMode,
   getInitialColorMode,
@@ -45,7 +45,9 @@ export function AppLayout() {
     auth.user,
   );
   const selectedMembership = auth.user?.memberships.find(
-    (membership) => membership.organization.id === selectedOrganizationId,
+    (membership) =>
+      membership.status === "active" &&
+      membership.organization.id === selectedOrganizationId,
   );
   const isSwitchingOrganization =
     switchingOrganizationId !== null &&
@@ -72,13 +74,13 @@ export function AppLayout() {
   }, [colorMode]);
 
   useEffect(() => {
-    if (selectedOrganizationId) {
+    if (selectedMembership) {
       window.localStorage.setItem(
         "mitsubachi.currentOrganizationId",
-        String(selectedOrganizationId),
+        String(selectedMembership.organization.id),
       );
     }
-  }, [selectedOrganizationId]);
+  }, [selectedMembership]);
 
   const nextColorMode = colorMode === "light" ? "dark" : "light";
   const colorModeLabel =
@@ -215,6 +217,13 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
+  const canOpenOrganizationManagement =
+    organizationId !== null &&
+    auth.user?.memberships.some(
+      ({ organization, status }) =>
+        organization.id === organizationId && status === "active",
+    ) &&
+    canManageOrganization(auth.user, organizationId);
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
@@ -252,9 +261,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           新しい組織に参加
         </NavLink>
       </div>
-      {canManageOrganization(auth.user) ? (
+      {canOpenOrganizationManagement && organizationId !== null ? (
         <div className="sidebar-section">
-          <NavLink to={organizationManagementHome} onClick={onNavigate}>
+          <NavLink to={organizationManagementPath(organizationId)} onClick={onNavigate}>
             <Users size={18} aria-hidden="true" />
             組織管理
           </NavLink>

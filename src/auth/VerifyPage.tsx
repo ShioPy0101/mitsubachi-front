@@ -34,7 +34,7 @@ export function VerifyPage() {
       if (returnPath) {
         localStorage.removeItem(AUTH_RETURN_PATH_KEY);
       }
-      void navigate(returnPath ?? "/drive", { replace: true });
+      void navigate(returnPath ?? "/", { replace: true });
     },
   });
 
