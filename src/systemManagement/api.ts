@@ -46,7 +46,7 @@ export const adminOrganizationSchema = organizationSchema.extend({
 
 export const adminDriveItemSchema = driveItemSchema.extend({
   organization_name: z.string().optional(),
-  owner_email: z.string().optional(),
+  owner_email: z.string().nullable().optional(),
   upload_ip_address: z.string().nullable().optional(),
   uploaded_at: z.string().nullable().optional(),
 });
@@ -356,7 +356,7 @@ export async function fetchUser(id: number): Promise<AdminUser> {
 export function updateUser(input: {
   id: number;
   name: string;
-  email: string;
+  email?: string;
   role: "member" | "system_admin";
 }): Promise<AdminUser> {
   return apiRequest<unknown>(adminPath(`/users/${input.id}`), {
@@ -520,7 +520,7 @@ const managedMembershipSchema = membershipSchema.omit({ organization: true }).ex
   id: z.number(),
   user_id: z.number(),
   display_name: z.string(),
-  email: z.string(),
+  email: z.string().nullable(),
 });
 
 export type ManagedMembership = z.infer<typeof managedMembershipSchema>;
