@@ -113,7 +113,10 @@ export function AdminOrganizationDetailPage() {
             </div>
             <OrganizationUploadPolicy organizationId={organization.id} />
             <AudioOrganizationSettings organizationId={organization.id} />
-            <FeatureFlagSettings organizationId={organization.id} />
+            <FeatureFlagSettings
+              organizationId={organization.id}
+              organizationName={organization.name}
+            />
           </AdminFrame>
         );
       }}
