@@ -144,13 +144,54 @@ export async function runSmoke(env = process.env) {
         "member admin",
       ),
     );
-    await check("organization_admin: organization admin", async () =>
+    await check("organization_admin: legacy organization admin denied", async () =>
       assertStatus(
         await sessions.organization_admin.request(
           `/api/v1/organizations/${primaryId}/admin/dashboard`,
         ),
+        403,
+        "organization admin legacy dashboard",
+      ),
+    );
+    await check("organization_admin: system admin denied", async () =>
+      assertStatus(
+        await sessions.organization_admin.request("/api/v1/admin/dashboard"),
+        403,
+        "organization admin system dashboard",
+      ),
+    );
+
+    const organizationManagement = "/api/v1/organization_management/organizations";
+    const managedOrganization = `${organizationManagement}/${primaryId}`;
+    await check("organization_admin: managed organization", async () => {
+      const response = await sessions.organization_admin.request(managedOrganization);
+      assertStatus(response, 200, "managed organization");
+      const { data } = parseJson(response, "managed organization");
+      if (String(data?.id) !== String(primaryId)) {
+        throw new Error("managed organization response has an unexpected id");
+      }
+    });
+    await check("organization_admin: managed organization members", async () =>
+      assertStatus(
+        await sessions.organization_admin.request(`${managedOrganization}/members`),
         200,
-        "organization admin dashboard",
+        "managed organization members",
+      ),
+    );
+    await check("organization_admin: unmanaged organization denied", async () =>
+      assertStatus(
+        await sessions.organization_admin.request(
+          `${organizationManagement}/${secondaryId}`,
+        ),
+        404,
+        "unmanaged organization",
+      ),
+    );
+    await check("member: organization management denied", async () =>
+      assertStatus(
+        await sessions.member.request(managedOrganization),
+        404,
+        "member organization management",
       ),
     );
     await check("system_admin: system admin", async () =>
