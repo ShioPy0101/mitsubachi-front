@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import {
   createLoopbackLookup,
   parseCredentials,
   rawRequest,
+  runSmoke,
   SmokeClient,
   smokeTargets,
 } from "./production-smoke.mjs";
@@ -250,6 +252,132 @@ test("TLS検証失敗と接続拒否にも接続診断を付ける", async (cont
       error.diagnostic?.tls_servername === "frontend.example.test",
   );
 });
+
+const organizationManagement = "/api/v1/organization_management/organizations";
+const adminDashboard = "/api/v1/organizations/10/admin/dashboard";
+const systemDashboard = "/api/v1/admin/dashboard";
+const managementChecks = {
+  [`member ${adminDashboard}`]: [403, {}],
+  [`organization_admin ${adminDashboard}`]: [403, {}],
+  [`organization_admin ${systemDashboard}`]: [403, {}],
+  [`organization_admin ${organizationManagement}/10`]: [200, { data: { id: 10 } }],
+  [`organization_admin ${organizationManagement}/10/members`]: [200, { data: [] }],
+  [`organization_admin ${organizationManagement}/20`]: [404, {}],
+  [`member ${organizationManagement}/10`]: [404, {}],
+  [`system_admin ${systemDashboard}`]: [200, { data: {} }],
+};
+
+test("本番スモークは旧管理APIの拒否と新組織管理APIの境界を確認する", async (context) => {
+  const { env, requests } = stubSmokeDeployment(context);
+  const report = await runSmoke(env);
+
+  assert.equal(report.succeeded, true);
+  for (const key of Object.keys(managementChecks)) {
+    assert.ok(requests.includes(key), `${key} が送信されていません`);
+  }
+});
+
+for (const [request, expected, response] of [
+  [`organization_admin ${adminDashboard}`, 403, 200],
+  [`organization_admin ${organizationManagement}/10`, 200, 403],
+  [`organization_admin ${organizationManagement}/20`, 404, 200],
+  [`member ${organizationManagement}/10`, 404, 200],
+  [`system_admin ${systemDashboard}`, 200, 403],
+]) {
+  test(`認可が変わると本番スモークは失敗する (${request})`, async (context) => {
+    const { env } = stubSmokeDeployment(context, { [request]: response });
+
+    await assert.rejects(
+      runSmoke(env),
+      new RegExp(`expected HTTP ${expected}, got ${response}`),
+    );
+    const report = JSON.parse(readFileSync(env.OUTPUT, "utf8"));
+    assert.equal(report.succeeded, false);
+    assert.equal(report.checks.at(-1).succeeded, false);
+  });
+}
+
+function stubSmokeDeployment(context, overrides = {}) {
+  const directory = mkdtempSync(join(tmpdir(), "mitsubachi-smoke-authorization-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const env = {
+    CREDENTIALS_FILE: join(directory, "credentials.json"),
+    OUTPUT: join(directory, "report.json"),
+    BASE_URL: "https://frontend.example.test/",
+    API_BASE_URL: "https://api.example.test/",
+    FRONTEND_HOST: "frontend.example.test",
+    API_HOST: "api.example.test",
+    RAILS_READINESS_URL: "http://127.0.0.1:3000/api/health/ready",
+  };
+  writeFileSync(
+    env.CREDENTIALS_FILE,
+    JSON.stringify({
+      users: Object.fromEntries(
+        ["member", "organization_admin", "system_admin"].map((role) => [
+          role,
+          { token: role },
+        ]),
+      ),
+      organizations: { primary_id: 10, secondary_id: 20 },
+    }),
+    { mode: 0o600 },
+  );
+
+  const requests = [];
+  const request = (url, options, onResponse) => {
+    const req = new EventEmitter();
+    let payload;
+    req.write = (body) => {
+      payload = body;
+    };
+    req.end = () => {
+      const role = options.headers.Cookie?.split("=")[1];
+      const key = `${role} ${url.pathname}`;
+      let status = 200;
+      let body = {};
+      const headers = {};
+      requests.push(key);
+
+      if (url.hostname === env.FRONTEND_HOST) {
+        body = '<div id="root"></div>';
+      } else if (url.pathname === "/api/health/ready") {
+        body = { status: "ready" };
+      } else if (url.pathname === "/api/v1/csrf_token") {
+        body = { csrf_token: "fixture" };
+      } else if (url.pathname === "/api/v1/auth/login/verify") {
+        assert.equal(options.headers["X-CSRF-Token"], "fixture");
+        headers["set-cookie"] = [`session=${JSON.parse(payload).token}`];
+      } else {
+        assert.ok(role, `session missing for ${url.pathname}`);
+        const fixture = managementChecks[key];
+        if (fixture) {
+          [status, body] = fixture;
+          status = overrides[key] ?? status;
+        } else {
+          assert.match(
+            key,
+            /^\w+ (\/api\/v1\/me|\/api\/v1\/organizations\/(10|20)\/drive_items(\/trash)?)$/,
+          );
+        }
+      }
+
+      const result = Object.assign(new EventEmitter(), { statusCode: status, headers });
+      globalThis.queueMicrotask(() => {
+        onResponse(result);
+        result.emit(
+          "data",
+          Buffer.from(typeof body === "string" ? body : JSON.stringify(body)),
+        );
+        result.emit("end");
+      });
+    };
+    return req;
+  };
+
+  context.mock.method(http, "request", request);
+  context.mock.method(https, "request", request);
+  return { env, requests };
+}
 
 function createTestCertificate(context, hostname) {
   const directory = mkdtempSync(join(tmpdir(), "mitsubachi-smoke-tls-"));

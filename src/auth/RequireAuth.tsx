@@ -1,28 +1,13 @@
-import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
+import { Link, Navigate, Outlet } from "react-router-dom";
 
 import { API_BASE_URL } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingIndicator } from "../components/LoadingIndicator";
-import {
-  canUseAdmin,
-  canUseSystemAdmin,
-  hasAllowedRole,
-  type Role,
-} from "./permissions";
+import { canUseSystemAdmin } from "./permissions";
 import { useAuth } from "./useAuth";
-import { aiMaterialsReturnPath } from "./returnPath";
 
-export function RequireAuth({
-  admin = false,
-  system = false,
-  allowedRoles,
-}: {
-  admin?: boolean;
-  system?: boolean;
-  allowedRoles?: Role[];
-}) {
+export function RequireAuth({ system = false }: { system?: boolean }) {
   const auth = useAuth();
-  const location = useLocation();
 
   if (auth.status === "checking") {
     return <LoadingIndicator label="認証状態を確認しています" />;
@@ -59,13 +44,6 @@ export function RequireAuth({
   }
 
   if (auth.status === "unauthenticated") {
-    const returnPath = aiMaterialsReturnPath(location.pathname);
-    if (returnPath) {
-      return (
-        <Navigate to="/login" replace state={{ from: { pathname: returnPath } }} />
-      );
-    }
-
     return (
       <main className="state-page" aria-live="polite">
         <section className="error-state session-expired-state" role="status">
@@ -79,15 +57,7 @@ export function RequireAuth({
     );
   }
 
-  if (allowedRoles && !hasAllowedRole(auth.user, allowedRoles)) {
-    return <Navigate to="/403" replace />;
-  }
-
   if (system && !canUseSystemAdmin(auth.user)) {
-    return <Navigate to="/403" replace />;
-  }
-
-  if (admin && !canUseAdmin(auth.user)) {
     return <Navigate to="/403" replace />;
   }
 

@@ -1,0 +1,284 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { AudioWaveformTrack } from "../aiMaterials/AudioWaveformTrack";
+import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform";
+import type { DriveItem } from "../api/schemas";
+import { Button } from "../components/Button";
+import {
+  driveKeys,
+  fetchAudioSplitRelations,
+  streamUrl,
+  type AudioSplitInterval,
+} from "./api";
+import { audioPreviewLocation } from "./audioPreviewLocation";
+
+export function AudioFilePreview({
+  organizationId,
+  actor,
+  item,
+  startMs,
+}: {
+  organizationId: number | null;
+  actor?: number;
+  item: DriveItem;
+  startMs?: number;
+}) {
+  const player = useRef<HTMLAudioElement>(null);
+  const [duration, setDuration] = useState(0);
+  const [time, setTime] = useState(0);
+  const initialSeek = useRef(false);
+  const stopAt = useRef<number | null>(null);
+  const [segmentPlaybackFailed, setSegmentPlaybackFailed] = useState(false);
+  const [page, setPage] = useState(1);
+  const [runId, setRunId] = useState<number>();
+  const [segmentId, setSegmentId] = useState<number>();
+  const [showSegments, setShowSegments] = useState(true);
+  const relations = useQuery({
+    queryKey: [
+      ...driveKeys.detail(organizationId, item.id),
+      "audio-split-relations",
+      actor,
+      page,
+    ],
+    queryFn: ({ signal }) =>
+      fetchAudioSplitRelations(organizationId, item.id, page, signal),
+    retry: false,
+  });
+  const activeRun =
+    relations.data?.runs.find((run) => run.id === runId) ?? relations.data?.runs[0];
+  const activeSegment = activeRun?.segments.find((segment) => segment.id === segmentId);
+  const waveform = useQuery({
+    queryKey: [
+      "drive-audio-waveform",
+      organizationId,
+      actor,
+      item.id,
+      item.file_size,
+      item.updated_at,
+    ],
+    queryFn: ({ signal }) =>
+      loadAudioWaveform(organizationId, item.id, signal, {
+        durationMs: duration * 1000,
+        size: item.file_size,
+      }),
+    enabled: duration > 0,
+    staleTime: 300_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+  useEffect(() => {
+    const audio = player.current;
+    return () => {
+      audio?.pause();
+      audio?.removeAttribute("src");
+      audio?.load();
+    };
+  }, []);
+
+  const updateDuration = (audio: HTMLAudioElement) => {
+    const length = Number.isFinite(audio.duration) ? audio.duration : 0;
+    setDuration(length);
+    if (!initialSeek.current && length > 0 && startMs !== undefined) {
+      initialSeek.current = true;
+      audio.currentTime = Math.max(0, Math.min(length, startMs / 1000));
+      setTime(audio.currentTime);
+    }
+  };
+  const seek = (seconds: number) => {
+    if (!player.current) return;
+    stopAt.current = null;
+    player.current.currentTime = Math.max(0, Math.min(duration, seconds));
+    setTime(player.current.currentTime);
+  };
+
+  const selectSegment = (segment: AudioSplitInterval) => {
+    setSegmentId(segment.id);
+    setSegmentPlaybackFailed(false);
+    if (duration > 0) seek(segment.start_ms / 1000);
+  };
+  const playSegment = () => {
+    if (!player.current || !activeSegment) return;
+    seek(activeSegment.start_ms / 1000);
+    stopAt.current = Math.min(duration, activeSegment.end_ms / 1000);
+    setSegmentPlaybackFailed(false);
+    void player.current.play().catch(() => {
+      stopAt.current = null;
+      setSegmentPlaybackFailed(true);
+    });
+  };
+  const updateTime = (audio: HTMLAudioElement) => {
+    if (stopAt.current !== null && audio.currentTime >= stopAt.current) {
+      const end = stopAt.current;
+      audio.pause();
+      seek(end);
+    } else {
+      setTime(audio.currentTime);
+    }
+  };
+
+  return (
+    <div className="audio-file-preview">
+      {duration > 0 && (
+        <div className="audio-file-preview-waveform">
+          <AudioWaveformTrack
+            waveform={waveform.data}
+            durationMs={duration * 1000}
+            cursorMs={time * 1000}
+            intervals={time > 0 ? [{ start: 0, end: time * 1000, state: "done" }] : []}
+          />
+          <input
+            type="range"
+            min={0}
+            max={duration}
+            step="any"
+            value={Math.min(time, duration)}
+            onChange={(event) => seek(event.currentTarget.valueAsNumber)}
+            aria-label="波形から再生位置を選択"
+            aria-valuetext={`${formatAudioTime(time * 1000, 0)} / ${formatAudioTime(duration * 1000, 0)}`}
+          />
+          {showSegments && activeRun && (
+            <div className="audio-file-preview-markers" aria-hidden="true">
+              {activeRun.segments
+                .filter(({ start_ms }) => start_ms < duration * 1000)
+                .map((segment) => (
+                  <button
+                    key={segment.id}
+                    type="button"
+                    tabIndex={-1}
+                    title={segment.name}
+                    data-selected={activeSegment?.id === segment.id}
+                    style={{
+                      left: `${(100 * segment.start_ms) / (duration * 1000)}%`,
+                      width: `${(100 * (Math.min(duration * 1000, segment.end_ms) - segment.start_ms)) / (duration * 1000)}%`,
+                    }}
+                    onClick={() => selectSegment(segment)}
+                  />
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+      {!waveform.data && (
+        <p role="status">
+          {waveform.isError
+            ? "波形を表示できません。音声は再生できます。"
+            : "波形を読み込み中"}
+        </p>
+      )}
+      <audio
+        ref={player}
+        className="preview-media"
+        src={streamUrl(organizationId, item.id)}
+        controls
+        preload="metadata"
+        aria-label="音声プレイヤー"
+        onLoadedMetadata={(event) => updateDuration(event.currentTarget)}
+        onDurationChange={(event) => updateDuration(event.currentTarget)}
+        onTimeUpdate={(event) => updateTime(event.currentTarget)}
+        onSeeked={(event) => setTime(event.currentTarget.currentTime)}
+      />
+      {relations.data?.source && (
+        <Link
+          to={audioPreviewLocation(
+            organizationId,
+            relations.data.source.id,
+            relations.data.source.start_ms,
+          )}
+        >
+          元音声を開く（{relations.data.source.name}・
+          {formatAudioTime(relations.data.source.start_ms, 0)}）
+        </Link>
+      )}
+      {activeRun && (
+        <section className="audio-file-preview-splits" aria-label="分割された素材">
+          <div className="audio-file-preview-split-actions">
+            <label>
+              <input
+                type="checkbox"
+                checked={showSegments}
+                onChange={(event) => setShowSegments(event.currentTarget.checked)}
+              />
+              分割区間を波形に表示
+            </label>
+            {relations.data &&
+              (relations.data.runs.length > 1 ||
+                page > 1 ||
+                relations.data.next_page) && (
+                <label>
+                  分割履歴
+                  <select
+                    value={activeRun.id}
+                    onChange={(event) => {
+                      setRunId(Number(event.currentTarget.value));
+                      setSegmentId(undefined);
+                    }}
+                  >
+                    {relations.data.runs.map((run) => (
+                      <option key={run.id} value={run.id}>
+                        {new Date(run.created_at).toLocaleString("ja-JP")}（
+                        {run.segments.length} 件）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            {page > 1 && (
+              <button type="button" onClick={() => setPage(page - 1)}>
+                新しい履歴
+              </button>
+            )}
+            {relations.data?.next_page && (
+              <button type="button" onClick={() => setPage(page + 1)}>
+                古い履歴
+              </button>
+            )}
+            {activeRun.folder && (
+              <Link
+                to={
+                  organizationId === null
+                    ? `/drive/folder/${activeRun.folder.id}`
+                    : `/organizations/${organizationId}/drive/folder/${activeRun.folder.id}`
+                }
+              >
+                生成先を開く
+              </Link>
+            )}
+          </div>
+          <ul>
+            {activeRun.segments.map((segment) => (
+              <li key={segment.id}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={activeSegment?.id === segment.id}
+                  onClick={() => selectSegment(segment)}
+                >
+                  {formatAudioTime(segment.start_ms)}–{formatAudioTime(segment.end_ms)}{" "}
+                  {segment.name}
+                </Button>
+                <Link to={audioPreviewLocation(organizationId, segment.id)}>
+                  素材を開く
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {activeSegment && (
+            <Button
+              variant="secondary"
+              disabled={duration <= 0 || activeSegment.start_ms >= duration * 1000}
+              type="button"
+              onClick={playSegment}
+            >
+              選択区間を再生
+            </Button>
+          )}
+          {segmentPlaybackFailed && (
+            <p role="status">プレイヤーの再生ボタンから続行してください。</p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
