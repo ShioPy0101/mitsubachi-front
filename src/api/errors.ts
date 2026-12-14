@@ -283,3 +283,10 @@ function safeDetailsFrom(value: Record<string, unknown>) {
     {},
   );
 }
+
+export function errorMessage(error: unknown) {
+  if (error instanceof ApiError) {
+    return `HTTPステータス: ${error.status}。${error.message}`;
+  }
+  return error instanceof Error ? error.message : "処理に失敗しました。";
+}

@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { API_BASE_URL } from "../api/client";
-import type { Role } from "./permissions";
 import { AuthProvider } from "./AuthProvider";
 import { RequireAuth } from "./RequireAuth";
 
@@ -94,45 +93,33 @@ describe("RequireAuth", () => {
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 
-  it("allows organization admins on explicit admin role routes", async () => {
-    mockMe(jsonResponse({ data: currentUser({ role: "organization_admin" }) }));
+  it("uses the server's global privilege even when the legacy role differs", async () => {
+    mockMe(jsonResponse({ data: currentUser({ system_admin: true }) }));
 
-    renderProtectedRoute({
-      allowedRoles: ["organization_admin", "system_admin"],
-    });
+    renderProtectedRoute({ system: true });
 
     expect(await screen.findByText("Protected content")).toBeInTheDocument();
   });
 
-  it("rejects members on explicit admin role routes", async () => {
-    mockMe(jsonResponse({ data: currentUser({ role: "member" }) }));
+  it("respects an explicit denial even when the legacy role says system admin", async () => {
+    mockMe(
+      jsonResponse({
+        data: currentUser({ role: "system_admin", system_admin: false }),
+      }),
+    );
 
-    renderProtectedRoute({
-      allowedRoles: ["organization_admin", "system_admin"],
-    });
-
-    expect(await screen.findByText("Forbidden page")).toBeInTheDocument();
-    expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
-  });
-
-  it("rejects organization admins on system-admin-only routes", async () => {
-    mockMe(jsonResponse({ data: currentUser({ role: "organization_admin" }) }));
-
-    renderProtectedRoute({ allowedRoles: ["system_admin"] });
+    renderProtectedRoute({ system: true });
 
     expect(await screen.findByText("Forbidden page")).toBeInTheDocument();
-    expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 });
 
 function renderProtectedRoute({
   strict = false,
   system = false,
-  allowedRoles,
 }: {
   strict?: boolean;
   system?: boolean;
-  allowedRoles?: Role[];
 } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -144,9 +131,7 @@ function renderProtectedRoute({
       <AuthProvider>
         <MemoryRouter initialEntries={["/drive"]}>
           <Routes>
-            <Route
-              element={<RequireAuth system={system} allowedRoles={allowedRoles} />}
-            >
+            <Route element={<RequireAuth system={system} />}>
               <Route path="/drive" element={<div>Protected content</div>} />
             </Route>
             <Route path="/login" element={<div>Login page</div>} />
@@ -174,7 +159,10 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-function currentUser({ role = "member" } = {}) {
+function currentUser({
+  role = "member",
+  system_admin,
+}: { role?: string; system_admin?: boolean } = {}) {
   return {
     id: 1,
     organization_id: 7,
@@ -182,5 +170,6 @@ function currentUser({ role = "member" } = {}) {
     email: "user@example.com",
     name: "User",
     role,
+    system_admin,
   };
 }
