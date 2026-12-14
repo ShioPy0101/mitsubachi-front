@@ -13,7 +13,7 @@ export function EmailChangeVerifyPage() {
   const queryClient = useQueryClient();
   const auth = useAuth();
   const navigate = useNavigate();
-  const successRedirectPath = auth.isAuthenticated ? "/settings/user" : "/login";
+  const successRedirectPath = auth.isAuthenticated ? "/settings/user" : "/sign-in";
   const successRedirectLabel = auth.isAuthenticated
     ? "ユーザー情報へ戻る"
     : "ログイン画面へ";

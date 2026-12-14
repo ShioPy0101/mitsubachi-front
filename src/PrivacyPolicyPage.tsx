@@ -5,7 +5,7 @@ export function PrivacyPolicyPage() {
   return (
     <main className="legal-page">
       <article className="legal-document" aria-labelledby="privacy-title">
-        <Link to="/login" className="legal-back-link">
+        <Link to="/sign-in" className="legal-back-link">
           <ArrowLeft size={16} aria-hidden="true" />
           ログインへ戻る
         </Link>

@@ -492,7 +492,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         tone: appError.level === "warn" ? "warn" : appError.level,
         message: appError.message,
       });
-      if (appError.status === 401) void navigate("/login");
+      if (appError.status === 401) void navigate("/sign-in");
       if (appError.status === 404) void invalidateCurrent();
       return appError;
     },

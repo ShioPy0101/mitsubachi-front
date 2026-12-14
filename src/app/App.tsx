@@ -1,4 +1,9 @@
-import { Navigate, RouterProvider, createBrowserRouter } from "react-router-dom";
+import {
+  Navigate,
+  RouterProvider,
+  createBrowserRouter,
+  useLocation,
+} from "react-router-dom";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 
@@ -29,7 +34,9 @@ import { AppLayout } from "./AppLayout";
 const queryClient = createAppQueryClient();
 
 const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
+  { path: "/sign-in", element: <LoginPage key="sign-in" mode="login" /> },
+  { path: "/sign-up", element: <LoginPage key="sign-up" mode="register" /> },
+  { path: "/login", element: <LegacyLoginRoute /> },
   { path: "/privacy", element: <PrivacyPolicyPage /> },
   { path: "/auth/verify", element: <VerifyPage /> },
   { path: "/settings/email-change/verify", element: <EmailChangeVerifyPage /> },
@@ -80,6 +87,11 @@ const router = createBrowserRouter([
   },
   { path: "*", element: <StatePage title="404" message="ページが見つかりません。" /> },
 ]);
+
+function LegacyLoginRoute() {
+  const state: unknown = useLocation().state;
+  return <Navigate to="/sign-in" state={state} replace />;
+}
 
 export function App() {
   return (
