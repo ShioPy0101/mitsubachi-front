@@ -1,25 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, useParams } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/useAuth";
 
 import { ErrorState } from "./components/ErrorState";
 import { LoadingIndicator } from "./components/LoadingIndicator";
+import { selectedOrganizationIdFor } from "./drive/organizationSelection";
 import { fetchGroup, groupKeys } from "./groupApi";
 
 export function GroupDashboardPage() {
   const auth = useAuth();
-  const params = useParams();
-  const organizationId = Number(
-    params.organizationId ??
-      auth.user?.memberships[0]?.organization.id ??
-      auth.user?.organization?.id,
-  );
-  const hasOrganization = Number.isFinite(organizationId);
+  const { pathname } = useLocation();
+  const organizationId =
+    selectedOrganizationIdFor(pathname, auth.user) ??
+    auth.user?.organization?.id ??
+    null;
+  const hasOrganization =
+    organizationId !== null &&
+    Number.isSafeInteger(organizationId) &&
+    organizationId > 0;
   const groupQuery = useQuery({
     queryKey: hasOrganization
       ? groupKeys.detail(organizationId)
       : ["group", "missing-organization"],
-    queryFn: () => fetchGroup(organizationId),
+    queryFn: () => fetchGroup(organizationId ?? 0),
     enabled: hasOrganization,
   });
 
@@ -52,10 +55,6 @@ export function GroupDashboardPage() {
           <span>メンバー数</span>
           <strong>{group.member_count}</strong>
         </div>
-        <div>
-          <span>自分の権限</span>
-          <strong>{group.current_user_role}</strong>
-        </div>
       </div>
       <section className="admin-section" aria-labelledby="members-title">
         <div className="admin-section-header">
@@ -66,7 +65,6 @@ export function GroupDashboardPage() {
             <thead>
               <tr>
                 <th scope="col">表示名</th>
-                <th scope="col">ロール</th>
                 <th scope="col">参加日時</th>
                 <th scope="col">状態</th>
               </tr>
@@ -75,7 +73,6 @@ export function GroupDashboardPage() {
               {group.members.map((member) => (
                 <tr key={member.id}>
                   <td>{member.display_name}</td>
-                  <td>{member.role}</td>
                   <td>{member.joined_at ? formatDate(member.joined_at) : "-"}</td>
                   <td>{member.suspended ? "停止中" : "利用中"}</td>
                 </tr>
