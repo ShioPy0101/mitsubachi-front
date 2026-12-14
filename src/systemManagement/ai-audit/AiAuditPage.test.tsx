@@ -38,7 +38,7 @@ it("distinguishes providers and the exact configured limit in the audit log", as
     },
     {
       failure_source: "gateway",
-      failure_code: "gateway_daily_gemini_calls",
+      failure_code: "quota_rpd",
       gateway_status: 429,
     },
     {},
@@ -121,9 +121,9 @@ it("distinguishes providers and the exact configured limit in the audit log", as
   expect(
     within(workers).getByRole("cell", { name: "Cloudflare Workers AI" }),
   ).toBeInTheDocument();
-  const daily = screen.getByRole("row", { name: /DAILY_GEMINI_CALL_LIMIT/ });
+  const daily = screen.getByRole("row", { name: /PROVIDER_LIMITS/ });
   expect(within(daily).getByRole("cell", { name: "全体補正" })).toBeInTheDocument();
-  expect(daily).toHaveTextContent("Gatewayのクラウド補正・要約の日次呼び出し回数上限");
+  expect(daily).toHaveTextContent("1日のリクエスト数（RPD）の利用枠で待機");
   const scheduled = screen.getByRole("row", { name: /毎分リクエスト数上限（RPM）/ });
   expect(scheduled).toHaveTextContent("Gemini");
   expect(scheduled).toHaveTextContent("65秒後に再試行（1回目）");
