@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,74 +62,35 @@ describe("AppLayout organization navigation", () => {
     expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("2");
   });
 
-  it("shows the audio upload link only in the organization that grants it", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url: string) => {
-        const allowed = url.endsWith("/organizations/1/feature_flags");
-        return Promise.resolve(
-          Response.json({
-            data: {
-              flags: { ai_material_management: allowed },
-              ai_materials: {
-                view: allowed,
-                upload: allowed,
-                split: false,
-                analyze: false,
-                search: false,
-              },
-            },
-          }),
-        );
-      }),
+  it("offers organization management alongside Drive to an organization administrator", () => {
+    renderLayout();
+
+    expect(screen.getByRole("link", { name: "グループ" })).toHaveAttribute(
+      "href",
+      "/organizations/1/settings/group",
     );
-    try {
-      renderLayout();
-      expect(
-        await screen.findByRole("link", { name: "音声素材アップロード" }),
-      ).toHaveAttribute("href", "/organizations/1/ai-materials");
-      fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
-        target: { value: "2" },
-      });
-      await waitFor(() => {
-        expect(
-          screen.queryByRole("link", { name: "音声素材アップロード" }),
-        ).not.toBeInTheDocument();
-      });
-      expect(screen.getByRole("link", { name: "共有ドライブ" })).toHaveAttribute(
-        "href",
-        "/organizations/2/drive",
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(screen.getByRole("link", { name: "組織管理" })).toHaveAttribute(
+      "href",
+      "/organization-management/organizations/1",
+    );
+    expect(
+      screen.queryByRole("link", { name: "システム管理" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("shows organization management only for the current managed organization", () => {
-    const { unmount } = renderLayout();
-
-    expect(screen.getByRole("link", { name: /組織管理/ })).toHaveAttribute(
-      "href",
-      "/organizations/1/admin/dashboard",
-    );
-
-    unmount();
+  it("does not link to another organization's management when Drive is switched", () => {
     renderLayout({ initialEntry: "/organizations/2/drive" });
 
-    expect(screen.queryByRole("link", { name: /組織管理/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
   });
 
-  it("shows system management only to system admins", () => {
-    renderLayout({ user: authUser({ role: "system_admin" }) });
+  it("links to the system console independently of Drive membership", () => {
+    renderLayout({ user: authUser({ system_admin: true, memberships: [] }) });
 
-    expect(screen.getByText("システム管理")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "組織" })).toHaveAttribute(
+    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "システム管理" })).toHaveAttribute(
       "href",
-      "/system-admin/organizations",
-    );
-    expect(screen.getByRole("link", { name: "操作履歴" })).toHaveAttribute(
-      "href",
-      "/system-admin/operation-logs",
+      "/system-admin/dashboard",
     );
   });
 

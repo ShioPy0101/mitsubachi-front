@@ -4,6 +4,11 @@ import type { BrowserTranscription } from "./browserTranscription";
 
 const state = z.enum(["idle", "queued", "running", "succeeded", "failed"]);
 const summary = z.object({
+  filename_title: z.string().nullable().optional(),
+  correction_status: z
+    .enum(["applied", "not_applied", "non_transit"])
+    .nullable()
+    .optional(),
   summary: z.string(),
   category: z.string(),
   keywords: z.array(z.string()),
@@ -15,9 +20,14 @@ const analysis = z.object({
   transcription_method: z.string().nullable(),
   transcription_model: z.string().nullable(),
   transcription: z.string().nullable(),
+  transcription_invalid: z.boolean().optional(),
+  corrected_transcription: z.string().nullable().optional(),
+  collection_transcription: z.string().nullable().optional(),
   summary: summary.nullable(),
   summary_model: z.string().nullable(),
   error_code: z.string().nullable(),
+  transcribed_at: z.string().nullish(),
+  summarized_at: z.string().nullish(),
 });
 const segment = z.object({
   id: z.number(),
@@ -27,12 +37,6 @@ const segment = z.object({
   end_ms: z.number(),
   analysis: analysis.nullable(),
 });
-const usageWindow = z.object({
-  organization_audio_ms: z.number(),
-  membership_audio_ms: z.number(),
-  organization: z.record(z.string(), z.number()),
-  membership: z.record(z.string(), z.number()),
-});
 const data = z.object({
   data: z.array(segment),
   available: z.object({
@@ -40,29 +44,54 @@ const data = z.object({
     transcription: z.boolean(),
     summary: z.boolean(),
   }),
-  usage: z.object({ daily: usageWindow, monthly: usageWindow }),
 });
 
 const endpoint = (org: number, job: number) =>
   `/api/v1/organizations/${org}/ai_audio_jobs/${job}/analyses`;
 
-export async function fetchDriveAudioAnalyses(org: number, job: number) {
-  return data.parse(await apiRequest(endpoint(org, job)));
+export const driveAudioAnalysesKey = (org: number, job: number, actor?: number) =>
+  ["drive-audio-analyses", org, actor, job] as const;
+
+export async function fetchDriveAudioAnalyses(
+  org: number,
+  job: number,
+  signal?: AbortSignal,
+) {
+  return data.parse(await apiRequest(endpoint(org, job), { signal }));
 }
 
 export type AudioAnalysisRequest =
-  | { operation: "transcription" | "summary"; segment_id: number }
-  | ({ operation: "browser_transcription"; segment_id: number } & BrowserTranscription);
+  | {
+      operation: "transcription" | "summary";
+      segment_id: number;
+      correct_transcription?: boolean;
+    }
+  | ({
+      operation: "browser_transcription";
+      browser_lease?: string;
+      segment_id: number;
+      correct_transcription?: boolean;
+    } & BrowserTranscription);
 
 export async function requestDriveAudioAnalysis(
   org: number,
   job: number,
   body: AudioAnalysisRequest,
+  signal?: AbortSignal,
 ) {
   return z.object({ data: analysis }).parse(
     await apiRequest(endpoint(org, job), {
       method: "POST",
       body,
+      signal,
     }),
   ).data;
+}
+
+export async function fetchDriveAudioDetails(org: number, item: number) {
+  return z
+    .object({ data: analysis.nullable() })
+    .parse(
+      await apiRequest(`/api/v1/organizations/${org}/drive_items/${item}/ai_analysis`),
+    ).data;
 }
