@@ -3,6 +3,7 @@ import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny"
 import * as ort from "onnxruntime-web/wasm";
 import type { BrowserVadResult } from "./browserVad";
 import { maxVadSeconds, SpeechRanges, VadFrames } from "./vadFrames";
+import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
 
 const modelURL = new URL(
   "../../node_modules/@ricky0123/vad-web/dist/silero_vad_legacy.onnx",
@@ -19,7 +20,8 @@ const mjs = new URL(
 
 class VadError extends Error {}
 
-async function detect(file: File): Promise<BrowserVadResult> {
+async function detect(file: File) {
+  self.postMessage({ progress: "音声の形式を確認しています。" });
   const input = new Input({
     formats: [MP3, WAVE, FLAC],
     source: new BlobSource(file, { maxCacheSize: 4 * 1024 * 1024 }),
@@ -30,6 +32,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
       throw new VadError("この端末ではこの音声形式をデコードできません。");
     }
     const ranges = new SpeechRanges();
+    const peaks = new WaveformPeaks();
     const sampleRate = await track.getSampleRate();
     if (!Number.isSafeInteger(sampleRate) || sampleRate <= 0) {
       throw new VadError("音声のサンプリングレートを取得できませんでした。");
@@ -37,6 +40,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
     const resampler = new VadFrames(sampleRate);
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = { wasm, mjs };
+    self.postMessage({ progress: "発話検出モデルを読み込んでいます。" });
     const session = await ort.InferenceSession.create(modelURL, {
       executionProviders: ["wasm"],
     });
@@ -44,10 +48,19 @@ async function detect(file: File): Promise<BrowserVadResult> {
     let c: ort.Tensor = new ort.Tensor("float32", new Float32Array(128), [2, 1, 64]);
     const sr = new ort.Tensor("int64", BigInt64Array.of(16000n), [1]);
     let cursor = 0;
+    let lastProgress = performance.now();
+    self.postMessage({ progress: "発話を検出しています。" });
+    const advance = () => {
+      const now = performance.now();
+      if (now - lastProgress < 1000) return;
+      lastProgress = now;
+      self.postMessage({ advanced: true });
+    };
     async function classify(frame: Float32Array) {
       const tensor = new ort.Tensor("float32", frame, [1, frame.length]);
       try {
         const { output, hn, cn } = await session.run({ input: tensor, h, c, sr });
+        advance();
         ranges.push(Number(output.data[0]));
         output.dispose();
         h.dispose();
@@ -76,20 +89,8 @@ async function detect(file: File): Promise<BrowserVadResult> {
           if (end <= cursor) continue;
 
           const frameOffset = Math.max(0, cursor - start);
-          const frameCount = sample.numberOfFrames - frameOffset;
-          const mono = new Float32Array(frameCount);
-          const channel = new Float32Array(frameCount);
-          for (let planeIndex = 0; planeIndex < sample.numberOfChannels; planeIndex++) {
-            sample.copyTo(channel, {
-              planeIndex,
-              format: "f32-planar",
-              frameOffset,
-              frameCount,
-            });
-            for (let index = 0; index < channel.length; index++) {
-              mono[index] += channel[index] / sample.numberOfChannels;
-            }
-          }
+          const mono = readMonoSample(sample, frameOffset);
+          peaks.add(mono, (Math.max(cursor, start) * 1000) / sampleRate, sampleRate);
           for (const frame of resampler.push(mono, Math.max(0, start - cursor)))
             await classify(frame);
           cursor = end;
@@ -103,7 +104,8 @@ async function detect(file: File): Promise<BrowserVadResult> {
       h.dispose();
       c.dispose();
       sr.dispose();
-      await session.release();
+      // Worker は最後の応答後に終了する。ORT の解放完了を結果の送信条件にしない。
+      void session.release().catch(() => undefined);
     }
     const duration = Math.round((cursor * 1000) / sampleRate);
     if (!duration) throw new VadError("発話検出に使える音声がありません。");
@@ -114,15 +116,17 @@ async function detect(file: File): Promise<BrowserVadResult> {
       start,
       Math.min(duration, end),
     ]);
+    self.postMessage({ progress: "音声の整合性を確認しています。" });
     const digest = sha256.create();
     await file.stream().pipeTo(
       new WritableStream({
         write(bytes) {
           digest.update(bytes);
+          advance();
         },
       }),
     );
-    return {
+    const result: BrowserVadResult = {
       schema_version: 1,
       method: "browser",
       model: "silero-vad-legacy",
@@ -134,6 +138,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
         byte.toString(16).padStart(2, "0"),
       ).join(""),
     };
+    return { result, waveform: peaks.finish(duration) };
   } finally {
     input.dispose();
   }
@@ -141,7 +146,7 @@ async function detect(file: File): Promise<BrowserVadResult> {
 
 self.onmessage = async ({ data }: MessageEvent<File>) => {
   try {
-    self.postMessage({ result: await detect(data) });
+    self.postMessage(await detect(data));
   } catch (error) {
     self.postMessage({
       error:
