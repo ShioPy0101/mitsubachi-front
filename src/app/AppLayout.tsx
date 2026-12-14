@@ -12,15 +12,16 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { adminKeys, fetchOrganization } from "../admin/api";
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
-import { canUseAdmin, canUseSystemAdmin } from "../auth/permissions";
+import { canManageOrganization, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
+import { selectedOrganizationIdFor } from "../drive/organizationSelection";
+import { organizationManagementPath } from "../organizationManagement/paths";
 import {
   applyColorMode,
   getInitialColorMode,
@@ -44,24 +45,16 @@ export function AppLayout() {
     auth.user,
   );
   const selectedMembership = auth.user?.memberships.find(
-    (membership) => membership.organization.id === selectedOrganizationId,
+    (membership) =>
+      membership.status === "active" &&
+      membership.organization.id === selectedOrganizationId,
   );
   const isSwitchingOrganization =
     switchingOrganizationId !== null &&
     switchingOrganizationId !== selectedOrganizationId;
   const activeMemberships =
     auth.user?.memberships.filter((membership) => membership.status === "active") ?? [];
-  const managedOrganization = useQuery({
-    queryKey: adminKeys.organization(selectedOrganizationId ?? 0),
-    queryFn: () => fetchOrganization(selectedOrganizationId ?? 0),
-    enabled: Boolean(
-      selectedOrganizationId && !selectedMembership && canUseSystemAdmin(auth.user),
-    ),
-  });
-  const organizationName =
-    selectedMembership?.organization.name ??
-    managedOrganization.data?.name ??
-    (selectedOrganizationId ? `組織 #${selectedOrganizationId}` : "組織未選択");
+  const organizationName = selectedMembership?.organization.name ?? "Organization";
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSettled: async () => {
@@ -81,13 +74,13 @@ export function AppLayout() {
   }, [colorMode]);
 
   useEffect(() => {
-    if (selectedOrganizationId) {
+    if (selectedMembership) {
       window.localStorage.setItem(
         "mitsubachi.currentOrganizationId",
-        String(selectedOrganizationId),
+        String(selectedMembership.organization.id),
       );
     }
-  }, [selectedOrganizationId]);
+  }, [selectedMembership]);
 
   const nextColorMode = colorMode === "light" ? "dark" : "light";
   const colorModeLabel =
@@ -111,11 +104,10 @@ export function AppLayout() {
           <span className="brand-name">Mitsubachi Drive</span>
         </div>
         <div className="header-user">
-          {activeMemberships.length || selectedOrganizationId ? (
+          {activeMemberships.length ? (
             <select
               className="organization-switcher"
-              aria-label="組織を切り替え"
-              title={`現在の組織 ${organizationName}`}
+              aria-label="Organizationを切り替え"
               value={selectedOrganizationId ?? ""}
               disabled={isSwitchingOrganization}
               onChange={(event) => {
@@ -130,12 +122,6 @@ export function AppLayout() {
                 void navigate(`/organizations/${nextOrganizationId}/drive`);
               }}
             >
-              {selectedOrganizationId &&
-              !activeMemberships.some(
-                ({ organization }) => organization.id === selectedOrganizationId,
-              ) ? (
-                <option value={selectedOrganizationId}>{organizationName}</option>
-              ) : null}
               {activeMemberships.map((membership) => (
                 <option
                   key={membership.organization.id}
@@ -152,7 +138,7 @@ export function AppLayout() {
             {auth.user?.display_name ?? auth.user?.name ?? "未設定ユーザー"}
           </span>
           <span className="role-chip">
-            {selectedMembership?.role ?? auth.user?.role}
+            {canUseSystemAdmin(auth.user) ? "system_admin" : selectedMembership?.role}
           </span>
           <IconButton
             label={colorModeLabel}
@@ -231,6 +217,13 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
+  const canOpenOrganizationManagement =
+    organizationId !== null &&
+    auth.user?.memberships.some(
+      ({ organization, status }) =>
+        organization.id === organizationId && status === "active",
+    ) &&
+    canManageOrganization(auth.user, organizationId);
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
@@ -240,12 +233,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const groupPath = organizationId
     ? `/organizations/${organizationId}/settings/group`
     : "/settings/group";
-  const currentMembership = auth.user?.memberships.find(
-    (membership) => membership.organization.id === organizationId,
-  );
-  const canManageCurrentOrganization =
-    currentMembership?.role === "organization_admin" ||
-    auth.user?.role === "system_admin";
   return (
     <nav className="sidebar" aria-label="メインナビゲーション">
       <div className="sidebar-section">
@@ -273,70 +260,23 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <PlusCircle size={18} aria-hidden="true" />
           新しい組織に参加
         </NavLink>
-        {canManageCurrentOrganization && canUseAdmin(auth.user, organizationId) ? (
-          <NavLink
-            to={
-              organizationId
-                ? `/organizations/${organizationId}/admin/dashboard`
-                : "/system-admin/dashboard"
-            }
-            onClick={onNavigate}
-          >
-            <Shield size={18} aria-hidden="true" />
+      </div>
+      {canOpenOrganizationManagement && organizationId !== null ? (
+        <div className="sidebar-section">
+          <NavLink to={organizationManagementPath(organizationId)} onClick={onNavigate}>
+            <Users size={18} aria-hidden="true" />
             組織管理
           </NavLink>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {canUseSystemAdmin(auth.user) ? (
         <div className="sidebar-section">
-          <p className="sidebar-section-title">システム管理</p>
           <NavLink to="/system-admin/dashboard" onClick={onNavigate}>
             <Shield size={18} aria-hidden="true" />
-            ダッシュボード
-          </NavLink>
-          <NavLink to="/system-admin/organizations" onClick={onNavigate}>
-            組織
-          </NavLink>
-          <NavLink to="/system-admin/users" onClick={onNavigate}>
-            ユーザー
-          </NavLink>
-          <NavLink to="/system-admin/drive-items" onClick={onNavigate}>
-            ファイル
-          </NavLink>
-          <NavLink to="/system-admin/operation-logs" onClick={onNavigate}>
-            操作履歴
+            システム管理
           </NavLink>
         </div>
       ) : null}
     </nav>
-  );
-}
-
-function selectedOrganizationIdFor(
-  pathname: string,
-  user: ReturnType<typeof useAuth>["user"],
-) {
-  const match = /^\/organizations\/(\d+)/.exec(pathname);
-  if (match) return Number(match[1]);
-
-  const storedOrganizationId = Number(
-    window.localStorage.getItem("mitsubachi.currentOrganizationId"),
-  );
-  if (
-    Number.isSafeInteger(storedOrganizationId) &&
-    storedOrganizationId > 0 &&
-    (canUseSystemAdmin(user) ||
-      user?.memberships.some(
-        (membership) =>
-          membership.status === "active" &&
-          membership.organization.id === storedOrganizationId,
-      ))
-  ) {
-    return storedOrganizationId;
-  }
-
-  return (
-    user?.memberships.find((membership) => membership.status === "active")?.organization
-      .id ?? null
   );
 }

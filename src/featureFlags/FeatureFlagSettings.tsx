@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { QueryState } from "../admin/components/AdminScaffold";
+import { QueryState } from "../systemManagement/components/AdminScaffold";
 import { Button } from "../components/Button";
 import { useToast } from "../components/ToastProvider";
 import {
