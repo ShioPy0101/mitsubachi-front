@@ -1753,7 +1753,7 @@ describe("DrivePage drag and drop upload", () => {
     });
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
-      ai_materials: { upload: true },
+      enabled: true,
       audio_organizing: { detection: "silence", transcription: "none", gemini: false },
     });
     const input = await screen.findByLabelText("AI素材を選択");
@@ -1807,7 +1807,7 @@ describe("DrivePage drag and drop upload", () => {
     mocks.fetchAudioJobs.mockResolvedValue([]);
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
-      ai_materials: { upload: true },
+      enabled: true,
       audio_organizing: {
         detection: "silence",
         transcription: "browser",
@@ -1872,7 +1872,7 @@ describe("DrivePage drag and drop upload", () => {
     const key = ["organization-audio-preferences", undefined, 13];
     const options = { detection: "silence", transcription: "cloud", gemini: false };
     queryClient.setQueryData(key, {
-      ai_materials: { upload: true },
+      enabled: true,
       audio_organizing: options,
     });
     fireEvent.click(await screen.findByRole("button", { name: "AI素材整理の設定" }));
@@ -1881,8 +1881,8 @@ describe("DrivePage drag and drop upload", () => {
     expect(within(menu).queryByLabelText("文字起こしモデル")).not.toBeInTheDocument();
     await act(() =>
       queryClient.setQueryData(key, {
-        ai_materials: { upload: false },
-        audio_organizing: options,
+        enabled: false,
+        audio_organizing: null,
       }),
     );
     await waitFor(() =>
@@ -1922,7 +1922,7 @@ describe("DrivePage drag and drop upload", () => {
       mocks.fetchAudioJobs.mockResolvedValue([]);
       const { queryClient } = renderDrivePage("/organizations/13/drive");
       queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
-        ai_materials: { upload: true },
+        enabled: true,
         audio_organizing: {
           detection: "silence",
           transcription: "browser",
@@ -2304,7 +2304,7 @@ describe("DrivePage drag and drop upload", () => {
       });
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
-      ai_materials: { upload: true },
+      enabled: true,
       audio_organizing: { detection: "silence", transcription: "none", gemini: false },
     });
     fireEvent.change(await screen.findByLabelText("AI素材を選択"), {

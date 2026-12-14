@@ -235,7 +235,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aiFileInputRef = useRef<HTMLInputElement>(null);
-  const canUploadAi = canOrganize && audioPreferences?.ai_materials?.upload === true;
   const audioOnlyUploads = uploadPolicy.data?.audio_only_uploads === true;
   const startOrganizing = organizing.start;
   const organizeSelection = useCallback(
@@ -252,12 +251,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   );
   const showOrganizingProgress = organizing.showProgress;
   useEffect(() => {
-    if (!canUploadAi || searchParams.get("audioUpload") !== "1") return;
+    if (!canOrganize || searchParams.get("audioUpload") !== "1") return;
     const next = new URLSearchParams(searchParams);
     next.delete("audioUpload");
     setSearchParams(next, { replace: true });
     aiFileInputRef.current?.click();
-  }, [canUploadAi, searchParams, setSearchParams]);
+  }, [canOrganize, searchParams, setSearchParams]);
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const uploadInProgressRef = useRef(false);
@@ -1796,7 +1795,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               ) : null}
             </div>
           ) : null}
-          {canUploadAi && organizationId !== null && audioOptions && audioSettings && (
+          {canOrganize && organizationId !== null && audioOptions && audioSettings && (
             <>
               <div className="audio-upload-split">
                 <Button
@@ -1905,7 +1904,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             AI素材整理の進捗を表示
           </Button>
         )}
-        {canUploadAi ? (
+        {canOrganize ? (
           <input
             id="drive-ai-upload"
             aria-label="AI素材を選択"
@@ -2417,7 +2416,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               <Preview organizationId={organizationId} item={previewItem} />
             )}
             {organizationId !== null &&
-            audioPreferences?.ai_materials?.view &&
+            audioPreferences?.enabled &&
             isAudioItem(previewItem) ? (
               <AudioAnalysisDetails
                 organizationId={organizationId}
