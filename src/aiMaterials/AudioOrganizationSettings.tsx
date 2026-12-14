@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { z } from "zod";
 import { QueryState } from "../components/ManagementScaffold";
 import { apiRequest } from "../api/client";
@@ -114,14 +113,8 @@ export function AudioOrganizationSettings({
                 <span>この組織でAI素材整理を許可する</span>
               </label>
               <p id="audio-access-description" className="field-hint">
-                利用者には所属ごとの権限も必要です。AI素材アップロードから自動整理するには、音声アップロードと音声分割の両方を許可してください。
+                この設定は組織の有効な全メンバーに適用されます。
               </p>
-              <Link
-                className="button button-secondary settings-link"
-                to={`/system-admin/organizations/${organizationId}/members`}
-              >
-                所属ごとのAI利用権限
-              </Link>
             </div>
             <fieldset className="form-group">
               <legend>処理方式</legend>

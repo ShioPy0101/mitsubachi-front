@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { invalidateAudioPreferences } from "../../aiMaterials/audioPreferences";
-import { AiMembershipSettings } from "../../aiMaterials/AiMembershipSettings";
 import { authKeys } from "../../auth/api";
 import { Button } from "../../components/Button";
 import { useToast } from "../../components/ToastProvider";
@@ -203,9 +202,6 @@ function MembershipSettings({
           所属設定を保存
         </Button>
       </form>
-      {member.status === "active" ? (
-        <AiMembershipSettings organizationId={organizationId} userId={member.user_id} />
-      ) : null}
     </section>
   );
 }
