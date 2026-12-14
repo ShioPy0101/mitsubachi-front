@@ -31,6 +31,7 @@ import {
 } from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
 import { detectBrowserSpeech } from "./browserVad";
+import { audioJobFailure, canRetryAudioError } from "./audioJobFailure";
 
 export const audioJobActive = (job: AudioJob) =>
   job.state !== "failed" &&
@@ -38,11 +39,12 @@ export const audioJobActive = (job: AudioJob) =>
   job.browser_run_state !== "ended" &&
   (job.state === "queued" ||
     job.state === "running" ||
-    !!job.analysis_running ||
+    (job.processing_options?.transcription !== "none" && !!job.analysis_running) ||
     browserPending(job) ||
     collectionPending(job));
 
 function collectionPending(job: AudioJob) {
+  if (job.processing_options?.transcription === "none") return false;
   const state = job.collection_review?.state;
   return (
     state === "running" ||
@@ -240,8 +242,9 @@ export function useAudioOrganizing(
       .filter(
         (job) =>
           (sameScope && progressJobs.ids.has(job.id)) ||
-          (audioJobActive(job) && !localFailures[job.id]) ||
-          (job.browser_run_state === "interrupted" &&
+          (audioJobActive(job) && !audioJobFailure(job, localFailures[job.id])) ||
+          ((job.browser_run_state === "interrupted" ||
+            audioJobFailure(job, localFailures[job.id])) &&
             (!sameScope || !progressJobs.hiddenInterruptedIds.has(job.id))),
       )
       .map(({ id }) => id);
@@ -255,7 +258,8 @@ export function useAudioOrganizing(
           .filter(
             (job) =>
               sameScope &&
-              job.browser_run_state === "interrupted" &&
+              (job.browser_run_state === "interrupted" ||
+                audioJobFailure(job, localFailures[job.id])) &&
               progressJobs.hiddenInterruptedIds.has(job.id),
           )
           .map(({ id }) => id),
@@ -266,7 +270,9 @@ export function useAudioOrganizing(
   if (
     visibility === "auto" &&
     visibleJobs.some(
-      (job) => job.processing_options?.transcription === "cloud" && audioJobActive(job),
+      (job) =>
+        audioJobFailure(job, localFailures[job.id]) ||
+        (job.processing_options?.transcription === "cloud" && audioJobActive(job)),
     )
   ) {
     setVisibility("expanded");
@@ -279,13 +285,20 @@ export function useAudioOrganizing(
       ...progressJobs,
       ids: new Set(
         visibleJobs
-          .filter((job) => audioJobActive(job) && !localFailures[job.id])
+          .filter(
+            (job) =>
+              audioJobActive(job) && !audioJobFailure(job, localFailures[job.id]),
+          )
           .map(({ id }) => id),
       ),
       hiddenInterruptedIds: new Set([
         ...progressJobs.hiddenInterruptedIds,
         ...visibleJobs
-          .filter((job) => job.browser_run_state === "interrupted")
+          .filter(
+            (job) =>
+              job.browser_run_state === "interrupted" ||
+              audioJobFailure(job, localFailures[job.id]),
+          )
           .map(({ id }) => id),
       ]),
     });
@@ -307,8 +320,9 @@ export function useAudioOrganizing(
         (jobs.data ?? [])
           .filter(
             (job) =>
-              (audioJobActive(job) && !localFailures[job.id]) ||
-              job.browser_run_state === "interrupted",
+              audioJobActive(job) ||
+              job.browser_run_state === "interrupted" ||
+              !!audioJobFailure(job, localFailures[job.id]),
           )
           .map(({ id }) => id),
       ),
@@ -740,6 +754,7 @@ export function useAudioOrganizing(
       .find(
         ({ job, phase }) =>
           phase &&
+          !audioJobFailure(job) &&
           phase !== attempted.current.get(job.id) &&
           !pausing.current.has(job.id) &&
           job.browser_run_state === "active" &&
@@ -882,7 +897,12 @@ export function useAudioOrganizing(
   });
   const retry = useMutation({
     mutationFn: async (job: AudioJob) => {
-      if (!org || !scope.current) return;
+      if (
+        !org ||
+        !scope.current ||
+        !audioJobFailure(job, localFailures[job.id])?.retryable
+      )
+        return;
       if (job.collection_review?.state === "failed") {
         await retryAudioCollection(org, job.id);
         return;
@@ -897,10 +917,13 @@ export function useAudioOrganizing(
         });
         return;
       }
-      const { data } = await fetchDriveAudioAnalyses(org, job.id);
+      if (job.processing_options?.transcription === "none") return;
+      const { data, available } = await fetchDriveAudioAnalyses(org, job.id);
       for (const { id, analysis } of data) {
+        if (!analysis || !canRetryAudioError(analysis.error_code)) continue;
         if (
-          analysis?.transcription_state === "failed" &&
+          available.transcription &&
+          analysis.transcription_state === "failed" &&
           job.processing_options?.transcription === "cloud"
         ) {
           await requestDriveAudioAnalysis(org, job.id, {
@@ -908,11 +931,11 @@ export function useAudioOrganizing(
             operation: "transcription",
           });
         } else if (
-          analysis?.summary_state === "failed" ||
-          analysis?.summary?.correction_status === "not_applied" ||
-          (job.processing_options?.gemini &&
-            analysis?.summary_state === "idle" &&
-            Boolean(analysis?.transcription))
+          available.summary &&
+          job.processing_options?.gemini &&
+          (analysis.summary_state === "failed" ||
+            analysis.summary?.correction_status === "not_applied" ||
+            (analysis.summary_state === "idle" && Boolean(analysis.transcription)))
         ) {
           await requestDriveAudioAnalysis(org, job.id, {
             segment_id: id,
