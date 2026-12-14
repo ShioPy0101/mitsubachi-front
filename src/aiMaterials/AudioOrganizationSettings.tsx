@@ -24,6 +24,7 @@ const limits = z.object({
 const reply = z.object({
   data: z.object({
     materials_allowed: z.boolean(),
+    cloud_transcription_provider: z.enum(["whisper", "gemini_transcribe"]).optional(),
     processing_options: z.object({
       detection: z.enum(["silence", "browser_vad"]),
       transcription: z.enum(["none", "browser", "cloud"]),
@@ -71,19 +72,24 @@ export function AudioOrganizationSettings({
       <QueryState query={query}>
         {({
           processing_options: options,
-          models,
+          cloud_transcription_provider: provider,
           limits: current,
           maximums,
           materials_allowed: allowed,
         }) => (
           <form
             className="form-stack admin-form"
-            key={JSON.stringify([options, current, allowed])}
+            key={JSON.stringify([options, current, allowed, provider])}
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
               save.mutate({
                 materials_allowed: data.has("materials_allowed"),
+                ...(provider && {
+                  cloud_transcription_provider: data.get(
+                    "cloud_transcription_provider",
+                  ),
+                }),
                 processing_options: {
                   detection: data.get("detection"),
                   transcription: data.get("transcription"),
@@ -126,13 +132,22 @@ export function AudioOrganizationSettings({
                 </select>
               </label>
               <label className="field">
-                <span>文字起こし方式・音声認識モデル</span>
+                <span>文字起こし方式</span>
                 <select name="transcription" defaultValue={options.transcription}>
                   <option value="none">文字起こしなし</option>
                   <option value="browser">ブラウザ（モデルを自動選択）</option>
-                  <option value="cloud">Workers AI（{models.cloud}）</option>
+                  <option value="cloud">クラウド</option>
                 </select>
               </label>
+              {provider && (
+                <label className="field">
+                  <span>クラウド文字起こしのプロバイダー</span>
+                  <select name="cloud_transcription_provider" defaultValue={provider}>
+                    <option value="whisper">Workers AI / Whisper</option>
+                    <option value="gemini_transcribe">Gemini Transcribe</option>
+                  </select>
+                </label>
+              )}
               <label className="checkbox-field">
                 <input
                   name="cloud_correction"

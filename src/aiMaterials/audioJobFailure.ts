@@ -58,14 +58,18 @@ export function audioJobFailure(job: AudioJob, local?: string) {
           : "内容整理・命名"
         : "全体補正",
   }[stage];
+  const retryable =
+    issue?.retryable ??
+    (stage === "transcription" ? job.transcription_retryable : undefined) ??
+    canRetryAudioError(code);
   return {
     label,
     message:
       (code && Object.hasOwn(errorMessages, code) ? errorMessages[code] : undefined) ??
       local ??
-      ((issue?.retryable ?? canRetryAudioError(code))
+      (retryable
         ? "完了済みの結果は保存されています。時間をおいて再試行してください。"
         : "設定と素材を確認してください。"),
-    retryable: issue?.retryable ?? canRetryAudioError(code),
+    retryable,
   };
 }

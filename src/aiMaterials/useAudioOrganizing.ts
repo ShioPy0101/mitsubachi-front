@@ -9,6 +9,7 @@ import {
   fetchAudioJobs,
   queueAudioJobs,
   retryAudioCollection,
+  retryAudioTranscription,
   retryAudioSplit,
   transitionBrowserRun,
   type AudioRunRequest,
@@ -903,6 +904,10 @@ export function useAudioOrganizing(
         !audioJobFailure(job, localFailures[job.id])?.retryable
       )
         return;
+      if (job.transcription_retryable) {
+        await retryAudioTranscription(org, job.id);
+        return;
+      }
       if (job.collection_review?.state === "failed") {
         await retryAudioCollection(org, job.id);
         return;

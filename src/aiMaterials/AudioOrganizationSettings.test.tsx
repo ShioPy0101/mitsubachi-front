@@ -27,6 +27,7 @@ it("updates the organization named in the management URL", async () => {
   };
   const config = {
     materials_allowed: false,
+    cloud_transcription_provider: "whisper",
     processing_options: initial,
     models: { browser: "whisper", cloud: "workers-ai" },
     limits,
@@ -35,7 +36,11 @@ it("updates the organization named in the management URL", async () => {
   vi.mocked(apiRequest)
     .mockResolvedValueOnce({ data: config })
     .mockResolvedValueOnce({
-      data: { ...config, materials_allowed: true },
+      data: {
+        ...config,
+        materials_allowed: true,
+        cloud_transcription_provider: "gemini_transcribe",
+      },
     });
 
   const client = new QueryClient();
@@ -53,6 +58,11 @@ it("updates the organization named in the management URL", async () => {
   const enabled = await screen.findByRole("checkbox", {
     name: "この組織でAI素材整理を許可する",
   });
+  const provider = screen.getByRole("combobox", {
+    name: "クラウド文字起こしのプロバイダー",
+  });
+  expect(provider).toHaveValue("whisper");
+  fireEvent.change(provider, { target: { value: "gemini_transcribe" } });
   fireEvent.click(enabled);
   fireEvent.click(screen.getByRole("button", { name: "AI素材整理の設定を保存" }));
 
@@ -66,6 +76,7 @@ it("updates the organization named in the management URL", async () => {
     method: "PATCH",
     body: {
       materials_allowed: true,
+      cloud_transcription_provider: "gemini_transcribe",
       processing_options: initial,
       limits,
     },

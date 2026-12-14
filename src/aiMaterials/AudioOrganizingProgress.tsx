@@ -89,7 +89,8 @@ function AudioSteps({
           job.collection_review?.state === "succeeded",
         ];
         const done = !skipped && completed[index];
-        const active = running && index === phase && !skipped && !done;
+        const waiting = job.analysis_waiting_for_quota && index === 2 && !done;
+        const active = running && index === phase && !skipped && !done && !waiting;
         return (
           <li key={label} aria-current={active ? "step" : undefined}>
             {done ? (
@@ -100,7 +101,15 @@ function AudioSteps({
             <span>
               {label}
               <span className="visually-hidden">
-                {done ? " 完了" : active ? " 処理中" : skipped ? " 対象外" : ""}
+                {done
+                  ? " 完了"
+                  : waiting
+                    ? " 利用枠待ち"
+                    : active
+                      ? " 処理中"
+                      : skipped
+                        ? " 対象外"
+                        : ""}
               </span>
             </span>
             {!skipped && (
@@ -305,6 +314,8 @@ export function AudioOrganizingProgress({
                       <span>中断中</span>
                     ) : ended ? (
                       <span>終了</span>
+                    ) : job.analysis_waiting_for_quota ? (
+                      <span role="status">文字起こしの利用枠待ち</span>
                     ) : processingHere ? (
                       <span>処理中</span>
                     ) : waitingForBrowser && running ? (
