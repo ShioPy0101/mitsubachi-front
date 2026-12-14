@@ -264,7 +264,7 @@ describe("admin api", () => {
     );
 
     await expect(
-      createOrganization({ name: "New Organization" }),
+      createOrganization({ name: "New Organization", template: "audio_materials" }),
     ).resolves.toMatchObject({
       id: 12,
       name: "New Organization",
@@ -276,7 +276,9 @@ describe("admin api", () => {
     expect(vi.mocked(fetch).mock.calls[1][1]).toMatchObject({
       method: "POST",
       credentials: "include",
-      body: JSON.stringify({ organization: { name: "New Organization" } }),
+      body: JSON.stringify({
+        organization: { name: "New Organization", template: "audio_materials" },
+      }),
     });
   });
 
