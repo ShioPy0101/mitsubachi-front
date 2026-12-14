@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { meSchema, organizationInvitationSchema } from "./schemas";
-import { adminDriveItemSchema } from "../admin/api";
+import { adminDriveItemSchema } from "../systemManagement/api";
 
 describe("private email identity responses", () => {
   it("parses Rails /me data and retains the pending change stage with null addresses", () => {

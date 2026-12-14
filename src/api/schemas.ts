@@ -30,42 +30,60 @@ export const organizationInvitationSchema = z.object({
   revoked_at: z.string().nullable().optional(),
 });
 
-export const userSchema = z
-  .object({
-    id: z.number(),
-    email: z.string().nullable(),
-    pending_email: z.string().nullable().optional(),
-    email_change_stage: z
-      .enum(["awaiting_old_email_approval", "awaiting_new_email_confirmation"])
-      .nullable()
-      .optional(),
-    name: z.string().nullable().optional(),
-    display_name: z.string().nullable().optional(),
-    role: z.enum(["member", "organization_admin", "system_admin"]),
-    suspended: z.boolean().optional().default(false),
-    organization_id: z.number().nullable().optional(),
-    organization_name: z.string().nullable().optional(),
-    organization: organizationSchema.nullable().optional(),
-    system_admin: z.boolean().optional(),
-    memberships: z.array(membershipSchema).optional().default([]),
-  })
-  .transform((user) => ({
-    ...user,
-    organization:
-      user.organization ??
-      (typeof user.organization_id === "number" && user.organization_name
-        ? { id: user.organization_id, name: user.organization_name }
-        : user.organization),
-  }));
+const userFields = z.object({
+  id: z.number(),
+  email: z.string().nullable(),
+  pending_email: z.string().nullable().optional(),
+  email_change_stage: z
+    .enum(["awaiting_old_email_approval", "awaiting_new_email_confirmation"])
+    .nullable()
+    .optional(),
+  name: z.string().nullable().optional(),
+  display_name: z.string().nullable().optional(),
+  role: z.enum(["member", "organization_admin", "system_admin"]),
+  suspended: z.boolean().optional().default(false),
+  organization_id: z.number().nullable().optional(),
+  organization_name: z.string().nullable().optional(),
+  organization: organizationSchema.nullable().optional(),
+  system_admin: z.boolean().optional(),
+  memberships: z.array(membershipSchema).optional().default([]),
+});
+
+export const userSchema = userFields.transform((user) => ({
+  ...user,
+  organization:
+    user.organization ??
+    (typeof user.organization_id === "number" && user.organization_name
+      ? { id: user.organization_id, name: user.organization_name }
+      : user.organization),
+}));
 
 export const meSchema = z.union([
   z
     .object({
-      user: userSchema,
-      memberships: z.array(membershipSchema).optional().default([]),
+      data: userSchema,
+      user: z.object({ system_admin: z.boolean().optional() }).optional(),
+      memberships: z.array(membershipSchema).optional(),
     })
-    .transform(({ user, memberships }) => ({ user: { ...user, memberships } })),
-  z.object({ data: userSchema }).transform(({ data }) => ({ user: data })),
+    .transform(({ data, user, memberships }) => ({
+      user: {
+        ...data,
+        system_admin: user?.system_admin ?? data.system_admin,
+        memberships: memberships ?? data.memberships,
+      },
+    })),
+  z
+    .object({
+      user: userFields.partial({ role: true }),
+      memberships: z.array(membershipSchema).optional(),
+    })
+    .transform(({ user, memberships }) => ({
+      user: userSchema.parse({
+        ...user,
+        role: user.role ?? "member",
+        memberships: memberships ?? user.memberships,
+      }),
+    })),
 ]);
 
 const breadcrumbSchema = z.object({
@@ -88,6 +106,7 @@ export const driveItemSchema = z.object({
   deleted_at: z.string().nullable().optional(),
   created_at: z.string().optional(),
   updated_at: z.string().optional(),
+  ai_collection_pending: z.boolean().optional(),
   breadcrumbs: z.array(breadcrumbSchema).optional(),
 });
 

@@ -103,7 +103,7 @@ function renderVerificationRoute(path = "/auth/verify?token=magic-link-token") {
           <Routes>
             <Route path="/auth/verify" element={<VerifyPage />} />
             <Route element={<RequireAuth />}>
-              <Route path="/drive" element={<div>Protected content</div>} />
+              <Route path="/" element={<div>Protected content</div>} />
               <Route path="/settings/user" element={<SettingsDestination />} />
             </Route>
           </Routes>

@@ -49,6 +49,27 @@ describe("auth api", () => {
     });
   });
 
+  it("uses account privilege separately from memberships in the compact session response", async () => {
+    const memberships = [
+      { organization: { id: 7, name: "組織" }, role: "member", status: "suspended" },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            user: { id: 1, email: "user@example.test", system_admin: true },
+            memberships,
+          }),
+        ),
+      ),
+    );
+    await expect(fetchCurrentUser()).resolves.toMatchObject({
+      system_admin: true,
+      memberships,
+    });
+  });
+
   it("keeps ordinary login unchanged and sends the dedicated email change intent", async () => {
     stubCsrfBackedFetch({ message: "ok" });
     await login("user@example.com");

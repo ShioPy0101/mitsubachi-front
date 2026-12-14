@@ -1,5 +1,6 @@
 import { apiFetch, apiRequest, apiUrl, getCsrfToken } from "../api/client";
 import { parseApiError } from "../api/errors";
+import { z } from "zod";
 import {
   driveItemSchema,
   driveItemsSchema,
@@ -103,6 +104,39 @@ export async function fetchDriveItem(
   return driveItemSchema.parse(
     await apiRequest<unknown>(drivePath(organizationId, `/${id}`)),
   );
+}
+
+const audioItemReference = z.object({ id: z.number(), name: z.string() });
+const audioInterval = audioItemReference.extend({
+  start_ms: z.number().nonnegative(),
+  end_ms: z.number().nonnegative(),
+});
+const audioSplitRelations = z.object({
+  source: audioInterval.nullable(),
+  runs: z.array(
+    z.object({
+      id: z.number(),
+      created_at: z.string(),
+      folder: audioItemReference.nullable(),
+      segments: z.array(audioInterval),
+    }),
+  ),
+  next_page: z.number().nullable(),
+});
+
+export type AudioSplitInterval = z.infer<typeof audioInterval>;
+
+export async function fetchAudioSplitRelations(
+  organizationId: number | null,
+  itemId: number,
+  page: number,
+  signal: AbortSignal,
+) {
+  const reply = await apiRequest(
+    drivePath(organizationId, `/${itemId}/audio_split_relations?page=${page}`),
+    { signal },
+  );
+  return z.object({ data: audioSplitRelations }).parse(reply).data;
 }
 
 export async function fetchTrash(organizationId: number | null): Promise<DriveItem[]> {
@@ -222,6 +256,7 @@ export function uploadFile(input: {
   parentId: number | null;
   nameConflictAction?: "auto_rename";
   uploadPolicy?: UploadResolutionPolicy;
+  organizeAfterUpload?: boolean;
   operationId?: string;
   signal?: AbortSignal;
   organizationId: number | null;
@@ -248,20 +283,37 @@ export function uploadFile(input: {
   return uploadFileWithProgress({ ...input, onProgress: input.onProgress });
 }
 
-async function uploadFileWithProgress(input: {
+export function uploadAiAudio(input: {
+  organizationId: number;
   file: File;
   name: string;
   parentId: number | null;
-  nameConflictAction?: "auto_rename";
-  uploadPolicy?: UploadResolutionPolicy;
-  operationId?: string;
-  signal?: AbortSignal;
-  organizationId: number | null;
-  uploadSessionId?: string;
-  clientUploadId?: string;
   onProgress: (progress: UploadProgress) => void;
-  onRequestId?: (requestId: string) => void;
-}): Promise<DriveItem> {
+}) {
+  return uploadFileWithProgress(
+    input,
+    `/api/v1/organizations/${input.organizationId}/ai_audio_uploads`,
+  );
+}
+
+async function uploadFileWithProgress(
+  input: {
+    file: File;
+    name: string;
+    parentId: number | null;
+    nameConflictAction?: "auto_rename";
+    uploadPolicy?: UploadResolutionPolicy;
+    organizeAfterUpload?: boolean;
+    operationId?: string;
+    signal?: AbortSignal;
+    organizationId: number | null;
+    uploadSessionId?: string;
+    clientUploadId?: string;
+    onProgress: (progress: UploadProgress) => void;
+    onRequestId?: (requestId: string) => void;
+  },
+  path = drivePath(input.organizationId),
+): Promise<DriveItem> {
   const form = new FormData();
   form.append("name", input.name);
   form.append("item_type", "file");
@@ -270,7 +322,7 @@ async function uploadFileWithProgress(input: {
   form.append("file", input.file);
 
   const csrfToken = await getCsrfToken();
-  const url = apiUrl(drivePath(input.organizationId));
+  const url = apiUrl(path);
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -330,9 +382,11 @@ function appendUploadResolutionFields(
   input: {
     nameConflictAction?: "auto_rename";
     uploadPolicy?: UploadResolutionPolicy;
+    organizeAfterUpload?: boolean;
     operationId?: string;
   },
 ) {
+  if (input.organizeAfterUpload) form.append("organize_after_upload", "true");
   if (input.uploadPolicy) {
     form.append("upload_policy", JSON.stringify(input.uploadPolicy));
   }

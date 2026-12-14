@@ -12,8 +12,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     staleTime: 30_000,
   });
 
-  const user = meQuery.data ?? null;
   const authError = toAuthErrorInfo(meQuery.error);
+  const user = authError?.status === 401 ? null : (meQuery.data ?? null);
   const status: AuthStatus = meQuery.isLoading
     ? "checking"
     : user
