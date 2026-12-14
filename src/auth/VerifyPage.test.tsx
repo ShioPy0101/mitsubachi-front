@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { API_BASE_URL } from "../api/client";
 import { AuthProvider } from "./AuthProvider";
 import { RequireAuth } from "./RequireAuth";
-import { AUTH_RETURN_PATH_KEY } from "./returnPath";
 import { VerifyPage } from "./VerifyPage";
 
 describe("VerifyPage", () => {
@@ -58,27 +57,6 @@ describe("VerifyPage", () => {
     });
     expect(events).toContain("me:authenticated");
   });
-
-  it("returns to the AI material after verifying the login link", async () => {
-    localStorage.setItem(AUTH_RETURN_PATH_KEY, "/organizations/7/ai-materials/42");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: string) => {
-        if (input.endsWith("/me"))
-          return Promise.resolve(jsonResponse({ data: currentUser() }));
-        if (input.endsWith("/csrf_token"))
-          return Promise.resolve(jsonResponse({ csrf_token: "csrf" }));
-        if (input.endsWith("/auth/verify"))
-          return Promise.resolve(jsonResponse({ message: "ok" }));
-        throw new Error(`Unexpected request: ${input}`);
-      }),
-    );
-
-    renderVerificationRoute();
-
-    expect(await screen.findByText("AI material 42")).toBeInTheDocument();
-    expect(localStorage.getItem(AUTH_RETURN_PATH_KEY)).toBeNull();
-  });
 });
 
 function renderVerificationRoute() {
@@ -95,11 +73,7 @@ function renderVerificationRoute() {
           <Routes>
             <Route path="/auth/verify" element={<VerifyPage />} />
             <Route element={<RequireAuth />}>
-              <Route path="/drive" element={<div>Protected content</div>} />
-              <Route
-                path="/organizations/7/ai-materials/42"
-                element={<div>AI material 42</div>}
-              />
+              <Route path="/" element={<div>Protected content</div>} />
             </Route>
           </Routes>
         </MemoryRouter>

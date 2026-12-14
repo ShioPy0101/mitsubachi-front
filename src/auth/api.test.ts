@@ -46,6 +46,27 @@ describe("auth api", () => {
     });
   });
 
+  it("uses account privilege separately from memberships in the compact session response", async () => {
+    const memberships = [
+      { organization: { id: 7, name: "組織" }, role: "member", status: "suspended" },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            user: { id: 1, email: "user@example.test", system_admin: true },
+            memberships,
+          }),
+        ),
+      ),
+    );
+    await expect(fetchCurrentUser()).resolves.toMatchObject({
+      system_admin: true,
+      memberships,
+    });
+  });
+
   it("logs out through the Rails session endpoint", async () => {
     vi.stubGlobal(
       "fetch",
