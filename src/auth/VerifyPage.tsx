@@ -17,6 +17,9 @@ export function VerifyPage() {
       // unauthenticated状態で上書きするため、検証前に古い認証確認を確実に止める。
       await queryClient.cancelQueries({ queryKey: authKeys.me });
       await verifyEmailToken(rawToken);
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== authKeys.me[0],
+      });
 
       // 新しいsessionでの /me 成功を確認してから保護画面へ進み、通信順序によって
       // 「セッション期限切れ」が表示される競合を防ぐ。
@@ -31,7 +34,7 @@ export function VerifyPage() {
       if (returnPath) {
         localStorage.removeItem(AUTH_RETURN_PATH_KEY);
       }
-      void navigate(returnPath ?? "/drive", { replace: true });
+      void navigate(returnPath ?? "/", { replace: true });
     },
   });
 

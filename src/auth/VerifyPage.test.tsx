@@ -73,7 +73,7 @@ function renderVerificationRoute() {
           <Routes>
             <Route path="/auth/verify" element={<VerifyPage />} />
             <Route element={<RequireAuth />}>
-              <Route path="/drive" element={<div>Protected content</div>} />
+              <Route path="/" element={<div>Protected content</div>} />
             </Route>
           </Routes>
         </MemoryRouter>

@@ -1,0 +1,963 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/errors";
+import type { DriveItem } from "../api/schemas";
+import { useToast } from "../components/ToastProvider";
+import { driveKeys } from "../drive/api";
+import {
+  completeBrowserVad,
+  fetchAudioJobs,
+  queueAudioJobs,
+  retryAudioCollection,
+  retryAudioSplit,
+  transitionBrowserRun,
+  type AudioRunRequest,
+  type AudioJob,
+  type AudioOrganizingOptions,
+} from "./audioJobs";
+import {
+  driveAudioAnalysesKey,
+  fetchDriveAudioAnalyses,
+  requestDriveAudioAnalysis,
+} from "./driveAudioAnalysisApi";
+import type { AudioMode, AudioModel, AudioRunSettings } from "./audioRunSettings";
+import {
+  BrowserTranscriptionError,
+  BrowserTranscriptionSession,
+  traceBrowserTranscription,
+  transcribeInBrowser,
+  type BrowserRunFailure,
+  type BrowserTranscriptionAttempt,
+} from "./browserTranscription";
+import { audioWaveformKey } from "./audioWaveform";
+import { detectBrowserSpeech } from "./browserVad";
+
+export const audioJobActive = (job: AudioJob) =>
+  job.state !== "failed" &&
+  job.browser_run_state !== "interrupted" &&
+  job.browser_run_state !== "ended" &&
+  (job.state === "queued" ||
+    job.state === "running" ||
+    !!job.analysis_running ||
+    browserPending(job) ||
+    collectionPending(job));
+
+function collectionPending(job: AudioJob) {
+  const state = job.collection_review?.state;
+  return (
+    state === "running" ||
+    state === "applying" ||
+    (state === "waiting" && job.state === "completed" && !(job.failed_count ?? 0))
+  );
+}
+
+function uniqueJobs(jobs: AudioJob[]) {
+  return [...new Map(jobs.map((job) => [job.id, job])).values()];
+}
+
+function browserPending(job: AudioJob) {
+  return (
+    job.state === "completed" &&
+    job.processing_options?.transcription === "browser" &&
+    (job.generated_count ?? 0) > (job.transcribed_count ?? job.analyzed_count ?? 0)
+  );
+}
+
+function browserPhase(job: AudioJob): "vad" | "transcription" | undefined {
+  if (job.state === "queued" && job.browser_vad_pending) return "vad";
+  if (browserPending(job)) return "transcription";
+}
+
+const browserRequestTimeout = 30_000;
+// 音声取得・デコードと、最大3回の推論試行を含めた1区間の上限。
+const browserPhaseTimeout = 17 * 60_000;
+
+class BrowserStepTimeout extends Error {}
+
+async function browserStep<T>(
+  parent: AbortSignal,
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  parent.throwIfAborted();
+  const abort = new AbortController();
+  const cancel = () => abort.abort(parent.reason);
+  parent.addEventListener("abort", cancel, { once: true });
+  const timeout = window.setTimeout(
+    () =>
+      abort.abort(new BrowserStepTimeout("端末の処理が時間内に完了しませんでした。")),
+    timeoutMs,
+  );
+  try {
+    const canceled = new Promise<never>((_, reject) =>
+      abort.signal.addEventListener(
+        "abort",
+        () => {
+          const reason: unknown = abort.signal.reason;
+          reject(
+            reason instanceof Error
+              ? reason
+              : new DOMException("Canceled", "AbortError"),
+          );
+        },
+        { once: true },
+      ),
+    );
+    return await Promise.race([canceled, run(abort.signal)]);
+  } finally {
+    window.clearTimeout(timeout);
+    parent.removeEventListener("abort", cancel);
+  }
+}
+
+export function useAudioOrganizing(
+  org: number | null,
+  actor: number | undefined,
+  options: AudioOrganizingOptions | null | undefined,
+) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const [visibility, setVisibility] = useState<"auto" | "expanded" | "minimized">(
+    "auto",
+  );
+  const [activeSegment, setActiveSegment] = useState<{
+    jobId: number;
+    segmentId: number;
+  }>();
+  const [detecting, setDetecting] = useState<string>();
+  const [pendingSources, setPendingSources] = useState<{
+    org: number;
+    items: DriveItem[];
+  }>();
+  const starting = useRef(new Set<number>());
+  const submissions = useRef<Promise<unknown>>(Promise.resolve());
+  const scope = useRef<AbortController | null>(null);
+  const attempted = useRef(new Map<number, "vad" | "transcription">());
+  const refreshed = useRef(new Map<number, string>());
+  const browserBusy = useRef(false);
+  const leases = useRef(new Map<number, string>());
+  const [ownedBrowserJobs, setOwnedBrowserJobs] = useState(() => new Set<number>());
+  const setBrowserLease = useCallback((id: number, token?: string) => {
+    if (!token && !leases.current.has(id)) return;
+    if (token) leases.current.set(id, token);
+    else leases.current.delete(id);
+    setOwnedBrowserJobs(new Set(leases.current.keys()));
+  }, []);
+  const pausing = useRef(new Set<number>());
+  const activeRun = useRef<{ jobId: number; abort: AbortController }>();
+  const session = useRef<BrowserTranscriptionSession>();
+  const [actualModes, setActualModes] = useState<
+    Record<
+      number,
+      {
+        mode: AudioMode;
+        model: AudioModel;
+      }
+    >
+  >({});
+  const [localFailures, setLocalFailures] = useState<Record<number, string>>({});
+  const [progressJobs, setProgressJobs] = useState<{
+    org: number | null;
+    actor: number | undefined;
+    snapshot: AudioJob[] | undefined;
+    ids: Set<number>;
+    hiddenInterruptedIds: Set<number>;
+  }>({
+    org,
+    actor,
+    snapshot: undefined,
+    ids: new Set(),
+    hiddenInterruptedIds: new Set(),
+  });
+  const key = ["audio-organizing", org, actor];
+  useEffect(() => {
+    const abort = new AbortController();
+    scope.current = abort;
+    attempted.current.clear();
+    starting.current.clear();
+    submissions.current = Promise.resolve();
+    refreshed.current.clear();
+    browserBusy.current = false;
+    leases.current.clear();
+    pausing.current.clear();
+    activeRun.current = undefined;
+    return () => {
+      abort.abort();
+      activeRun.current?.abort.abort();
+      session.current?.dispose();
+      session.current = undefined;
+    };
+  }, [org, actor]);
+
+  const jobs = useQuery({
+    queryKey: key,
+    enabled: org !== null && !!options,
+    queryFn: async ({ signal }) =>
+      uniqueJobs(
+        (
+          await browserStep(signal, browserRequestTimeout, (requestSignal) =>
+            fetchAudioJobs(org!, undefined, requestSignal),
+          )
+        ).filter((job) => !!job.processing_options),
+      ),
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (job) =>
+          job.browser_run_state === "active" ||
+          (audioJobActive(job) &&
+            !localFailures[job.id] &&
+            !(browserPhase(job) && job.browser_run_state == null)),
+      )
+        ? 2000
+        : false,
+  });
+  const sameScope = progressJobs.org === org && progressJobs.actor === actor;
+  if (!sameScope) {
+    setOwnedBrowserJobs(new Set());
+    setActiveSegment(undefined);
+    setDetecting(undefined);
+    setLocalFailures({});
+    setActualModes({});
+  }
+  if (!sameScope || progressJobs.snapshot !== jobs.data) {
+    if (sameScope) {
+      const finished = (jobs.data ?? []).filter(
+        (job) =>
+          localFailures[job.id] &&
+          job.state !== "failed" &&
+          job.browser_run_state == null &&
+          !browserPhase(job),
+      );
+      // 最後の保存後に通信が切れた場合は、サーバーが確認した処理状態を優先する。
+      if (finished.length) {
+        const remaining = { ...localFailures };
+        for (const { id } of finished) delete remaining[id];
+        setLocalFailures(remaining);
+      }
+    }
+    // 履歴を取得しても、進行中に追跡し始めたジョブだけを完了後まで表示する。
+    const ids = (jobs.data ?? [])
+      .filter(
+        (job) =>
+          (sameScope && progressJobs.ids.has(job.id)) ||
+          (audioJobActive(job) && !localFailures[job.id]) ||
+          (job.browser_run_state === "interrupted" &&
+            (!sameScope || !progressJobs.hiddenInterruptedIds.has(job.id))),
+      )
+      .map(({ id }) => id);
+    setProgressJobs({
+      org,
+      actor,
+      snapshot: jobs.data,
+      ids: new Set(ids),
+      hiddenInterruptedIds: new Set(
+        (jobs.data ?? [])
+          .filter(
+            (job) =>
+              sameScope &&
+              job.browser_run_state === "interrupted" &&
+              progressJobs.hiddenInterruptedIds.has(job.id),
+          )
+          .map(({ id }) => id),
+      ),
+    });
+  }
+  const visibleJobs = (jobs.data ?? []).filter(({ id }) => progressJobs.ids.has(id));
+  if (
+    visibility === "auto" &&
+    visibleJobs.some(
+      (job) => job.processing_options?.transcription === "cloud" && audioJobActive(job),
+    )
+  ) {
+    setVisibility("expanded");
+  }
+  const unmanagedBrowserIds = visibleJobs
+    .filter((job) => job.browser_run_state == null && browserPhase(job))
+    .map(({ id }) => id);
+  const dismissInactive = () => {
+    setProgressJobs({
+      ...progressJobs,
+      ids: new Set(
+        visibleJobs
+          .filter((job) => audioJobActive(job) && !localFailures[job.id])
+          .map(({ id }) => id),
+      ),
+      hiddenInterruptedIds: new Set([
+        ...progressJobs.hiddenInterruptedIds,
+        ...visibleJobs
+          .filter((job) => job.browser_run_state === "interrupted")
+          .map(({ id }) => id),
+      ]),
+    });
+  };
+  const pendingItems =
+    pendingSources?.org === org
+      ? (pendingSources?.items ?? []).filter(
+          (item) => !visibleJobs.some(({ source_id }) => source_id === item.id),
+        )
+      : [];
+  const beginProgress = useCallback(() => {
+    setVisibility("expanded");
+    setProgressJobs({
+      org,
+      actor,
+      snapshot: jobs.data,
+      hiddenInterruptedIds: new Set(),
+      ids: new Set(
+        (jobs.data ?? [])
+          .filter(
+            (job) =>
+              (audioJobActive(job) && !localFailures[job.id]) ||
+              job.browser_run_state === "interrupted",
+          )
+          .map(({ id }) => id),
+      ),
+    });
+  }, [org, actor, jobs.data, localFailures]);
+
+  const start = useMutation({
+    mutationFn: async ({
+      items,
+      signal,
+      run,
+      destination,
+    }: {
+      run?: AudioRunSettings;
+      destination: number | null;
+      items: DriveItem[];
+      signal: AbortSignal;
+    }) => {
+      if (!org || !options) return;
+      signal.throwIfAborted();
+      const submit = async () => {
+        signal.throwIfAborted();
+        const lease =
+          run &&
+          (options.detection === "browser_vad" ||
+            run.mode === "standard" ||
+            run.mode === "fast")
+            ? crypto.randomUUID()
+            : undefined;
+        const request: AudioRunRequest | undefined = run && {
+          scope: run.scope,
+          mode: run.mode,
+          model: run.model,
+          routing: run.destination === "auto",
+        };
+        const submission = crypto.randomUUID();
+        const submitted = await browserStep(
+          signal,
+          browserRequestTimeout,
+          (requestSignal) =>
+            queueAudioJobs(
+              org,
+              items.map(({ id }) => id),
+              destination,
+              submission,
+              undefined,
+              true,
+              request,
+              lease,
+              false,
+              requestSignal,
+            ),
+        ).catch(async (error: unknown) => {
+          signal.throwIfAborted();
+          if (error instanceof ApiError) throw error;
+          // サーバーが登録した後に応答だけを失った場合は、同じ送信IDで登録済みのジョブを確認する。
+          const registered = await browserStep(
+            signal,
+            browserRequestTimeout,
+            (requestSignal) => fetchAudioJobs(org, submission, requestSignal),
+          ).catch(() => []);
+          if (!registered.length) throw error;
+          return registered;
+        });
+        signal.throwIfAborted();
+        if (lease)
+          for (const job of submitted) {
+            if (job.browser_run_state === "active") setBrowserLease(job.id, lease);
+          }
+        setProgressJobs((previous) => ({
+          ...previous,
+          ids: new Set([...previous.ids, ...submitted.map(({ id }) => id)]),
+        }));
+        client.setQueryData<AudioJob[]>(key, (previous = []) =>
+          uniqueJobs([
+            ...previous.filter((job) => !submitted.some(({ id }) => id === job.id)),
+            ...submitted,
+          ]),
+        );
+        void client.invalidateQueries({ queryKey: key });
+      };
+      // 並行するアップロードの登録結果を順に反映する。
+      const next = submissions.current.then(submit, submit);
+      submissions.current = next;
+      try {
+        await next;
+      } finally {
+        if (!signal.aborted) {
+          for (const { id } of items) starting.current.delete(id);
+          setPendingSources((previous) =>
+            previous?.org === org
+              ? {
+                  org,
+                  items: previous.items.filter(
+                    ({ id }) => !items.some((item) => item.id === id),
+                  ),
+                }
+              : previous,
+          );
+        }
+      }
+    },
+    onError: (error) => {
+      if (error.name !== "AbortError")
+        toast.show({ tone: "danger", message: error.message });
+    },
+  });
+
+  const submit = start.mutate;
+  const startOrganizing = useCallback(
+    (
+      items: DriveItem[],
+      show = true,
+      run?: AudioRunSettings,
+      destination: number | null = null,
+    ) => {
+      const signal = scope.current?.signal;
+      if (org === null || !options || !signal || signal.aborted) return;
+      const next = items.filter(({ id }) => !starting.current.has(id));
+      if (!next.length) return;
+      for (const { id } of next) starting.current.add(id);
+      setPendingSources((previous) => ({
+        org,
+        items: [...(previous?.org === org ? previous.items : []), ...next],
+      }));
+      if (show) beginProgress();
+      submit({ items: next, signal, run, destination });
+    },
+    [org, options, beginProgress, submit],
+  );
+
+  const pauseBrowser = useCallback(
+    async (
+      organization: number,
+      id: number,
+      token: string,
+      reason?: string,
+      failure?: BrowserRunFailure,
+    ) => {
+      const signal = scope.current?.signal;
+      if (!signal || signal.aborted || leases.current.get(id) !== token) return;
+      // 中断要求が届かなくても、稼働していない実行権を更新し続けない。
+      pausing.current.add(id);
+      setBrowserLease(id);
+      if (activeRun.current?.jobId === id) activeRun.current.abort.abort();
+      if (reason) setLocalFailures((previous) => ({ ...previous, [id]: reason }));
+      const key = ["audio-organizing", organization, actor];
+      try {
+        const updated = await browserStep(
+          signal,
+          browserRequestTimeout,
+          (requestSignal) =>
+            transitionBrowserRun(
+              organization,
+              id,
+              "pause",
+              token,
+              undefined,
+              requestSignal,
+              failure,
+            ),
+        );
+        await client.cancelQueries({ queryKey: key, exact: true });
+        if (!signal.aborted)
+          client.setQueryData<AudioJob[]>(key, (previous) =>
+            previous?.map((job) => (job.id === id ? updated : job)),
+          );
+      } catch {
+        if (!signal.aborted)
+          setLocalFailures((previous) => ({
+            ...previous,
+            [id]: reason
+              ? `${reason} 中断状態をサーバーで確認しています。`
+              : "中断をサーバーに通知できませんでした。実行権の失効を待っています。",
+          }));
+      } finally {
+        if (!signal.aborted) {
+          pausing.current.delete(id);
+          void client.invalidateQueries({ queryKey: key });
+        }
+      }
+    },
+    [actor, client, setBrowserLease],
+  );
+
+  const runVad = async (organization: number, job: AudioJob, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    setDetecting(`${job.source_name ?? "元音声"}の発話区間を検出中`);
+    const { result, waveform } = await browserStep(
+      signal,
+      browserPhaseTimeout,
+      (stepSignal) =>
+        detectBrowserSpeech(
+          organization,
+          { itemId: job.source_id },
+          stepSignal,
+          (message) => {
+            traceBrowserTranscription("vad_phase", {
+              fileId: job.source_id,
+              jobId: job.id,
+              phase: "vad",
+              step: message,
+            });
+            setDetecting(message);
+          },
+        ),
+    );
+    await browserStep(signal, browserRequestTimeout, (stepSignal) =>
+      completeBrowserVad(
+        organization,
+        job.id,
+        result,
+        leases.current.get(job.id),
+        stepSignal,
+      ),
+    );
+    signal.throwIfAborted();
+    client.setQueryData(audioWaveformKey(organization, job.id, actor), waveform);
+  };
+
+  const runBrowser = async (
+    organization: number,
+    job: AudioJob,
+    signal: AbortSignal,
+  ) => {
+    const analysisKey = driveAudioAnalysesKey(organization, job.id, actor);
+    const segments = await browserStep(signal, browserRequestTimeout, (stepSignal) =>
+      fetchDriveAudioAnalyses(organization, job.id, stepSignal),
+    ).catch((error: unknown) => {
+      signal.throwIfAborted();
+      throw new BrowserTranscriptionError(
+        error instanceof Error ? error.message : "分割済み区間を取得できませんでした。",
+        {
+          stage: "segments",
+          code: error instanceof BrowserStepTimeout ? "deadline" : "request_failed",
+        },
+      );
+    });
+    client.setQueryData(analysisKey, segments);
+    if (!segments.available.browser_transcription)
+      throw new BrowserTranscriptionError(
+        "現在の組織設定ではブラウザで文字起こしできません。",
+        { stage: "segments", code: "request_failed" },
+      );
+    if (
+      segments.data.length !== job.generated_count &&
+      job.generated_count !== undefined
+    )
+      throw new BrowserTranscriptionError(
+        "分割済みの素材をすべて取得できなかったため、文字起こしを中断しました。",
+        { stage: "segments", code: "incomplete_segments" },
+      );
+    signal.throwIfAborted();
+    session.current ??= new BrowserTranscriptionSession();
+    for (const [index, { id, drive_item_id, analysis }] of segments.data.entries()) {
+      if (analysis?.transcription_state === "succeeded") continue;
+      signal.throwIfAborted();
+      setActiveSegment({ jobId: job.id, segmentId: id });
+      const diagnostics = {
+        jobId: job.id,
+        fileId: drive_item_id,
+        segmentNumber: index + 1,
+      };
+      let attempt: BrowserTranscriptionAttempt | undefined;
+      let saving = false;
+      try {
+        const output = await browserStep(signal, browserPhaseTimeout, (stepSignal) =>
+          transcribeInBrowser(
+            organization,
+            drive_item_id,
+            "ja",
+            stepSignal,
+            undefined,
+            {
+              ...diagnostics,
+              mode: job.processing_options?.mode,
+              model: job.processing_options?.model,
+              session: session.current,
+              onAttempt: (method) => {
+                attempt = method;
+                setActualModes((previous) => ({
+                  ...previous,
+                  [job.id]: {
+                    mode: method.startsWith("wasm") ? "standard" : "fast",
+                    model:
+                      method === "webgpu-turbo"
+                        ? "large"
+                        : method.endsWith("tiny")
+                          ? "small"
+                          : "medium",
+                  },
+                }));
+              },
+            },
+          ),
+        );
+        saving = true;
+        traceBrowserTranscription("saving", { ...diagnostics, attempt });
+        const saved = await browserStep(signal, browserRequestTimeout, (stepSignal) =>
+          requestDriveAudioAnalysis(
+            organization,
+            job.id,
+            {
+              ...output,
+              segment_id: id,
+              operation: "browser_transcription",
+              ...(leases.current.has(job.id)
+                ? { browser_lease: leases.current.get(job.id) }
+                : {}),
+            },
+            stepSignal,
+          ),
+        );
+        signal.throwIfAborted();
+        if (saved.transcription_state !== "succeeded")
+          throw new Error("サーバーで文字起こし結果の保存を確認できませんでした。");
+        client.setQueryData<typeof segments>(
+          analysisKey,
+          (current) =>
+            current && {
+              ...current,
+              data: current.data.map((segment) =>
+                segment.id === id ? { ...segment, analysis: saved } : segment,
+              ),
+            },
+        );
+        traceBrowserTranscription("saved", { ...diagnostics, attempt });
+        setActiveSegment(undefined);
+      } catch (error) {
+        signal.throwIfAborted();
+        const failure: BrowserRunFailure =
+          error instanceof BrowserTranscriptionError
+            ? error.failure
+            : {
+                stage: saving ? "save" : "inference",
+                code:
+                  error instanceof BrowserStepTimeout
+                    ? "deadline"
+                    : saving
+                      ? "request_failed"
+                      : "inference_error",
+                attempt,
+              };
+        traceBrowserTranscription("segment_failed", {
+          ...diagnostics,
+          attempt: failure.attempt,
+          phase: failure.stage,
+          code: failure.code,
+        });
+        throw new BrowserTranscriptionError(
+          error instanceof Error ? error.message : "端末の文字起こしに失敗しました。",
+          { ...failure, segment_id: id },
+        );
+      }
+    }
+  };
+
+  const advance = useMutation({
+    mutationFn: async ({
+      organization,
+      job,
+      phase,
+      signal,
+    }: {
+      organization: number;
+      job: AudioJob;
+      phase: "vad" | "transcription";
+      signal: AbortSignal;
+    }) => {
+      try {
+        if (phase === "vad") await runVad(organization, job, signal);
+        else await runBrowser(organization, job, signal);
+      } catch (error) {
+        const token = leases.current.get(job.id);
+        if (!signal.aborted && token) {
+          await pauseBrowser(
+            organization,
+            job.id,
+            token,
+            error instanceof Error ? error.message : "端末の処理に失敗しました。",
+            error instanceof BrowserTranscriptionError
+              ? error.failure
+              : {
+                  stage: phase === "vad" ? "vad" : "inference",
+                  code: "request_failed",
+                },
+          );
+        }
+      } finally {
+        if (activeRun.current?.abort.signal === signal) {
+          activeRun.current = undefined;
+          setActiveSegment(undefined);
+          setDetecting(undefined);
+          browserBusy.current = false;
+          void client.invalidateQueries({
+            queryKey: ["audio-organizing", organization, actor],
+          });
+        }
+      }
+    },
+  });
+  const advanceBrowser = advance.mutate;
+  const advancing = advance.isPending;
+  useEffect(() => {
+    if (org === null || !options || !jobs.data) return;
+    const currentIds = new Set(jobs.data.map(({ id }) => id));
+    for (const id of attempted.current.keys())
+      if (!currentIds.has(id)) attempted.current.delete(id);
+    for (const id of refreshed.current.keys())
+      if (!currentIds.has(id)) refreshed.current.delete(id);
+    for (const job of jobs.data) {
+      const token = leases.current.get(job.id);
+      if (job.browser_run_state !== "active") {
+        setBrowserLease(job.id);
+        if (activeRun.current?.jobId === job.id && job.browser_run_state != null) {
+          activeRun.current.abort.abort();
+        }
+      } else if (job.state === "failed" && token) {
+        void pauseBrowser(org, job.id, token);
+      }
+      const state = `${job.output_folder_id ?? ""}:${job.generated_count ?? 0}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}:${job.collection_review?.state ?? ""}`;
+      if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
+        refreshed.current.set(job.id, state);
+        void client.invalidateQueries({ queryKey: driveKeys.all(org) });
+      }
+    }
+    const next = jobs.data
+      .map((job) => ({ job, phase: browserPhase(job) }))
+      .find(
+        ({ job, phase }) =>
+          phase &&
+          phase !== attempted.current.get(job.id) &&
+          !pausing.current.has(job.id) &&
+          job.browser_run_state === "active" &&
+          leases.current.has(job.id),
+      );
+    if (next?.phase && !advancing && !browserBusy.current && scope.current) {
+      attempted.current.set(next.job.id, next.phase);
+      browserBusy.current = true;
+      const abort = new AbortController();
+      activeRun.current = { jobId: next.job.id, abort };
+      advanceBrowser({
+        organization: org,
+        job: next.job,
+        phase: next.phase,
+        signal: abort.signal,
+      });
+    }
+  }, [
+    jobs.data,
+    org,
+    options,
+    client,
+    advanceBrowser,
+    advancing,
+    pauseBrowser,
+    setBrowserLease,
+  ]);
+
+  useEffect(() => {
+    if (org === null || !options) return;
+    const hasBrowserWork = () =>
+      (activeRun.current && !activeRun.current.abort.signal.aborted) ||
+      jobs.data?.some(
+        (job) =>
+          job.browser_run_state === "active" &&
+          audioJobActive(job) &&
+          leases.current.has(job.id) &&
+          !pausing.current.has(job.id),
+      );
+    if (!hasBrowserWork()) return;
+
+    const confirmLeave = (event: BeforeUnloadEvent) => {
+      if (!hasBrowserWork()) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", confirmLeave);
+    return () => window.removeEventListener("beforeunload", confirmLeave);
+  }, [org, options, jobs.data, advancing, localFailures]);
+
+  useEffect(() => {
+    if (org === null || !options) return;
+    const checking = new Set<number>();
+    const interval = window.setInterval(() => {
+      const signal = scope.current?.signal;
+      if (!signal || signal.aborted) return;
+      for (const [id, token] of leases.current) {
+        if (pausing.current.has(id) || checking.has(id)) continue;
+        checking.add(id);
+        void browserStep(signal, browserRequestTimeout, (requestSignal) =>
+          transitionBrowserRun(org, id, "heartbeat", token, undefined, requestSignal),
+        )
+          .catch((error: unknown) => {
+            if (
+              !signal.aborted &&
+              error instanceof ApiError &&
+              [401, 403, 404, 409, 422].includes(error.status)
+            ) {
+              void pauseBrowser(
+                org,
+                id,
+                token,
+                "サーバーでブラウザ処理を継続できませんでした。",
+                { stage: "lease", code: "lease_rejected" },
+              );
+            }
+          })
+          .finally(() => checking.delete(id));
+      }
+    }, 20_000);
+    return () => window.clearInterval(interval);
+  }, [org, options, pauseBrowser]);
+
+  const lifecycle = useMutation({
+    mutationFn: async ({
+      ids,
+      action,
+      replacement,
+    }: {
+      ids: number[];
+      action: "pause" | "resume" | "end";
+      replacement?: Pick<AudioRunRequest, "mode" | "model">;
+    }) => {
+      if (org === null) return;
+      const signal = scope.current?.signal;
+      if (!signal || signal.aborted) return;
+      const results = await Promise.allSettled(
+        ids.map(async (id) => {
+          if (action === "pause") {
+            const token = leases.current.get(id);
+            if (token) await pauseBrowser(org, id, token);
+            return;
+          }
+          const token = crypto.randomUUID();
+          const updated = await browserStep(
+            signal,
+            browserRequestTimeout,
+            (requestSignal) =>
+              transitionBrowserRun(org, id, action, token, replacement, requestSignal),
+          ).catch((error: unknown) => {
+            if (!signal.aborted)
+              setLocalFailures((previous) => ({
+                ...previous,
+                [id]:
+                  error instanceof Error
+                    ? error.message
+                    : "処理状態を変更できませんでした。",
+              }));
+            throw error;
+          });
+          if (signal.aborted) return;
+          await client.cancelQueries({ queryKey: key, exact: true });
+          if (signal.aborted) return;
+          setBrowserLease(id, action === "resume" ? token : undefined);
+          attempted.current.delete(id);
+          setLocalFailures((previous) => {
+            const copy = { ...previous };
+            delete copy[id];
+            return copy;
+          });
+          client.setQueryData<AudioJob[]>(key, (previous) =>
+            previous?.map((job) => (job.id === id ? updated : job)),
+          );
+        }),
+      );
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed?.status === "rejected") throw failed.reason;
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: key }),
+  });
+  const retry = useMutation({
+    mutationFn: async (job: AudioJob) => {
+      if (!org || !scope.current) return;
+      if (job.collection_review?.state === "failed") {
+        await retryAudioCollection(org, job.id);
+        return;
+      }
+      if (job.state === "failed" || job.browser_vad_pending) {
+        await retryAudioSplit(org, job.id);
+        attempted.current.delete(job.id);
+        setLocalFailures((previous) => {
+          const copy = { ...previous };
+          delete copy[job.id];
+          return copy;
+        });
+        return;
+      }
+      const { data } = await fetchDriveAudioAnalyses(org, job.id);
+      for (const { id, analysis } of data) {
+        if (
+          analysis?.transcription_state === "failed" &&
+          job.processing_options?.transcription === "cloud"
+        ) {
+          await requestDriveAudioAnalysis(org, job.id, {
+            segment_id: id,
+            operation: "transcription",
+          });
+        } else if (
+          analysis?.summary_state === "failed" ||
+          analysis?.summary?.correction_status === "not_applied" ||
+          (job.processing_options?.gemini &&
+            analysis?.summary_state === "idle" &&
+            Boolean(analysis?.transcription))
+        ) {
+          await requestDriveAudioAnalysis(org, job.id, {
+            segment_id: id,
+            operation: "summary",
+          });
+        }
+      }
+    },
+    onSettled: () => {
+      setActiveSegment(undefined);
+      void client.invalidateQueries({ queryKey: key });
+    },
+    onError: (error) => toast.show({ tone: "danger", message: error.message }),
+  });
+  return {
+    jobs: visibleJobs,
+    options,
+    actualModes,
+    activeBrowserJobId: advancing ? advance.variables?.job.id : undefined,
+    unmanagedBrowserIds,
+    interruptibleIds: visibleJobs
+      .filter(
+        (job) => job.browser_run_state === "active" && ownedBrowserJobs.has(job.id),
+      )
+      .map(({ id }) => id),
+    transition: lifecycle.mutateAsync,
+    pendingItems,
+    start: startOrganizing,
+    activeSources: new Set([
+      ...(pendingSources?.org === org
+        ? (pendingSources?.items ?? []).map(({ id }) => id)
+        : []),
+      ...(jobs.data ?? []).filter(audioJobActive).map(({ source_id }) => source_id),
+    ]),
+    detecting,
+    retry: retry.mutate,
+    busy: start.isPending || retry.isPending || advance.isPending,
+    changingRun: lifecycle.isPending,
+    visibility,
+    setVisibility,
+    showProgress: beginProgress,
+    dismissInactive,
+    hasHiddenInterruptedJobs: progressJobs.hiddenInterruptedIds.size > 0,
+    actor,
+    activeSegment,
+    localFailures,
+  };
+}
