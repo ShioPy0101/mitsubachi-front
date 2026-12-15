@@ -2493,6 +2493,10 @@ describe("DrivePage drag and drop upload", () => {
     expect(await within(panel).findByText("閉じた失敗")).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
     expect(panel).not.toBeInTheDocument();
+    // 開き直しても表示するものが無いので、進捗を表示するボタンも出さない。
+    expect(
+      screen.queryByRole("button", { name: "AI素材整理の進捗を表示" }),
+    ).not.toBeInTheDocument();
     first.unmount();
 
     // 再読み込み後も、閉じた失敗は履歴から再表示しない。
@@ -2510,6 +2514,9 @@ describe("DrivePage drag and drop upload", () => {
     );
     expect(
       screen.queryByRole("region", { name: "AI素材整理の進捗" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "AI素材整理の進捗を表示" }),
     ).not.toBeInTheDocument();
 
     // 再試行で処理が再開したら表示し、再び失敗したらその失敗も表示する。
