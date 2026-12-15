@@ -23,7 +23,12 @@ export function canRetryAudioError(code: string | null | undefined) {
 
 export function audioJobFailure(job: AudioJob, local?: string) {
   const transcribes = job.processing_options?.transcription !== "none";
-  const collection = transcribes && job.collection_review?.state === "failed";
+  // 文字起こしバッチの失敗が残っている間は、全体補正の失敗はその結果にすぎない。
+  // 原因である文字起こしを表示し、再試行もそちらに向ける。
+  const collection =
+    transcribes &&
+    job.collection_review?.state === "failed" &&
+    job.transcription_retryable == null;
   const issue = job.failure;
   const code = issue?.code ?? job.error_code ?? job.collection_review?.error_code;
   const stage =
