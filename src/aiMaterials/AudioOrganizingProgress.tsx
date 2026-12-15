@@ -12,7 +12,7 @@ import {
   type AudioModel,
   type BrowserCapability,
 } from "./audioRunSettings";
-import type { AudioJob } from "./audioJobs";
+import { quotaResumeLabel, type AudioJob } from "./audioJobs";
 import { audioJobFailure } from "./audioJobFailure";
 import { audioJobActive, type useAudioOrganizing } from "./useAudioOrganizing";
 import "./audioOrganizing.css";
@@ -89,7 +89,13 @@ function AudioSteps({
           job.collection_review?.state === "succeeded",
         ];
         const done = !skipped && completed[index];
-        const waiting = job.analysis_waiting_for_quota && index === 2 && !done;
+        const waitingStages =
+          job.quota_wait?.stages ??
+          (job.analysis_waiting_for_quota ? ["transcription"] : []);
+        const waitingStep = (stage: string) =>
+          stage === "transcription" ? 2 : stage === "naming" ? 3 : phase;
+        const waiting =
+          !done && waitingStages.some((stage) => waitingStep(stage) === index);
         const active = running && index === phase && !skipped && !done && !waiting;
         return (
           <li key={label} aria-current={active ? "step" : undefined}>
@@ -314,8 +320,8 @@ export function AudioOrganizingProgress({
                       <span>中断中</span>
                     ) : ended ? (
                       <span>終了</span>
-                    ) : job.analysis_waiting_for_quota ? (
-                      <span role="status">文字起こしの利用枠待ち</span>
+                    ) : job.quota_wait || job.analysis_waiting_for_quota ? (
+                      <span role="status">利用枠の回復待ち</span>
                     ) : processingHere ? (
                       <span>処理中</span>
                     ) : waitingForBrowser && running ? (
@@ -457,10 +463,20 @@ export function AudioOrganizingProgress({
                         自動命名 {job.naming_count ?? 0} / {job.generated_count} 件
                       </p>
                     )}
+                  {!failure && (job.quota_wait || job.analysis_waiting_for_quota) && (
+                    <p role="status" className="audio-organizing-naming">
+                      AIの利用枠が上限に達したため待機しています。
+                      {job.quota_wait
+                        ? `${quotaResumeLabel(job.quota_wait.resumes_at)}ごろに`
+                        : "利用枠が回復すると"}
+                      自動で再開します。完了した工程と作成済みの素材はそのまま残ります。
+                    </p>
+                  )}
                   {!failure &&
                     job.processing_options?.transcription !== "none" &&
                     job.collection_review?.state === "waiting" &&
-                    job.collection_review.error_code === "provider_rpm_limit" && (
+                    (job.collection_review.error_code === "retry_scheduled" ||
+                      job.collection_review.error_code === "provider_rpm_limit") && (
                       <p role="status" className="audio-organizing-naming">
                         しばらく待ってから{reviewLabel}を自動で再試行します。
                       </p>

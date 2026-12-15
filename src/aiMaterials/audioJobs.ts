@@ -51,6 +51,13 @@ const jobSchema = z.object({
   failed_count: z.number().optional(),
   analysis_running: z.boolean().optional(),
   analysis_waiting_for_quota: z.boolean().optional(),
+  // Work held until an AI quota recovers. It resumes by itself.
+  quota_wait: z
+    .object({
+      stages: z.array(z.enum(["transcription", "naming", "review"])),
+      resumes_at: z.string(),
+    })
+    .nullish(),
   transcription_retryable: z.boolean().nullish(),
   failure: z
     .object({
@@ -70,6 +77,7 @@ const jobSchema = z.object({
         "skipped",
       ]),
       error_code: z.string().nullable(),
+      resumes_at: z.string().nullish(),
       syntax_count: z.number().optional(),
     })
     .nullish(),
@@ -195,4 +203,16 @@ export async function transitionBrowserRun(
     },
   );
   return z.object({ data: jobSchema }).parse(response).data;
+}
+
+// The time a quota wait resumes, for people: today shows only the time.
+export function quotaResumeLabel(resumesAt: string, now = new Date()) {
+  const at = new Date(resumesAt);
+  const sameDay = at.toDateString() === now.toDateString();
+  return at.toLocaleString(
+    "ja-JP",
+    sameDay
+      ? { hour: "2-digit", minute: "2-digit" }
+      : { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" },
+  );
 }
