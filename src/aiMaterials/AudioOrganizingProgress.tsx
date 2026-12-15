@@ -166,10 +166,6 @@ export function AudioOrganizingProgress({
   const total = jobs.length + pendingItems.length + uploads.length;
   if (total === 0) return null;
 
-  const close = () => {
-    dismissInactive();
-    onDismissInactiveUploads();
-  };
   const needsStandard = (job: AudioJob) =>
     job.processing_options?.mode === "fast" && capability !== "available";
   const canResume = (job: AudioJob) =>
@@ -221,6 +217,19 @@ export function AudioOrganizingProgress({
       !failure,
   ).length;
   const summary = `${completed} / ${total} 件完了`;
+  // 完了・失敗を片付け、処理中が残る場合は1行に畳む。残らなければパネルごと消え、
+  // 次に処理が始まったときは最初の表示に戻す。
+  const close = () => {
+    const remains =
+      entries.some(({ running }) => running) ||
+      pendingItems.length > 0 ||
+      uploads.some(
+        ({ status }) => !["failed", "canceled", "conflict"].includes(status),
+      );
+    dismissInactive();
+    onDismissInactiveUploads();
+    setVisibility(remains ? "minimized" : "auto");
+  };
   return (
     <section
       className={`upload-progress${expanded ? "" : " upload-progress-compact"}`}
@@ -246,13 +255,6 @@ export function AudioOrganizingProgress({
                     : "未完了を一括再開"}
                 </Button>
               )}
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setVisibility("minimized")}
-              >
-                最小化
-              </Button>
               <Button type="button" variant="ghost" onClick={close}>
                 閉じる
               </Button>
