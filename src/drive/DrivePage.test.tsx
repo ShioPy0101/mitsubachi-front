@@ -2378,8 +2378,56 @@ describe("DrivePage drag and drop upload", () => {
     });
     const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
 
-    expect(await within(panel).findByText("文字起こしの利用枠待ち")).toBeVisible();
-    expect(within(panel).queryByText(/Whisper|Gemini|バッチ/)).not.toBeInTheDocument();
+    expect(await within(panel).findByText("利用枠の回復待ち")).toBeVisible();
+    expect(within(panel).getByText(/利用枠が回復すると自動で再開します/)).toBeVisible();
+    expect(
+      within(panel).queryByText(/Whisper|Gemini|バッチ|RPM|TPM|RPD/),
+    ).not.toBeInTheDocument();
+    expect(within(panel).queryByText("失敗")).not.toBeInTheDocument();
+  });
+
+  it("shows a naming wait as resuming at the reported time and keeps finished steps", async () => {
+    const options = { detection: "silence", transcription: "cloud", gemini: true };
+    const resumes = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    mocks.fetchAudioJobs.mockResolvedValue([
+      {
+        id: 192,
+        source_id: 91,
+        source_name: "命名待ちの音声",
+        state: "completed",
+        output_folder_id: 40,
+        processing_options: options,
+        generated_count: 2,
+        transcribed_count: 2,
+        naming_count: 1,
+        failed_count: 0,
+        analysis_running: true,
+        quota_wait: { stages: ["naming"], resumes_at: resumes.toISOString() },
+      },
+    ]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      audio_organizing: options,
+    });
+    const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+
+    expect(await within(panel).findByText("利用枠の回復待ち")).toBeVisible();
+    const label = resumes.toLocaleString(
+      "ja-JP",
+      resumes.toDateString() === new Date().toDateString()
+        ? { hour: "2-digit", minute: "2-digit" }
+        : { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" },
+    );
+    expect(
+      within(panel).getByText(new RegExp(`${label}ごろに自動で再開します`)),
+    ).toBeVisible();
+    expect(
+      within(panel).getByText(/完了した工程と作成済みの素材はそのまま残ります/),
+    ).toBeVisible();
+    expect(
+      within(panel).getByText(/利用枠待ち/, { selector: ".visually-hidden" }),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText(/Gemini|RPM|TPM|RPD/)).not.toBeInTheDocument();
     expect(within(panel).queryByText("失敗")).not.toBeInTheDocument();
   });
 

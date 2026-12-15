@@ -52,6 +52,8 @@ const events: Record<string, string> = {
   completed: "完了",
   failed: "失敗",
   retry_scheduled: "再試行待ち",
+  quota_wait: "利用枠の回復待ち",
+  quota_waiting: "利用枠の回復待ち",
   interrupted: "異常中断",
   usage_rejected: "使用量上限で拒否",
   settings_updated: "設定変更",
@@ -113,6 +115,15 @@ const failureReasons: Record<string, string> = {
   meter_unavailable: "Gatewayの利用制限を確認できませんでした",
   inference_paused: "Gatewayの実行設定で推論が停止しています",
   review_source_unavailable: "全体補正の対象区間を取得できませんでした",
+  review_prerequisite_failed: "文字起こしが失敗したため全体補正を実行できませんでした",
+  incomplete_transcription:
+    "文字起こしの単語の時刻を素材に対応付けられませんでした（同じ音声は再送しません）",
+  provider_incomplete_transcription: "提供元の文字起こし応答が不完全でした",
+  provider_missing_timestamps: "提供元の文字起こしに単語の時刻がありませんでした",
+  provider_invalid_timestamps: "提供元の文字起こしの単語の時刻が不正でした",
+  invalid_batch: "文字起こしバッチの構成が不正でした",
+  analysis_permit_failed: "文字起こしの実行許可を確認できませんでした",
+  gateway_batch_above_quota: "1回の文字起こしが利用枠に収まらないため短く組み直します",
   review_invalid: "全体補正の区間または本文が検証条件を満たしませんでした",
   review_checkpoint_failed: "全体補正の結果を保存できませんでした",
   review_apply_rejected: "全体補正の反映条件を満たしませんでした",
@@ -120,17 +131,41 @@ const failureReasons: Record<string, string> = {
   review_timeout: "全体補正が時間内に完了しませんでした",
   provider_safety_block: "提供元の安全性チェックで停止",
   provider_timeout: "提供元の応答がタイムアウト",
+  provider_unreachable: "提供元から応答がありませんでした",
+  quota_rpm: "1分のリクエスト数（RPM）の利用枠で待機",
+  quota_tpm: "1分の入力トークン数（TPM）の利用枠で待機",
+  quota_rpd: "1日のリクエスト数（RPD）の利用枠で待機",
+  quota_tpd: "1日の入力トークン数（TPD）の利用枠で待機",
+  quota_neurons_per_day: "1日のNeuron数の利用枠で待機",
+  quota_concurrency: "同時実行数の利用枠で待機",
+  quota_provider: "提供元が返した利用枠の上限で待機",
+  quota_not_configured:
+    "Gatewayにこのモデルの利用枠が設定されていません（PROVIDER_LIMITS）",
+  quota_request_too_large: "1回の要求が利用枠に収まりません",
+  provider_quota_exhausted: "提供元の利用枠が上限に達しました（回復後に自動再開）",
+  provider_quota_disabled:
+    "提供元でこのモデルの利用枠が0です（プロジェクトの設定を確認してください）",
 };
 
+// Replaces whole provider and model names only, so identifiers that merely
+// contain one (gemini_transcribe) are not cut in half.
 function withoutProviderName(value: string) {
-  return value.replace(/gemini(?:-[a-z0-9.]+)*/gi, "クラウド補正");
+  return value
+    .replace(/\bgemini_transcribe\b/gi, "クラウド文字起こし")
+    .replace(/\bgemini(?:-[a-z0-9.]+)*\b/gi, "クラウド補正");
 }
 
-const gatewayLimitSettings: Record<string, string> = {
-  gateway_monthly_cost: "MONTHLY_LIMIT_MICRO_USD",
-  gateway_daily_audio: "DAILY_AUDIO_MS_LIMIT",
-  gateway_daily_gemini_calls: "DAILY_GEMINI_CALL_LIMIT",
-};
+// Provider quotas are configured per environment in the Gateway deployment.
+const gatewayLimitSettings: Record<string, string> = Object.fromEntries(
+  [
+    "quota_rpm",
+    "quota_tpm",
+    "quota_rpd",
+    "quota_tpd",
+    "quota_neurons_per_day",
+    "quota_concurrency",
+  ].map((code) => [code, "PROVIDER_LIMITS"]),
+);
 
 type FailureDetails = z.infer<typeof failureDetails>;
 function InferenceFailureDetail({
