@@ -4,10 +4,7 @@ import { QueryState } from "../components/ManagementScaffold";
 import { apiRequest } from "../api/client";
 import { Button } from "../components/Button";
 import { adminKeys } from "../systemManagement/api";
-import {
-  aiMembershipSettingsKey,
-  invalidateAudioPreferences,
-} from "./audioPreferences";
+import { invalidateAudioPreferences } from "./audioPreferences";
 
 const fields = {
   cloud_audio_daily_ms: { label: "クラウド音声 日次（秒）", scale: 1000 },
@@ -57,10 +54,7 @@ export function AudioOrganizationSettings({
       reply.parse(await apiRequest(path, { method: "PATCH", body })).data,
     onSuccess: async (data) => {
       client.setQueryData(key, data);
-      await Promise.all([
-        invalidateAudioPreferences(client, organizationId),
-        client.invalidateQueries({ queryKey: aiMembershipSettingsKey(organizationId) }),
-      ]);
+      await invalidateAudioPreferences(client, organizationId);
     },
   });
   return (

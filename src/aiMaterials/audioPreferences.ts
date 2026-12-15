@@ -7,13 +7,6 @@ import { AuthContext } from "../auth/AuthContext";
 const schema = z.object({
   data: z.object({
     enabled: z.boolean(),
-    ai_materials: z.object({
-      view: z.boolean(),
-      upload: z.boolean(),
-      split: z.boolean(),
-      analyze: z.boolean(),
-      search: z.boolean(),
-    }),
     audio_organizing: z
       .object({
         detection: z.enum(["silence", "browser_vad"]),
@@ -23,9 +16,6 @@ const schema = z.object({
       .nullable(),
   }),
 });
-
-export const aiMembershipSettingsKey = (organizationId: number) =>
-  ["ai-membership-settings", organizationId] as const;
 
 const audioPreferencesKey = "organization-audio-preferences";
 
