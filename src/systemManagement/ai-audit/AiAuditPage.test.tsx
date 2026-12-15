@@ -199,3 +199,70 @@ it("loads the POST body only after expanding the audit column", async () => {
   expect(detailPath).toBe("/api/v1/system_admin/ai_audit_events/42");
   expect(options?.signal).toBeInstanceOf(AbortSignal);
 });
+
+it("labels batch transcription failures and keeps provider identifiers intact", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: [
+      {
+        id: 1,
+        created_at: "2026-12-15T02:51:09Z",
+        organization_id: 9,
+        actor_user_id: 9,
+        audio_job_id: 55,
+        analysis_id: null,
+        event: "failed",
+        operation: "transcription",
+        details: {
+          failure_source: "mitsubachi",
+          failure_code: "incomplete_transcription",
+          gateway_request_id: "2b19b87c-acf4-4c2a-a9a6-3e93d9bb87ff",
+        },
+      },
+      {
+        id: 2,
+        created_at: "2026-12-15T02:51:09Z",
+        organization_id: 9,
+        actor_user_id: 9,
+        audio_job_id: 55,
+        analysis_id: null,
+        event: "failed",
+        operation: "collection_review",
+        details: {
+          failure_source: "mitsubachi",
+          failure_code: "review_prerequisite_failed",
+        },
+      },
+      {
+        id: 3,
+        created_at: "2026-12-15T02:51:07Z",
+        organization_id: 9,
+        actor_user_id: 9,
+        audio_job_id: 55,
+        analysis_id: null,
+        event: "claimed",
+        operation: "transcription",
+        details: { batch_id: 61, provider: "gemini_transcribe", segment_count: 3 },
+      },
+    ],
+    meta: { current_page: 1, per_page: 20, total_count: 3, total_pages: 1 },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AiAuditPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  const failed = await screen.findByRole("row", { name: /2b19b87c/ });
+  expect(failed).toHaveTextContent(
+    "文字起こしの単語の時刻を素材に対応付けられませんでした",
+  );
+  expect(failed).not.toHaveTextContent("解析に失敗");
+  expect(
+    screen.getByText("文字起こしが失敗したため全体補正を実行できませんでした"),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
+  expect(screen.getByText(/"provider": "クラウド文字起こし"/)).toBeVisible();
+  expect(screen.queryByText(/クラウド補正_transcribe/)).not.toBeInTheDocument();
+});
