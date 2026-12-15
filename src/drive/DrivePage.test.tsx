@@ -2020,6 +2020,7 @@ describe("DrivePage drag and drop upload", () => {
     expect(panel).toBeVisible();
     expect(signal?.aborted).toBe(false);
     expect(mocks.transitionBrowserRun).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
     fireEvent.click(within(panel).getByRole("button", { name: "中断" }));
     const dialog = await screen.findByRole("dialog", { name: "ブラウザ処理を中断" });
     expect(signal?.aborted).toBe(false);
@@ -2327,9 +2328,10 @@ describe("DrivePage drag and drop upload", () => {
     expect(within(steps).getAllByText("サーバー")).toHaveLength(2);
     expect(within(steps).queryByText("クラウド")).toBeNull();
     expect(within(steps).queryByText(/文字起こし|自動命名|全体補正/)).toBeNull();
-    fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
-    expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
+    expect(within(panel).queryByRole("button", { name: "最小化" })).toBeNull();
+    // 処理中が残る間は、閉じても1行に畳むだけでパネルは残る。
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
+    expect(within(panel).getByRole("button", { name: "詳細を表示" })).toBeVisible();
     expect(panel).toBeVisible();
     finishSecondUpload?.();
     await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(2));
@@ -2558,7 +2560,7 @@ describe("DrivePage drag and drop upload", () => {
     });
     expect(within(timeline).getByText("素材分割の完了を待っています。")).toBeVisible();
     expect(within(timeline).getByText(/文字起こし完了位置/)).toBeVisible();
-    fireEvent.click(within(panel).getByRole("button", { name: "最小化" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
     mocks.fetchAudioJobs.mockResolvedValue([job]);
     await act(() =>
       queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
