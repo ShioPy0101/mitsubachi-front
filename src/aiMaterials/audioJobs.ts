@@ -50,6 +50,8 @@ const jobSchema = z.object({
   naming_count: z.number().optional(),
   failed_count: z.number().optional(),
   analysis_running: z.boolean().optional(),
+  analysis_waiting_for_quota: z.boolean().optional(),
+  transcription_retryable: z.boolean().nullish(),
   failure: z
     .object({
       stage: z.enum(["detection", "split", "transcription", "summary", "collection"]),
@@ -129,6 +131,13 @@ export type AudioOrganizingOptions = {
 export async function retryAudioSplit(organizationId: number, jobId: number) {
   await apiRequest(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_split`,
+    { method: "POST" },
+  );
+}
+
+export async function retryAudioTranscription(organizationId: number, jobId: number) {
+  await apiRequest(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_transcription`,
     { method: "POST" },
   );
 }

@@ -2356,6 +2356,33 @@ describe("DrivePage drag and drop upload", () => {
     expect(panel).not.toBeInTheDocument();
   });
 
+  it("restores waiting for transcription quota without exposing the provider", async () => {
+    const options = { detection: "silence", transcription: "cloud", gemini: false };
+    mocks.fetchAudioJobs.mockResolvedValue([
+      {
+        id: 191,
+        source_id: 90,
+        source_name: "利用枠待ちの音声",
+        state: "completed",
+        output_folder_id: 40,
+        processing_options: options,
+        generated_count: 2,
+        transcribed_count: 1,
+        analysis_running: true,
+        analysis_waiting_for_quota: true,
+      },
+    ]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      audio_organizing: options,
+    });
+    const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+
+    expect(await within(panel).findByText("文字起こしの利用枠待ち")).toBeVisible();
+    expect(within(panel).queryByText(/Whisper|Gemini|バッチ/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText("失敗")).not.toBeInTheDocument();
+  });
+
   it("restores the persisted failure after reload without marking its hidden steps active", async () => {
     const options = { detection: "silence", transcription: "none", gemini: false };
     mocks.fetchAudioJobs.mockResolvedValue([
