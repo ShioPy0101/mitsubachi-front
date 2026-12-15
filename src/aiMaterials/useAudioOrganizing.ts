@@ -33,6 +33,14 @@ import {
 import { audioWaveformKey } from "./audioWaveform";
 import { detectBrowserSpeech } from "./browserVad";
 import { audioJobFailure, canRetryAudioError } from "./audioJobFailure";
+import {
+  readDismissedAudioFailures,
+  writeDismissedAudioFailures,
+} from "./dismissedAudioFailures";
+
+// サーバーが失敗を確定したジョブ。ブラウザ側だけの失敗は通信回復で取り消されることがある。
+const confirmedFailure = (job: AudioJob) =>
+  !!audioJobFailure(job) && !audioJobActive(job);
 
 export const audioJobActive = (job: AudioJob) =>
   job.state !== "failed" &&
@@ -172,6 +180,23 @@ export function useAudioOrganizing(
     ids: new Set(),
     hiddenInterruptedIds: new Set(),
   });
+  const [dismissedFailures, setDismissedFailures] = useState(() => ({
+    org,
+    actor,
+    ids: readDismissedAudioFailures(org, actor),
+  }));
+  const dismissedScope =
+    dismissedFailures.org === org && dismissedFailures.actor === actor;
+  const dismissed = dismissedScope
+    ? dismissedFailures.ids
+    : readDismissedAudioFailures(org, actor);
+  useEffect(() => {
+    writeDismissedAudioFailures(
+      dismissedFailures.org,
+      dismissedFailures.actor,
+      dismissedFailures.ids,
+    );
+  }, [dismissedFailures]);
   const key = ["audio-organizing", org, actor];
   useEffect(() => {
     const abort = new AbortController();
@@ -222,7 +247,15 @@ export function useAudioOrganizing(
     setLocalFailures({});
     setActualModes({});
   }
+  if (!dismissedScope) setDismissedFailures({ org, actor, ids: dismissed });
   if (!sameScope || progressJobs.snapshot !== jobs.data) {
+    // 閉じた後に再試行されたジョブは、次に失敗したときに改めて表示する。
+    const retried = (jobs.data ?? []).filter(
+      (job) => dismissed.has(job.id) && !confirmedFailure(job),
+    );
+    const stillDismissed = new Set(dismissed);
+    for (const { id } of retried) stillDismissed.delete(id);
+    if (retried.length) setDismissedFailures({ org, actor, ids: stillDismissed });
     if (sameScope) {
       const finished = (jobs.data ?? []).filter(
         (job) =>
@@ -246,6 +279,7 @@ export function useAudioOrganizing(
           (audioJobActive(job) && !audioJobFailure(job, localFailures[job.id])) ||
           ((job.browser_run_state === "interrupted" ||
             audioJobFailure(job, localFailures[job.id])) &&
+            !(confirmedFailure(job) && stillDismissed.has(job.id)) &&
             (!sameScope || !progressJobs.hiddenInterruptedIds.has(job.id))),
       )
       .map(({ id }) => id);
@@ -282,6 +316,13 @@ export function useAudioOrganizing(
     .filter((job) => job.browser_run_state == null && browserPhase(job))
     .map(({ id }) => id);
   const dismissInactive = () => {
+    const failed = visibleJobs.filter(confirmedFailure);
+    if (failed.length)
+      setDismissedFailures({
+        org,
+        actor,
+        ids: new Set([...dismissed, ...failed.map(({ id }) => id)]),
+      });
     setProgressJobs({
       ...progressJobs,
       ids: new Set(
@@ -323,12 +364,13 @@ export function useAudioOrganizing(
             (job) =>
               audioJobActive(job) ||
               job.browser_run_state === "interrupted" ||
-              !!audioJobFailure(job, localFailures[job.id]),
+              (!!audioJobFailure(job, localFailures[job.id]) &&
+                !(confirmedFailure(job) && dismissed.has(job.id))),
           )
           .map(({ id }) => id),
       ),
     });
-  }, [org, actor, jobs.data, localFailures]);
+  }, [org, actor, jobs.data, localFailures, dismissed]);
 
   const start = useMutation({
     mutationFn: async ({
