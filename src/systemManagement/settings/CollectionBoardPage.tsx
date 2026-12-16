@@ -136,7 +136,8 @@ const errorCodes: Record<string, string> = {
   review_apply_failed: "反映に失敗",
   review_apply_rejected: "反映できない結果",
   review_prerequisite_failed: "文字起こし・要約が失敗",
-  review_stale: "30分進展なし",
+  review_stale: "素材が変更され結果が古い",
+  review_stalled: "30分進展なし",
   review_timeout: "処理が時間内に終わらなかった",
 };
 const quotaReasons: Record<string, string> = {

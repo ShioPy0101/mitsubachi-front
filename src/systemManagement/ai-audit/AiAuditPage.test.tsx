@@ -138,8 +138,8 @@ it("distinguishes providers and the exact configured limit in the audit log", as
   expect(devkit).not.toHaveTextContent("計上済み");
   expect(screen.getByText("拒否時の上限種別は未記録です")).toBeInTheDocument();
   fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
-  expect(screen.getByText(/"model": "クラウド補正"/)).toBeVisible();
-  expect(screen.queryByText(/gemini-3\.1-flash-lite/i)).not.toBeInTheDocument();
+  // システム管理画面では、プールから実際に使われたモデル名をそのまま表示する。
+  expect(screen.getByText("モデル gemini-3.1-flash-lite")).toBeVisible();
 });
 
 it("loads the POST body only after expanding the audit column", async () => {
@@ -229,8 +229,8 @@ it("labels batch transcription failures and keeps provider identifiers intact", 
         operation: "collection_review",
         details: {
           failure_source: "mitsubachi",
-          failure_code: "review_stale",
-          failure_class: "stale",
+          failure_code: "review_stalled",
+          failure_class: "stalled",
         },
       },
       {
@@ -242,7 +242,12 @@ it("labels batch transcription failures and keeps provider identifiers intact", 
         analysis_id: null,
         event: "claimed",
         operation: "transcription",
-        details: { batch_id: 61, provider: "gemini_transcribe", segment_count: 3 },
+        details: {
+          batch_id: 61,
+          provider: "gemini_transcribe",
+          segment_count: 3,
+          model: "gemini-transcribe-1",
+        },
       },
     ],
     meta: { current_page: 1, per_page: 20, total_count: 3, total_pages: 1 },
@@ -261,10 +266,14 @@ it("labels batch transcription failures and keeps provider identifiers intact", 
   );
   expect(failed).not.toHaveTextContent("解析に失敗");
   expect(
-    screen.getByText("30分以上進展がなかったため全体補正を止めました"),
+    screen.getByText(
+      "待機理由がないまま30分以上進展がなかったため全体補正を止めました",
+    ),
   ).toBeInTheDocument();
   // 停止させた側は、提供元の失敗と混同しない区分で表示する。
-  expect(screen.getByText("区分 進展なし（stale）")).toBeInTheDocument();
+  expect(screen.getByText("区分 待つ理由がないまま進展なし")).toBeInTheDocument();
+  // システム管理画面では、実際に使ったモデル名を表示する。
+  expect(screen.getByText(/モデル gemini-transcribe-1/)).toBeInTheDocument();
   fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
   expect(screen.getByText(/"provider": "クラウド文字起こし"/)).toBeVisible();
   expect(screen.queryByText(/クラウド補正_transcribe/)).not.toBeInTheDocument();
