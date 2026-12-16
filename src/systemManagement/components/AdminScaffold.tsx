@@ -41,6 +41,7 @@ export function AdminLayout() {
             ログ・利用状況
           </NavLink>
           <NavLink to="/system-admin/ai-provider-quota">AI利用枠</NavLink>
+          <NavLink to="/system-admin/ai-collection-board">全体補正の処理状況</NavLink>
         </nav>
         {sectionLabel || activeLog ? (
           <nav className="admin-breadcrumbs" aria-label="パンくず">

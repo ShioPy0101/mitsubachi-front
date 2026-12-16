@@ -11,6 +11,7 @@ import { UploadMetricsPage } from "./upload-metrics/UploadMetricsPage";
 import { UploadMetricDetailPage } from "./upload-metrics/UploadMetricDetailPage";
 import { AdminMonitoringPage } from "./components/AdminMonitoringPage";
 import { ProviderQuotaPage } from "./settings/ProviderQuotaPage";
+import { CollectionBoardPage } from "./settings/CollectionBoardPage";
 import { AdminLayout } from "./components/AdminScaffold";
 import { AdminDashboardPage } from "./dashboard/AdminDashboardPage";
 import { AdminDriveItemDetailPage } from "./drive-items/AdminDriveItemDetailPage";
@@ -36,6 +37,10 @@ export const systemManagementRoute: RouteObject = {
         {
           path: "/system-admin/ai-provider-quota",
           element: <ProviderQuotaPage />,
+        },
+        {
+          path: "/system-admin/ai-collection-board",
+          element: <CollectionBoardPage />,
         },
         {
           path: "/system-admin/ai-gateway-settings",
