@@ -4005,30 +4005,30 @@ tr.dragging-row .drive-item-info-action {
   background: var(--color-danger);
 }
 
-/* カンバン: 列は最小幅を保ち、足りなければ横スクロール（圧縮しない）。
-   0 件の列は見出しだけの細い列にする。 */
-.board-lanes {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
+/* カンバン: 5列は常に均等幅・同じ高さ。件数や状態で幅も高さも変えない。
+   画面幅が足りなければ最小幅を保って横スクロール。 */
+.board-lanes-scroll {
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   padding-bottom: var(--space-1);
 }
 
-.board-lane {
+.board-lanes {
   display: grid;
-  flex: 1 0 16rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+  min-width: calc(5 * 13rem + 4 * var(--space-3));
+}
+
+.board-lane {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
-  min-width: 16rem;
+  min-width: 0;
+  height: 32rem;
   padding: var(--space-2);
   background: var(--color-surface-subtle);
   border-radius: var(--radius-sm);
-}
-
-.board-lane[data-empty] {
-  flex: 0 0 8rem;
-  min-width: 8rem;
 }
 
 .board-lane h3 {
@@ -4054,12 +4054,15 @@ tr.dragging-row .drive-item-info-action {
 
 .board-lane > ul {
   display: grid;
+  flex: 1 1 0;
+  align-content: start;
   gap: var(--space-2);
-  max-height: 32rem;
+  min-height: 0;
   margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
+  scrollbar-gutter: stable;
 }
 
 .board-card {
@@ -4094,7 +4097,7 @@ tr.dragging-row .drive-item-info-action {
 
 .board-fields {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
+  grid-template-columns: 4.75rem minmax(0, 1fr);
   gap: 2px var(--space-2);
   margin: 0;
   font-size: var(--font-size-xs);

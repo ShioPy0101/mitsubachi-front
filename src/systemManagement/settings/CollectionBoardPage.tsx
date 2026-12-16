@@ -164,6 +164,20 @@ function time(value: string | null | undefined) {
   });
 }
 
+// カード用。日付込みの表記は title に出す。
+function clock(value: string | null | undefined) {
+  if (!value) return "—";
+  return (
+    <time dateTime={value} title={time(value)}>
+      {new Date(value).toLocaleTimeString("ja-JP", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })}
+    </time>
+  );
+}
+
 function seconds(ms: number | null | undefined) {
   return ms == null ? "—" : `${(ms / 1000).toFixed(1)}秒`;
 }
@@ -292,23 +306,24 @@ function FileCardView({ card }: { card: FileCard }) {
           <Field label="入力/出力">{actual(card.actual_tokens)}</Field>
         )}
         {card.next_attempt_at && (
-          <Field label="次回実行">{time(card.next_attempt_at)}</Field>
+          <Field label="次回実行">{clock(card.next_attempt_at)}</Field>
         )}
         {card.error_code && (
           <Field label="理由">{errorCodes[card.error_code] ?? card.error_code}</Field>
         )}
         {card.retry_count > 0 && <Field label="再試行">{card.retry_count} 回</Field>}
         {card.decision && (
-          <Field label="直近の送信">
-            <span
-              title={card.decision.reason ? reasons[card.decision.reason] : undefined}
-            >
-              {time(card.decision.dispatched_at)}
-              <br />
-              {card.decision.reason ? shortReasons[card.decision.reason] : "—"}・
-              {seconds(card.decision.waited_ms)}・{card.decision.review_count ?? 1}件
-            </span>
-          </Field>
+          <>
+            <Field label="直近の送信">{clock(card.decision.dispatched_at)}</Field>
+            <Field label="送信理由">
+              <span
+                title={`${card.decision.reason ? reasons[card.decision.reason] : "—"}・最古の待機 ${seconds(card.decision.waited_ms)}`}
+              >
+                {card.decision.reason ? shortReasons[card.decision.reason] : "—"}
+              </span>
+            </Field>
+            <Field label="同時送信">{card.decision.review_count ?? 1} 件</Field>
+          </>
         )}
       </dl>
     </li>
@@ -326,32 +341,34 @@ function Kanban({ lanes }: { lanes: Record<string, FileCard[]> }) {
         <h3 id="board-active">進行中</h3>
         <span className="board-muted">{total} 件</span>
       </div>
-      <div className="board-lanes" role="group" aria-label="進行中のステータス">
-        {activeLanes.map(({ key, label, hint }) => {
-          const cards = lanes[key] ?? [];
-          return (
-            <section
-              key={key}
-              className="board-lane"
-              data-empty={cards.length === 0 || undefined}
-              aria-label={label}
-            >
-              <h3 title={hint}>
-                {label}
-                <span className="board-count">{cards.length}</span>
-              </h3>
-              {cards.length > 0 ? (
-                <ul>
-                  {cards.map((card) => (
-                    <FileCardView key={card.audio_job_id} card={card} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="board-muted">なし</p>
-              )}
-            </section>
-          );
-        })}
+      <div className="board-lanes-scroll">
+        <div className="board-lanes" role="group" aria-label="進行中のステータス">
+          {activeLanes.map(({ key, label, hint }) => {
+            const cards = lanes[key] ?? [];
+            return (
+              <section
+                key={key}
+                className="board-lane"
+                data-empty={cards.length === 0 || undefined}
+                aria-label={label}
+              >
+                <h3 title={hint}>
+                  {label}
+                  <span className="board-count">{cards.length}</span>
+                </h3>
+                {cards.length > 0 ? (
+                  <ul>
+                    {cards.map((card) => (
+                      <FileCardView key={card.audio_job_id} card={card} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="board-muted">なし</p>
+                )}
+              </section>
+            );
+          })}
+        </div>
       </div>
     </section>
   );

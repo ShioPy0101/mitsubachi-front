@@ -125,12 +125,15 @@ it("shows quota meters, only in-progress lanes as a kanban, and finished work in
   const empty = within(kanban).getByRole("region", { name: "再試行待ち" });
   expect(empty).toHaveAttribute("data-empty", "true");
   expect(within(empty).getByText("なし")).toBeVisible();
+  // 件数で列の扱いを変えない（空の列も同じクラス・同じ構造）。
+  expect(lanes.every((lane) => lane.className === "board-lane")).toBe(true);
   const quotaLane = within(kanban).getByRole("region", { name: "利用枠待ち" });
   expect(within(quotaLane).getByText("利用枠待ち", { selector: "dd" })).toBeVisible();
   const processing = within(kanban).getByRole("region", { name: "処理中" });
   // カードは短い表記で、正式な理由は title に出す。
-  const sent = within(processing).getByTitle("最大待機時間に達した");
-  expect(sent).toHaveTextContent("待機上限・5.0秒・2件");
+  const sent = within(processing).getByTitle("最大待機時間に達した・最古の待機 5.0秒");
+  expect(sent).toHaveTextContent("待機上限");
+  expect(within(processing).getByText("2 件")).toBeVisible();
   expect(within(processing).getByText("900 / 400")).toBeVisible();
   expect(within(processing).getByRole("link", { name: "#3" })).toHaveAttribute(
     "href",
