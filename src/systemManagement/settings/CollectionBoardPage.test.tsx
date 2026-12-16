@@ -20,6 +20,15 @@ const quota = {
         usage: { minute_requests: 10, day_requests: 98 },
         waiting_reason: "rpm",
         available_at: "2026-12-16T01:01:00Z",
+        model_pool: "text",
+      },
+      {
+        model: "flash-35",
+        limits: { rpm: 15 },
+        usage: { minute_requests: 1 },
+        waiting_reason: "unavailable",
+        available_at: "2026-12-16T01:01:00Z",
+        model_pool: "text",
       },
     ],
   },
@@ -105,11 +114,13 @@ it("shows quota meters, only in-progress lanes as a kanban, and finished work in
   });
   renderPage();
   // 利用枠はバーで表示（推定と実績を区別）。
-  const meter = await screen.findByRole("meter", { name: "1分のリクエスト" });
+  const meter = await screen.findByRole("meter", { name: "flash 1分のリクエスト" });
   expect(meter).toHaveAttribute("aria-valuenow", "10");
   expect(meter).toHaveAttribute("aria-valuemax", "10");
   expect(meter).toHaveAttribute("data-level", "danger");
   expect(screen.getByText(/待機中: 1分のリクエスト数/)).toBeVisible();
+  expect(screen.getByText(/待機中: 提供元の障害（503）で休止/)).toBeVisible();
+  expect(screen.getAllByText("文章補正・命名")).toHaveLength(2);
   expect(screen.getByText("送信待ちの入力（推定）")).toBeVisible();
 
   // カンバンは進行中の5列だけ。完了・失敗の列は無い。

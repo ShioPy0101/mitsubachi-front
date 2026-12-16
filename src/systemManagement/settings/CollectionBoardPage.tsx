@@ -57,6 +57,7 @@ const requestCard = z.object({
 const pool = z.object({
   provider: z.string().optional(),
   model: z.string().nullable(),
+  model_pool: z.string().nullable().optional(),
   limits: z.record(z.string(), count),
   usage: z.record(z.string(), count),
   waiting_reason: z.string().nullable(),
@@ -139,12 +140,17 @@ const errorCodes: Record<string, string> = {
 };
 const quotaReasons: Record<string, string> = {
   provider: "提供元の上限",
+  unavailable: "提供元の障害（503）で休止",
   rpm: "1分のリクエスト数",
   tpm: "1分の入力トークン数",
   rpd: "1日のリクエスト数",
   tpd: "1日の入力トークン数",
   neurons_per_day: "1日のNeuron数",
   concurrency: "同時実行数",
+};
+const modelPools: Record<string, string> = {
+  text: "文章補正・命名",
+  transcription: "文字起こし",
 };
 const meters: { usage: string; limit: string; label: string }[] = [
   { usage: "minute_requests", limit: "rpm", label: "1分のリクエスト" },
@@ -198,7 +204,17 @@ function auditHref(id: number) {
   return `/system-admin/ai-audit-logs?audio_job_id=${id}`;
 }
 
-function Meter({ label, used, limit }: { label: string; used: number; limit: number }) {
+function Meter({
+  label,
+  name,
+  used,
+  limit,
+}: {
+  label: string;
+  name: string;
+  used: number;
+  limit: number;
+}) {
   const ratio = limit > 0 ? Math.min(used / limit, 1) : 0;
   const level = ratio >= 0.9 ? "danger" : ratio >= 0.7 ? "warning" : "normal";
   return (
@@ -213,7 +229,7 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
         className="progress-bar board-meter-bar"
         data-level={level}
         role="meter"
-        aria-label={label}
+        aria-label={name}
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={used}
@@ -246,7 +262,15 @@ function QuotaSection({ value }: { value: z.infer<typeof quota> }) {
           {reported.pools.map((row: Pool) => (
             <div className="board-pool" key={`${row.provider}/${row.model}`}>
               <div className="board-pool-header">
-                <strong>{row.model ?? "—"}</strong>
+                <strong>
+                  {row.model ?? "—"}
+                  {row.model_pool ? (
+                    <span className="board-muted">
+                      {" "}
+                      {modelPools[row.model_pool] ?? row.model_pool}
+                    </span>
+                  ) : null}
+                </strong>
                 {row.waiting_reason ? (
                   <span className="status-badge status-badge-warning">
                     待機中: {quotaReasons[row.waiting_reason] ?? row.waiting_reason}・
@@ -260,6 +284,7 @@ function QuotaSection({ value }: { value: z.infer<typeof quota> }) {
                   <Meter
                     key={limit}
                     label={label}
+                    name={`${row.model ?? ""} ${label}`}
                     used={row.usage[usage] ?? 0}
                     limit={row.limits[limit]}
                   />
