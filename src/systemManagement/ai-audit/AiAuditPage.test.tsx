@@ -229,7 +229,8 @@ it("labels batch transcription failures and keeps provider identifiers intact", 
         operation: "collection_review",
         details: {
           failure_source: "mitsubachi",
-          failure_code: "review_prerequisite_failed",
+          failure_code: "review_stale",
+          failure_class: "stale",
         },
       },
       {
@@ -260,8 +261,10 @@ it("labels batch transcription failures and keeps provider identifiers intact", 
   );
   expect(failed).not.toHaveTextContent("解析に失敗");
   expect(
-    screen.getByText("文字起こしが失敗したため全体補正を実行できませんでした"),
+    screen.getByText("30分以上進展がなかったため全体補正を止めました"),
   ).toBeInTheDocument();
+  // 停止させた側は、提供元の失敗と混同しない区分で表示する。
+  expect(screen.getByText("区分 進展なし（stale）")).toBeInTheDocument();
   fireEvent.click(screen.getByText("詳細", { selector: "summary" }));
   expect(screen.getByText(/"provider": "クラウド文字起こし"/)).toBeVisible();
   expect(screen.queryByText(/クラウド補正_transcribe/)).not.toBeInTheDocument();

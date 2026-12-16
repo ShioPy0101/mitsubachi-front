@@ -169,7 +169,7 @@ it("shows quota meters, only in-progress lanes as a kanban, and finished work in
     "review_prerequisite_failed",
   );
   expect(rows()).toHaveLength(1);
-  expect(within(rows()[0]).getByText("文字起こしが失敗")).toBeVisible();
+  expect(within(rows()[0]).getByText("文字起こし・要約が失敗")).toBeVisible();
   expect(within(filters).getByRole("status")).toHaveTextContent("1 / 2 件");
 });
 
