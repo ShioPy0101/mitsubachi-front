@@ -3180,7 +3180,6 @@ tr.dragging-row .drive-item-info-action {
 }
 
 .upload-progress-header,
-.upload-progress li,
 .group-summary {
   display: flex;
   gap: var(--space-3);
@@ -3188,31 +3187,99 @@ tr.dragging-row .drive-item-info-action {
   justify-content: space-between;
 }
 
+.upload-progress-header {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
 .upload-progress h2 {
   margin: 0;
   font-size: var(--font-size-lg);
 }
 
-.upload-progress-header > div,
-.upload-progress-compact > div:first-child {
-  display: grid;
+.upload-progress-summary {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
   min-width: 0;
-  gap: var(--space-1);
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+
+.upload-progress-summary > span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 内訳は1行に収め、収まらない分は省略（高さを変えない） */
+.upload-progress-summary > .upload-progress-breakdown {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upload-progress-bar {
+  flex: 1 0 100%;
+  height: 4px;
+}
+
+.upload-progress-bar span {
+  transition: width 0.3s ease;
 }
 
 .upload-progress-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: var(--space-2);
   justify-content: flex-end;
 }
 
-.upload-progress-compact {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+.upload-progress-list {
+  display: grid;
+  gap: var(--space-1);
+  max-height: min(50vh, 26rem);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-gutter: stable;
 }
 
-.upload-progress ul {
+.upload-progress-row {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
+  border-inline-start: 3px solid transparent;
+}
+
+.upload-progress-row[data-tone="running"] {
+  border-inline-start-color: var(--color-primary);
+}
+
+.upload-progress-row[data-tone="waiting"] {
+  border-inline-start-color: var(--color-border-strong);
+}
+
+.upload-progress-row[data-tone="attention"] {
+  border-inline-start-color: var(--color-warning);
+}
+
+.upload-progress-row[data-tone="failed"] {
+  border-inline-start-color: var(--color-danger);
+}
+
+.upload-progress-row[data-tone="done"],
+.upload-progress-row[data-tone="idle"] {
+  border-inline-start-color: var(--color-success);
+}
+
+/* アップロード進捗（DrivePage）の一覧 */
+.upload-progress > ul:not(.upload-progress-list) {
   display: grid;
   gap: var(--space-2);
   margin: 0;
@@ -3220,35 +3287,141 @@ tr.dragging-row .drive-item-info-action {
   list-style: none;
 }
 
-.upload-progress li {
+.upload-progress > ul:not(.upload-progress-list) > li {
+  display: flex;
   flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
   padding: var(--space-2);
   background: var(--color-surface-subtle);
   border-radius: var(--radius-sm);
 }
 
-.upload-progress li > div:first-child {
+.upload-progress > ul:not(.upload-progress-list) > li > div:first-child {
   display: grid;
   min-width: min(100%, 320px);
   gap: 2px;
 }
 
-.upload-progress li span {
+.upload-progress > ul:not(.upload-progress-list) > li span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
 
-@media (max-width: 520px) {
-  .upload-progress-compact {
-    grid-template-columns: 1fr;
+.upload-progress-header
+  > div:not(.upload-progress-summary):not(.upload-progress-actions):not(.progress-bar),
+.upload-progress-compact > div:first-child:not(.upload-progress-header) {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.upload-progress-compact:not([aria-label="AI素材整理の進捗"]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+/* 名前・状態・工程・操作の1行。文言が変わっても高さと列位置を変えない。 */
+.upload-progress-line {
+  display: grid;
+  grid-template-columns: 9rem 10rem minmax(8rem, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+}
+
+.upload-progress-name,
+.upload-progress-status,
+.upload-progress-step,
+.upload-progress-note {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.upload-progress-name {
+  font-size: var(--font-size-sm);
+}
+
+.upload-progress-status,
+.upload-progress-step,
+.upload-progress-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.upload-progress-status[data-tone="failed"] {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.upload-progress-status[data-tone="attention"] {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.upload-progress-note {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.25rem;
+  height: 1.25rem;
+}
+
+.upload-progress-actions .button,
+.upload-progress-actions a {
+  white-space: nowrap;
+}
+
+/* 行の中の操作は小さく（行の高さを一定に保つ） */
+.upload-progress-row .button {
+  min-height: 1.75rem;
+  padding-block: 0;
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.upload-progress-row .upload-progress-actions a {
+  font-size: var(--font-size-sm);
+}
+
+.upload-progress-model {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.upload-progress-details {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.upload-progress-done {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.upload-progress-done > .upload-progress-list {
+  justify-self: stretch;
+}
+
+@media (max-width: 720px) {
+  .upload-progress-line {
+    grid-template-columns: 8rem minmax(0, 1fr);
   }
 
-  .upload-progress-actions {
-    justify-content: stretch;
+  .upload-progress-step {
+    display: none;
   }
 
-  .upload-progress-actions .button {
-    flex: 1 1 140px;
+  .upload-progress-line > .upload-progress-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
 }
 
@@ -3889,5 +4062,20 @@ tr.dragging-row .drive-item-info-action {
   }
   .upload-metric-bar-row > div {
     width: 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .upload-progress-compact:not([aria-label="AI素材整理の進捗"]) {
+    grid-template-columns: 1fr;
+  }
+
+  .upload-progress-compact .upload-progress-actions {
+    justify-content: stretch;
+    flex-wrap: wrap;
+  }
+
+  .upload-progress-compact .upload-progress-actions .button {
+    flex: 1 1 140px;
   }
 }

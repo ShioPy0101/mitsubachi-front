@@ -2324,6 +2324,10 @@ describe("DrivePage drag and drop upload", () => {
     expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(
       true,
     );
+    // 工程の内訳は各行の詳細で確認する（一覧は1行に収める）。
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "先の音声の詳細を表示" }),
+    );
     const steps = await within(panel).findByRole("list", { name: "処理工程" });
     expect(within(steps).getAllByText("サーバー")).toHaveLength(2);
     expect(within(steps).queryByText("クラウド")).toBeNull();
@@ -2714,6 +2718,8 @@ describe("DrivePage drag and drop upload", () => {
     await act(() =>
       queryClient.refetchQueries({ queryKey: ["audio-organizing", 13, undefined] }),
     );
+    // 完了したものは既定で折りたたむ。
+    fireEvent.click(await screen.findByRole("button", { name: "完了 1 件を表示" }));
     expect(await screen.findByText(/素材は生成されていません/)).toBeInTheDocument();
     expect(screen.getByText("1 / 2 件完了")).toBeVisible();
     expect(screen.getAllByText("環境音")).toHaveLength(1);
