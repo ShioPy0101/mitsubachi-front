@@ -42,6 +42,25 @@ it("shows usage, limits, and the waiting reason per provider without any editabl
             day_resets_at: "2026-12-15T08:00:00Z",
             waiting_reason: "rpd",
             available_at: "2026-12-15T08:00:00Z",
+            model_pool: "transcription",
+          },
+          {
+            provider: "gemini",
+            quota_unit: "devkit",
+            model: "gemini-3.5-flash-lite",
+            limits: { rpm: 15, tpm: 250000, rpd: 500 },
+            usage: {
+              minute_requests: 1,
+              minute_tokens: 900,
+              day_requests: 12,
+              day_tokens: 9000,
+              active: 0,
+            },
+            day: "2026-12-14",
+            day_resets_at: "2026-12-15T08:00:00Z",
+            waiting_reason: "unavailable",
+            available_at: "2026-12-15T01:01:00Z",
+            model_pool: "text",
           },
         ],
         workers_ai_neurons: {
@@ -56,6 +75,14 @@ it("shows usage, limits, and the waiting reason per provider without any editabl
   expect(await screen.findByText("gemini-transcribe-1")).toBeTruthy();
   expect(screen.getByText("300 / 300")).toBeTruthy();
   expect(screen.getByText("1日のリクエスト数（RPD）")).toBeTruthy();
+  // モデルごとの用途と、503 による休止
+  const resting = screen.getByText("gemini-3.5-flash-lite").closest("tr")!;
+  expect(resting.textContent).toContain("文章補正・素材命名");
+  expect(resting.textContent).toContain("休止中");
+  expect(resting.textContent).toContain("提供元の一時的な障害（503）のため休止中");
+  expect(screen.getByText("gemini-transcribe-1").closest("tr")!.textContent).toContain(
+    "文字起こし",
+  );
   expect(screen.getByText(/42 \/ 10,000/)).toBeTruthy();
   expect(screen.queryByRole("spinbutton")).toBeNull();
   expect(screen.queryByText(/USD|費用/)).toBeNull();
