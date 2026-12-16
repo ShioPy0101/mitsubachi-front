@@ -3892,64 +3892,288 @@ tr.dragging-row .drive-item-info-action {
   }
 }
 
-/* 全体補正のカンバン（システム管理） */
+/* 全体補正の処理状況（システム管理） */
+.board-page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.board-section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.board-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.board-section-header h3 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.board-muted {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 .board-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 12px;
-  margin-bottom: 16px;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
-.board-toolbar [aria-pressed="true"] {
-  background: var(--color-surface-selected);
-  font-weight: 600;
+
+.board-view-switch {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin-inline-end: auto;
 }
-.board-lanes {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(220px, 1fr);
-  gap: 12px;
-  overflow-x: auto;
-  align-items: start;
-}
-.board-lane {
-  background: var(--color-surface-subtle);
-  border-radius: 8px;
-  padding: 8px;
-}
-.board-lane h2 {
-  font-size: 1rem;
-  margin: 0 0 4px;
-}
-.board-lane > p {
-  font-size: 0.8rem;
-  margin: 0 0 8px;
-}
-.board-lane > ul,
-.board-request-reviews {
-  list-style: none;
+
+.board-figures {
+  display: flex;
+  gap: var(--space-5);
   margin: 0;
-  padding: 0;
 }
-.board-card {
-  background: var(--color-surface);
-  border-radius: 6px;
-  padding: 8px;
-  margin-bottom: 8px;
-  font-size: 0.85rem;
+
+.board-figures dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
 }
-.board-card-title {
-  font-weight: 600;
+
+.board-figures dd {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.board-pools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: var(--space-3);
+}
+
+.board-pool {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.board-pool-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.board-meter {
+  display: grid;
+  gap: 2px;
+}
+
+.board-meter-label {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
 }
-.board-card dl {
+
+.board-meter-bar {
+  height: 6px;
+}
+
+.board-meter-bar[data-level="warning"] span {
+  background: var(--color-warning);
+}
+
+.board-meter-bar[data-level="danger"] span {
+  background: var(--color-danger);
+}
+
+/* カンバン: 列は最小幅を保ち、足りなければ横スクロール（圧縮しない）。
+   0 件の列は見出しだけの細い列にする。 */
+.board-lanes {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding-bottom: var(--space-1);
+}
+
+.board-lane {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 8px;
-  margin: 4px 0 0;
+  flex: 1 0 16rem;
+  gap: var(--space-2);
+  min-width: 16rem;
+  padding: var(--space-2);
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
 }
-.board-card dd {
+
+.board-lane[data-empty] {
+  flex: 0 0 8rem;
+  min-width: 8rem;
+}
+
+.board-lane h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   margin: 0;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.board-count {
+  min-width: 1.5rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.board-lane > ul {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 32rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.board-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.board-card-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-card-org {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-fields {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 2px var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.board-fields dt {
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.board-fields dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.board-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.board-history-filters .field {
+  min-width: 10rem;
+}
+
+.board-history-filters .field span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.board-history-scroll {
+  max-height: 30rem;
+  overflow-y: auto;
+}
+
+.board-history-table th,
+.board-history-table td {
+  padding-block: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.board-history-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+.board-history-org {
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-history-filters select,
+.board-history-filters input {
+  width: 100%;
+  max-width: 16rem;
+}
+
+.board-badge-failed {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.board-badge-done {
+  color: var(--color-success);
+}
+
+.board-request-reviews {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
 }

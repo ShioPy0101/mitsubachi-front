@@ -53,7 +53,7 @@ function renderPage(path = "/system-admin/ai-collection-board") {
   );
 }
 
-it("shows each file in the lane of its existing state, with the send decision and audit link", async () => {
+it("shows quota meters, only in-progress lanes as a kanban, and finished work in a filterable table", async () => {
   vi.mocked(apiRequest).mockImplementation((path) => {
     expect(path).toBe("/api/v1/system_admin/ai_collection_board?view=files");
     return Promise.resolve({
@@ -69,6 +69,7 @@ it("shows each file in the lane of its existing state, with the send decision an
               next_attempt_at: "2026-12-16T01:05:00Z",
             }),
           ],
+          retry_wait: [],
           processing: [
             card(3, "processing", {
               state: "running",
@@ -82,26 +83,80 @@ it("shows each file in the lane of its existing state, with the send decision an
               actual_tokens: { input: 900, output: 400, requests: 1 },
             }),
           ],
+          applying: [],
+          succeeded: [
+            card(4, "succeeded", {
+              state: "succeeded",
+              updated_at: "2026-12-16T00:50:00Z",
+            }),
+          ],
+          failed: [
+            card(5, "failed", {
+              state: "failed",
+              error_code: "review_prerequisite_failed",
+              organization_id: 10,
+              organization_name: "別組織",
+              updated_at: "2026-12-16T00:55:00Z",
+            }),
+          ],
         },
       },
     });
   });
   renderPage();
-  const quotaLane = await screen.findByRole("region", { name: "利用枠待ち" });
-  expect(within(quotaLane).getByText(/音声ジョブ 2/)).toBeInTheDocument();
-  expect(
-    within(quotaLane).getByText("利用枠待ち", { selector: "dd" }),
-  ).toBeInTheDocument();
-  const processing = screen.getByRole("region", { name: "処理中" });
-  expect(
-    within(processing).getByText(/最大待機時間に達した・待機5.0秒・2件/),
-  ).toBeInTheDocument();
-  expect(within(processing).getByText(/入力 900 \/ 出力 400/)).toBeInTheDocument();
-  expect(within(processing).getByRole("link", { name: "監査ログ" })).toHaveAttribute(
+  // 利用枠はバーで表示（推定と実績を区別）。
+  const meter = await screen.findByRole("meter", { name: "1分のリクエスト" });
+  expect(meter).toHaveAttribute("aria-valuenow", "10");
+  expect(meter).toHaveAttribute("aria-valuemax", "10");
+  expect(meter).toHaveAttribute("data-level", "danger");
+  expect(screen.getByText(/待機中: 1分のリクエスト数/)).toBeVisible();
+  expect(screen.getByText("送信待ちの入力（推定）")).toBeVisible();
+
+  // カンバンは進行中の5列だけ。完了・失敗の列は無い。
+  const kanban = screen.getByRole("group", { name: "進行中のステータス" });
+  const lanes = within(kanban).getAllByRole("region");
+  expect(lanes.map((lane) => lane.getAttribute("aria-label"))).toEqual([
+    "集約待ち",
+    "利用枠待ち",
+    "再試行待ち",
+    "処理中",
+    "反映中",
+  ]);
+  const empty = within(kanban).getByRole("region", { name: "再試行待ち" });
+  expect(empty).toHaveAttribute("data-empty", "true");
+  expect(within(empty).getByText("なし")).toBeVisible();
+  const quotaLane = within(kanban).getByRole("region", { name: "利用枠待ち" });
+  expect(within(quotaLane).getByText("利用枠待ち", { selector: "dd" })).toBeVisible();
+  const processing = within(kanban).getByRole("region", { name: "処理中" });
+  // カードは短い表記で、正式な理由は title に出す。
+  const sent = within(processing).getByTitle("最大待機時間に達した");
+  expect(sent).toHaveTextContent("待機上限・5.0秒・2件");
+  expect(within(processing).getByText("900 / 400")).toBeVisible();
+  expect(within(processing).getByRole("link", { name: "#3" })).toHaveAttribute(
     "href",
     "/system-admin/ai-audit-logs?audio_job_id=3",
   );
-  expect(screen.getByText(/送信待ちの推定入力: 30 トークン/)).toBeInTheDocument();
+
+  // 履歴は新しい順の表で、結果・組織・理由で絞り込める。
+  const history = screen.getByRole("table");
+  const rows = () => within(history).getAllByRole("row").slice(1);
+  expect(rows().map((row) => within(row).getAllByRole("cell")[2].textContent)).toEqual([
+    "#5",
+    "#4",
+  ]);
+  const filters = screen.getByRole("group", { name: "履歴の絞り込み" });
+  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "succeeded");
+  expect(rows().map((row) => within(row).getAllByRole("cell")[2].textContent)).toEqual([
+    "#4",
+  ]);
+  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "");
+  await userEvent.selectOptions(
+    within(filters).getByLabelText("理由"),
+    "review_prerequisite_failed",
+  );
+  expect(rows()).toHaveLength(1);
+  expect(within(rows()[0]).getByText("文字起こしが失敗")).toBeVisible();
+  expect(within(filters).getByRole("status")).toHaveTextContent("1 / 2 件");
 });
 
 it("switches to requests, showing how many uploads one request combined", async () => {
@@ -148,8 +203,16 @@ it("switches to requests, showing how many uploads one request combined", async 
   await userEvent.click(await screen.findByRole("button", { name: "リクエスト単位" }));
   const row = (await screen.findByText("容量に達した")).closest("tr")!;
   expect(within(row).getByText("1,100 / 600")).toBeInTheDocument();
-  expect(within(row).getByText(/5：保存済み/)).toBeInTheDocument();
-  expect(within(row).getByText(/6：未保存/)).toBeInTheDocument();
+  expect(
+    within(row)
+      .getByText(/保存済み/)
+      .closest("li"),
+  ).toHaveTextContent("#5 保存済み");
+  expect(
+    within(row)
+      .getByText(/未保存/)
+      .closest("li"),
+  ).toHaveTextContent("#6 未保存");
   expect(vi.mocked(apiRequest)).toHaveBeenLastCalledWith(
     "/api/v1/system_admin/ai_collection_board?view=requests",
   );

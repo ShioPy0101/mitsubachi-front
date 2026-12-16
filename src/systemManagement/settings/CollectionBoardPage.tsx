@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { apiRequest } from "../../api/client";
-import { AdminFrame, QueryState } from "../components/AdminScaffold";
+import { Button } from "../../components/Button";
+import { AdminFrame, AdminSearch, QueryState } from "../components/AdminScaffold";
 
 const path = "/api/v1/system_admin/ai_collection_board";
 const count = z.number().int().nonnegative();
@@ -52,21 +54,21 @@ const requestCard = z.object({
     }),
   ),
 });
+const pool = z.object({
+  provider: z.string().optional(),
+  model: z.string().nullable(),
+  limits: z.record(z.string(), count),
+  usage: z.record(z.string(), count),
+  waiting_reason: z.string().nullable(),
+  available_at: z.string().nullable(),
+});
 const quota = z.object({
   estimated_pending_input_tokens: count.nullable(),
   reported: z
     .object({
       observed_at: z.string().nullable(),
       stale: z.boolean(),
-      pools: z.array(
-        z.object({
-          model: z.string().nullable(),
-          limits: z.record(z.string(), count),
-          usage: z.record(z.string(), count),
-          waiting_reason: z.string().nullable(),
-          available_at: z.string().nullable(),
-        }),
-      ),
+      pools: z.array(pool),
     })
     .nullable(),
 });
@@ -88,24 +90,42 @@ const schema = z.object({
 });
 type FileCard = z.infer<typeof fileCard>;
 type RequestCard = z.infer<typeof requestCard>;
+type Pool = z.infer<typeof pool>;
 
-const lanes: [string, string, string][] = [
-  ["queued", "集約待ち", "文字起こしの完了と、同じメンバーの他の素材を待っています"],
-  [
-    "quota_wait",
-    "利用枠待ち",
-    "利用枠の回復時刻まで待っています（試行回数は消費しません）",
-  ],
-  ["retry_wait", "再試行待ち", "失敗のあと、次回実行時刻まで待っています"],
-  ["processing", "処理中", "プールに保持中、または送信済みで結果を待っています"],
-  ["applying", "反映中", "結果を確定し、ファイルへ反映しています"],
-  ["succeeded", "完了", "直近の完了（件数に上限あり）"],
-  ["failed", "失敗", "直近の失敗（件数に上限あり）"],
+// カンバンは進行中の状態だけ。完了・失敗は下の履歴の表に出す。
+const activeLanes: { key: string; label: string; hint: string }[] = [
+  {
+    key: "queued",
+    label: "集約待ち",
+    hint: "文字起こしの完了と、同じメンバーの他の素材を待っています",
+  },
+  {
+    key: "quota_wait",
+    label: "利用枠待ち",
+    hint: "利用枠の回復時刻まで待っています（試行回数は消費しません）",
+  },
+  {
+    key: "retry_wait",
+    label: "再試行待ち",
+    hint: "失敗のあと、次回実行時刻まで待っています",
+  },
+  {
+    key: "processing",
+    label: "処理中",
+    hint: "プールに保持中、または送信済みで結果を待っています",
+  },
+  { key: "applying", label: "反映中", hint: "結果を確定し、ファイルへ反映しています" },
 ];
 const reasons: Record<string, string> = {
   capacity: "容量に達した",
   window: "最大待機時間に達した",
   alone: "単独で処理",
+};
+// カードでは短く（表・リクエスト単位では reasons を使う）
+const shortReasons: Record<string, string> = {
+  capacity: "容量",
+  window: "待機上限",
+  alone: "単独",
 };
 const errorCodes: Record<string, string> = {
   quota_waiting: "利用枠待ち",
@@ -114,13 +134,33 @@ const errorCodes: Record<string, string> = {
   review_source_unavailable: "素材を読み込めない",
   review_apply_failed: "反映に失敗",
   review_apply_rejected: "反映できない結果",
+  review_prerequisite_failed: "文字起こしが失敗",
+  review_timeout: "処理が時間内に終わらなかった",
 };
+const quotaReasons: Record<string, string> = {
+  provider: "提供元の上限",
+  rpm: "1分のリクエスト数",
+  tpm: "1分の入力トークン数",
+  rpd: "1日のリクエスト数",
+  tpd: "1日の入力トークン数",
+  neurons_per_day: "1日のNeuron数",
+  concurrency: "同時実行数",
+};
+const meters: { usage: string; limit: string; label: string }[] = [
+  { usage: "minute_requests", limit: "rpm", label: "1分のリクエスト" },
+  { usage: "minute_tokens", limit: "tpm", label: "1分の入力トークン" },
+  { usage: "day_requests", limit: "rpd", label: "1日のリクエスト" },
+  { usage: "day_tokens", limit: "tpd", label: "1日の入力トークン" },
+];
 
 function time(value: string | null | undefined) {
   if (!value) return "—";
   return new Date(value).toLocaleString("ja-JP", {
-    dateStyle: "short",
-    timeStyle: "medium",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
   });
 }
 
@@ -128,124 +168,412 @@ function seconds(ms: number | null | undefined) {
   return ms == null ? "—" : `${(ms / 1000).toFixed(1)}秒`;
 }
 
-function auditLink(id: number) {
-  return <Link to={`/system-admin/ai-audit-logs?audio_job_id=${id}`}>監査ログ</Link>;
+function number(value: number | null | undefined) {
+  return value == null ? "—" : value.toLocaleString();
+}
+
+function actual(
+  value: { input: number | null; output: number | null } | null | undefined,
+) {
+  return value?.input != null
+    ? `${number(value.input)} / ${number(value.output)}`
+    : "—";
+}
+
+function auditHref(id: number) {
+  return `/system-admin/ai-audit-logs?audio_job_id=${id}`;
+}
+
+function Meter({ label, used, limit }: { label: string; used: number; limit: number }) {
+  const ratio = limit > 0 ? Math.min(used / limit, 1) : 0;
+  const level = ratio >= 0.9 ? "danger" : ratio >= 0.7 ? "warning" : "normal";
+  return (
+    <div className="board-meter">
+      <div className="board-meter-label">
+        <span>{label}</span>
+        <span>
+          {number(used)} / {number(limit)}
+        </span>
+      </div>
+      <div
+        className="progress-bar board-meter-bar"
+        data-level={level}
+        role="meter"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={limit}
+        aria-valuenow={used}
+      >
+        <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function QuotaSection({ value }: { value: z.infer<typeof quota> }) {
+  const reported = value.reported;
+  return (
+    <section className="board-section" aria-labelledby="board-quota">
+      <div className="board-section-header">
+        <h3 id="board-quota">利用枠</h3>
+        <span className="board-muted">
+          実績は Gateway の報告（{time(reported?.observed_at)}）
+          {reported?.stale ? "・最新の報告が届いていません" : ""}
+        </span>
+      </div>
+      <dl className="board-figures">
+        <div>
+          <dt>送信待ちの入力（推定）</dt>
+          <dd>{number(value.estimated_pending_input_tokens)} トークン</dd>
+        </div>
+      </dl>
+      {reported && reported.pools.length > 0 ? (
+        <div className="board-pools">
+          {reported.pools.map((row: Pool) => (
+            <div className="board-pool" key={`${row.provider}/${row.model}`}>
+              <div className="board-pool-header">
+                <strong>{row.model ?? "—"}</strong>
+                {row.waiting_reason ? (
+                  <span className="status-badge status-badge-warning">
+                    待機中: {quotaReasons[row.waiting_reason] ?? row.waiting_reason}・
+                    {time(row.available_at)} に回復
+                  </span>
+                ) : null}
+              </div>
+              {meters
+                .filter(({ limit }) => row.limits[limit] !== undefined)
+                .map(({ usage, limit, label }) => (
+                  <Meter
+                    key={limit}
+                    label={label}
+                    used={row.usage[usage] ?? 0}
+                    limit={row.limits[limit]}
+                  />
+                ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="board-muted">まだ Gateway の報告がありません。</p>
+      )}
+    </section>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </>
+  );
 }
 
 function FileCardView({ card }: { card: FileCard }) {
   return (
     <li className="board-card">
-      <div className="board-card-title">
-        音声ジョブ {card.audio_job_id} {auditLink(card.audio_job_id)}
+      <div className="board-card-header">
+        <Link to={auditHref(card.audio_job_id)} title="監査ログを開く">
+          #{card.audio_job_id}
+        </Link>
+        <span className="board-card-org" title={card.organization_name ?? undefined}>
+          {card.organization_name ?? `組織 ${card.organization_id}`}
+        </span>
       </div>
-      <dl>
-        <dt>組織</dt>
-        <dd>{card.organization_name ?? card.organization_id}</dd>
-        <dt>アップロード</dt>
-        <dd title={card.submission_id ?? undefined}>
-          {card.submission_id?.slice(0, 8) ?? "—"}
-        </dd>
-        <dt>区間</dt>
-        <dd>{card.segment_count}</dd>
-        <dt>推定入力</dt>
-        <dd>{card.estimated_input_tokens.toLocaleString()} トークン</dd>
+      <dl className="board-fields">
+        <Field label="アップロード">
+          <span title={card.submission_id ?? undefined}>
+            {card.submission_id?.slice(0, 8) ?? "—"}
+          </span>
+        </Field>
+        <Field label="区間">{card.segment_count}</Field>
+        <Field label="入力（推定）">{number(card.estimated_input_tokens)}</Field>
         {card.actual_tokens?.input != null && (
-          <>
-            <dt>実績</dt>
-            <dd>
-              入力 {card.actual_tokens.input.toLocaleString()} / 出力{" "}
-              {(card.actual_tokens.output ?? 0).toLocaleString()}
-            </dd>
-          </>
+          <Field label="入力/出力">{actual(card.actual_tokens)}</Field>
         )}
         {card.next_attempt_at && (
-          <>
-            <dt>次回実行</dt>
-            <dd>{time(card.next_attempt_at)}</dd>
-          </>
+          <Field label="次回実行">{time(card.next_attempt_at)}</Field>
         )}
         {card.error_code && (
-          <>
-            <dt>理由</dt>
-            <dd>{errorCodes[card.error_code] ?? card.error_code}</dd>
-          </>
+          <Field label="理由">{errorCodes[card.error_code] ?? card.error_code}</Field>
         )}
-        {card.retry_count > 0 && (
-          <>
-            <dt>再試行</dt>
-            <dd>{card.retry_count} 回</dd>
-          </>
-        )}
+        {card.retry_count > 0 && <Field label="再試行">{card.retry_count} 回</Field>}
         {card.decision && (
-          <>
-            <dt>直近の送信</dt>
-            <dd>
-              {time(card.decision.dispatched_at)}（
-              {card.decision.reason ? reasons[card.decision.reason] : "—"}・待機
-              {seconds(card.decision.waited_ms)}・{card.decision.review_count ?? 1}件）
-            </dd>
-          </>
+          <Field label="直近の送信">
+            <span
+              title={card.decision.reason ? reasons[card.decision.reason] : undefined}
+            >
+              {time(card.decision.dispatched_at)}
+              <br />
+              {card.decision.reason ? shortReasons[card.decision.reason] : "—"}・
+              {seconds(card.decision.waited_ms)}・{card.decision.review_count ?? 1}件
+            </span>
+          </Field>
         )}
       </dl>
     </li>
   );
 }
 
-function RequestRow({ card }: { card: RequestCard }) {
+function Kanban({ lanes }: { lanes: Record<string, FileCard[]> }) {
+  const total = activeLanes.reduce(
+    (sum, { key }) => sum + (lanes[key]?.length ?? 0),
+    0,
+  );
   return (
-    <tr>
-      <td>{time(card.dispatched_at)}</td>
-      <td>{card.reason ? reasons[card.reason] : "—"}</td>
-      <td className="admin-table-number">{seconds(card.waited_ms)}</td>
-      <td className="admin-table-number">{card.review_count}</td>
-      <td className="admin-table-number">{card.submission_count}</td>
-      <td className="admin-table-number">{card.segment_count ?? "—"}</td>
-      <td className="admin-table-number">
-        {card.estimated_input_tokens.toLocaleString()}
-      </td>
-      <td className="admin-table-number">
-        {card.actual_tokens?.input != null
-          ? `${card.actual_tokens.input.toLocaleString()} / ${(card.actual_tokens.output ?? 0).toLocaleString()}`
-          : "—"}
-      </td>
-      <td>
-        <ul className="board-request-reviews">
-          {card.reviews.map((review) => (
-            <li key={review.audio_job_id}>
-              {review.audio_job_id}：{review.saved ? "保存済み" : "未保存"}
-              {review.state && `（${review.state}）`} {auditLink(review.audio_job_id)}
-            </li>
-          ))}
-        </ul>
-      </td>
-    </tr>
+    <section className="board-section" aria-labelledby="board-active">
+      <div className="board-section-header">
+        <h3 id="board-active">進行中</h3>
+        <span className="board-muted">{total} 件</span>
+      </div>
+      <div className="board-lanes" role="group" aria-label="進行中のステータス">
+        {activeLanes.map(({ key, label, hint }) => {
+          const cards = lanes[key] ?? [];
+          return (
+            <section
+              key={key}
+              className="board-lane"
+              data-empty={cards.length === 0 || undefined}
+              aria-label={label}
+            >
+              <h3 title={hint}>
+                {label}
+                <span className="board-count">{cards.length}</span>
+              </h3>
+              {cards.length > 0 ? (
+                <ul>
+                  {cards.map((card) => (
+                    <FileCardView key={card.audio_job_id} card={card} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="board-muted">なし</p>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
-function Quota({ value }: { value: z.infer<typeof quota> }) {
-  const pools = value.reported?.pools ?? [];
+const historyResults = [
+  { value: "", label: "すべて" },
+  { value: "succeeded", label: "完了" },
+  { value: "failed", label: "失敗" },
+];
+
+function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
+  const [result, setResult] = useState("");
+  const [organization, setOrganization] = useState("");
+  const [error, setError] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const rows = [...(lanes.succeeded ?? []), ...(lanes.failed ?? [])].sort((a, b) =>
+    (b.updated_at ?? "").localeCompare(a.updated_at ?? ""),
+  );
+  const organizations = [
+    ...new Map(
+      rows.map((row) => [row.organization_id, row.organization_name]),
+    ).entries(),
+  ];
+  const codes = [
+    ...new Set(rows.flatMap((row) => (row.error_code ? [row.error_code] : []))),
+  ];
+  const term = keyword.trim();
+  const visible = rows.filter(
+    (row) =>
+      (!result || row.lane === result) &&
+      (!organization || String(row.organization_id) === organization) &&
+      (!error || row.error_code === error) &&
+      (!term ||
+        String(row.audio_job_id) === term ||
+        (row.submission_id ?? "").startsWith(term)),
+  );
   return (
-    <section aria-label="利用枠" className="board-quota">
-      {value.estimated_pending_input_tokens != null && (
-        <p>
-          送信待ちの推定入力: {value.estimated_pending_input_tokens.toLocaleString()}{" "}
-          トークン（文字起こしの長さからの推定）
-        </p>
-      )}
-      <p>
-        実績（Gateway の報告 {time(value.reported?.observed_at)}
-        {value.reported?.stale ? "・最新の報告が届いていません" : ""}）:
-      </p>
-      <ul>
-        {pools.map((pool) => (
-          <li key={pool.model ?? ""}>
-            {pool.model}: 1分 {pool.usage.minute_requests ?? 0}/{pool.limits.rpm ?? "—"}{" "}
-            件・1日 {pool.usage.day_requests ?? 0}/{pool.limits.rpd ?? "—"} 件
-            {pool.waiting_reason &&
-              `・待機中（${pool.waiting_reason}、${time(pool.available_at)} に回復）`}
-          </li>
-        ))}
-      </ul>
+    <section className="board-section" aria-labelledby="board-history">
+      <div className="board-section-header">
+        <h3 id="board-history">完了・失敗の履歴</h3>
+        <span className="board-muted">直近の完了・失敗（それぞれ上限 30 件）</span>
+      </div>
+      <div className="board-history-filters" role="group" aria-label="履歴の絞り込み">
+        <label className="field">
+          <span>結果</span>
+          <select value={result} onChange={(event) => setResult(event.target.value)}>
+            {historyResults.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>組織</span>
+          <select
+            value={organization}
+            onChange={(event) => setOrganization(event.target.value)}
+          >
+            <option value="">すべて</option>
+            {organizations.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name ?? `組織 ${id}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>理由</span>
+          <select value={error} onChange={(event) => setError(event.target.value)}>
+            <option value="">すべて</option>
+            {codes.map((code) => (
+              <option key={code} value={code}>
+                {errorCodes[code] ?? code}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>音声ジョブID・アップロードID</span>
+          <input value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+        </label>
+        <span className="board-muted" role="status">
+          {visible.length} / {rows.length} 件
+        </span>
+      </div>
+      <div className="admin-table-scroll board-history-scroll">
+        <table className="admin-table board-history-table">
+          <thead>
+            <tr>
+              <th scope="col">終了</th>
+              <th scope="col">結果</th>
+              <th scope="col">音声ジョブ</th>
+              <th scope="col">組織</th>
+              <th scope="col">アップロード</th>
+              <th scope="col">区間</th>
+              <th scope="col">理由</th>
+              <th scope="col">再試行</th>
+              <th scope="col">入力/出力</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="board-muted">
+                  該当する履歴はありません
+                </td>
+              </tr>
+            ) : (
+              visible.map((row) => (
+                <tr key={row.audio_job_id}>
+                  <td className="admin-table-compact">{time(row.updated_at)}</td>
+                  <td className="admin-table-compact">
+                    <span
+                      className={`status-badge${row.lane === "failed" ? " board-badge-failed" : " board-badge-done"}`}
+                    >
+                      {row.lane === "failed"
+                        ? row.state === "skipped"
+                          ? "対象外"
+                          : "失敗"
+                        : "完了"}
+                    </span>
+                  </td>
+                  <td className="admin-table-number">
+                    <Link to={auditHref(row.audio_job_id)}>#{row.audio_job_id}</Link>
+                  </td>
+                  <td
+                    className="board-history-org"
+                    title={row.organization_name ?? undefined}
+                  >
+                    {row.organization_name ?? row.organization_id}
+                  </td>
+                  <td
+                    className="admin-table-compact"
+                    title={row.submission_id ?? undefined}
+                  >
+                    {row.submission_id?.slice(0, 8) ?? "—"}
+                  </td>
+                  <td className="admin-table-number">{row.segment_count}</td>
+                  <td>
+                    {row.error_code
+                      ? (errorCodes[row.error_code] ?? row.error_code)
+                      : "—"}
+                  </td>
+                  <td className="admin-table-number">{row.retry_count}</td>
+                  <td className="admin-table-number">{actual(row.actual_tokens)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Requests({ requests }: { requests: RequestCard[] }) {
+  return (
+    <section className="board-section" aria-labelledby="board-requests">
+      <div className="board-section-header">
+        <h3 id="board-requests">AIリクエスト</h3>
+        <span className="board-muted">
+          1行が1回のAIリクエスト。同じメンバーの複数のアップロードの素材がまとめられることがあります
+        </span>
+      </div>
+      <div className="admin-table-scroll">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th scope="col">送信</th>
+              <th scope="col">送信理由</th>
+              <th scope="col">最古の待機</th>
+              <th scope="col">素材</th>
+              <th scope="col">アップロード</th>
+              <th scope="col">区間</th>
+              <th scope="col">入力（推定）</th>
+              <th scope="col">入力/出力</th>
+              <th scope="col">結果</th>
+            </tr>
+          </thead>
+          <tbody>
+            {requests.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="board-muted">
+                  直近24時間のリクエストはありません
+                </td>
+              </tr>
+            ) : (
+              requests.map((card) => (
+                <tr key={card.decision_id}>
+                  <td className="admin-table-compact">{time(card.dispatched_at)}</td>
+                  <td className="admin-table-compact">
+                    {card.reason ? reasons[card.reason] : "—"}
+                  </td>
+                  <td className="admin-table-number">{seconds(card.waited_ms)}</td>
+                  <td className="admin-table-number">{card.review_count}</td>
+                  <td className="admin-table-number">{card.submission_count}</td>
+                  <td className="admin-table-number">{card.segment_count ?? "—"}</td>
+                  <td className="admin-table-number">
+                    {number(card.estimated_input_tokens)}
+                  </td>
+                  <td className="admin-table-number">{actual(card.actual_tokens)}</td>
+                  <td>
+                    <ul className="board-request-reviews">
+                      {card.reviews.map((review) => (
+                        <li key={review.audio_job_id}>
+                          <Link to={auditHref(review.audio_job_id)}>
+                            #{review.audio_job_id}
+                          </Link>
+                          {review.saved ? " 保存済み" : " 未保存"}
+                          {review.state ? `（${review.state}）` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -267,105 +595,64 @@ export function CollectionBoardPage() {
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
-  const update = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
+  const switchView = (next: string) => {
+    const updated = new URLSearchParams(params);
+    if (next === "requests") updated.set("view", next);
+    else updated.delete("view");
+    setParams(updated, { replace: true });
   };
 
   return (
     <AdminFrame title="全体補正の処理状況">
+      <AdminSearch
+        busy={query.isFetching}
+        fields={[
+          { name: "organization_id", label: "組織ID", type: "number" },
+          { name: "submission_id", label: "アップロードID" },
+        ]}
+      />
       <div className="board-toolbar">
-        <div role="group" aria-label="表示単位">
-          <button
+        <div className="board-view-switch" role="group" aria-label="表示単位">
+          <Button
             type="button"
+            variant={view === "files" ? "secondary" : "ghost"}
             aria-pressed={view === "files"}
-            onClick={() => update("view", "")}
+            onClick={() => switchView("files")}
           >
             ファイル単位
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant={view === "requests" ? "secondary" : "ghost"}
             aria-pressed={view === "requests"}
-            onClick={() => update("view", "requests")}
+            onClick={() => switchView("requests")}
           >
             リクエスト単位
-          </button>
+          </Button>
         </div>
-        <label>
-          組織ID
-          <input
-            inputMode="numeric"
-            defaultValue={params.get("organization_id") ?? ""}
-            onBlur={(event) => update("organization_id", event.target.value.trim())}
-          />
-        </label>
-        <label>
-          アップロードID
-          <input
-            defaultValue={params.get("submission_id") ?? ""}
-            onBlur={(event) => update("submission_id", event.target.value.trim())}
-          />
-        </label>
-        <button
+        <span className="board-muted" role="status">
+          {query.data ? `${time(query.data.generated_at)} 時点` : ""}
+        </span>
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => void query.refetch()}
           disabled={query.isFetching}
         >
           更新
-        </button>
+        </Button>
       </div>
       <QueryState query={query}>
         {(data) => (
-          <div className="form-stack">
-            <p role="status">{time(data.generated_at)} 時点</p>
-            <Quota value={data.quota} />
+          <div className="board-page">
+            <QuotaSection value={data.quota} />
             {data.view === "files" ? (
-              <div className="board-lanes">
-                {lanes.map(([key, label, description]) => {
-                  const cards = data.lanes[key] ?? [];
-                  return (
-                    <section key={key} className="board-lane" aria-label={label}>
-                      <h2>
-                        {label} <span>{cards.length}</span>
-                      </h2>
-                      <p>{description}</p>
-                      <ul>
-                        {cards.map((card) => (
-                          <FileCardView key={card.audio_job_id} card={card} />
-                        ))}
-                      </ul>
-                    </section>
-                  );
-                })}
-              </div>
-            ) : (
               <>
-                <p>
-                  1行が1回のAIリクエストです。同じメンバーの複数のアップロードの素材が、1つのリクエストにまとめられることがあります。
-                </p>
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">送信</th>
-                      <th scope="col">送信理由</th>
-                      <th scope="col">最古の待機</th>
-                      <th scope="col">素材</th>
-                      <th scope="col">アップロード</th>
-                      <th scope="col">区間</th>
-                      <th scope="col">推定入力</th>
-                      <th scope="col">実績 入力/出力</th>
-                      <th scope="col">結果</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.requests.map((card) => (
-                      <RequestRow key={card.decision_id} card={card} />
-                    ))}
-                  </tbody>
-                </table>
+                <Kanban lanes={data.lanes} />
+                <History lanes={data.lanes} />
               </>
+            ) : (
+              <Requests requests={data.requests} />
             )}
           </div>
         )}
