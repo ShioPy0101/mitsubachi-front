@@ -43,7 +43,9 @@ function usageText(policy: Policy, usage: Usage) {
   return limitNames
     .filter((name) => usage[name] !== undefined)
     .map((name) => {
-      const used = formatLimit(name, usage[name] ?? 0);
+      // 秒の上限と並べるので、実績も秒単位に切り上げて示す（使った分が0と表示されないように）。
+      const scale = limitFields[name].scale;
+      const used = formatLimit(name, Math.ceil((usage[name] ?? 0) / scale) * scale);
       const limit = policy.usage_limits_enabled ? policy.limits[name] : null;
       return `${limitFields[name].label}: ${limit === null ? used : `${used} / ${formatLimit(name, limit)}`}`;
     })

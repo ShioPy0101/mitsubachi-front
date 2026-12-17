@@ -172,7 +172,7 @@ it("saves only the audio splitting values", async () => {
 
 it("shows this period's usage against the policy limits, and usage alone when unlimited", async () => {
   const usage = {
-    cloud_audio_daily_ms: 90_000,
+    cloud_audio_daily_ms: 89_201,
     cloud_audio_monthly_ms: 600_000,
     summary_daily_requests: 3,
     summary_monthly_requests: 12,
