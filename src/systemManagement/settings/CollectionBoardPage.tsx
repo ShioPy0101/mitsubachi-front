@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
@@ -130,6 +130,7 @@ const shortReasons: Record<string, string> = {
 };
 const errorCodes: Record<string, string> = {
   quota_waiting: "利用枠待ち",
+  review_cancelled: "利用枠待ちを取り消し",
   review_provider_failed: "提供元の失敗・応答不能",
   review_invalid: "Mitsubachiが結果を採用せず",
   review_source_unavailable: "素材を読み込めない",
@@ -310,6 +311,34 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+// 利用枠の回復待ちを取り消す。完了した工程と素材は残り、利用者は後から再開できる。
+function CancelQuotaWait({ jobId }: { jobId: number }) {
+  const client = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () =>
+      apiRequest(`${path}/jobs/${jobId}/cancel_quota_wait`, { method: "POST" }),
+    onSettled: () =>
+      void client.invalidateQueries({ queryKey: ["system-admin", "collection-board"] }),
+  });
+  return (
+    <div className="board-card-actions">
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={cancel.isPending}
+        onClick={() => cancel.mutate()}
+      >
+        待機を取り消す
+      </Button>
+      {cancel.isError && (
+        <span className="board-muted" role="status">
+          取り消せませんでした
+        </span>
+      )}
+    </div>
+  );
+}
+
 function FileCardView({ card }: { card: FileCard }) {
   return (
     <li className="board-card">
@@ -353,6 +382,7 @@ function FileCardView({ card }: { card: FileCard }) {
           </>
         )}
       </dl>
+      {card.lane === "quota_wait" && <CancelQuotaWait jobId={card.audio_job_id} />}
     </li>
   );
 }
@@ -511,12 +541,14 @@ function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
                   <td className="admin-table-compact">{time(row.updated_at)}</td>
                   <td className="admin-table-compact">
                     <span
-                      className={`status-badge${row.lane === "failed" ? " board-badge-failed" : " board-badge-done"}`}
+                      className={`status-badge${row.lane === "failed" && row.error_code !== "review_cancelled" ? " board-badge-failed" : " board-badge-done"}`}
                     >
                       {row.lane === "failed"
                         ? row.state === "skipped"
                           ? "対象外"
-                          : "失敗"
+                          : row.error_code === "review_cancelled"
+                            ? "取り消し"
+                            : "失敗"
                         : "完了"}
                     </span>
                   </td>
@@ -622,7 +654,7 @@ function Requests({ requests }: { requests: RequestCard[] }) {
   );
 }
 
-// 全体補正の処理状況（読み取り専用）。表示中だけ 30 秒ごとに更新し、
+// 全体補正の処理状況。操作は利用枠待ちの取り消しだけ。表示中だけ 30 秒ごとに更新し、
 // タブが裏にある間や画面を閉じている間は取得しない。
 export function CollectionBoardPage() {
   const [params, setParams] = useSearchParams();
