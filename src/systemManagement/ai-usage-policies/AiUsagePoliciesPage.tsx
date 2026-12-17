@@ -6,6 +6,7 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { AdminFrame, QueryState, errorMessage } from "../components/AdminScaffold";
+import { AiSystemSettingsPanel } from "./AiSystemSettingsPanel";
 import {
   assignPolicy,
   fetchPolicies,
@@ -591,6 +592,7 @@ export function AiUsagePoliciesPage() {
               policyFilter={policyFilter}
               onPolicyFilter={setPolicyFilter}
             />
+            <AiSystemSettingsPanel />
             <Modal
               open={editing !== null}
               title={editing === "new" ? "ポリシーを追加" : "ポリシーを編集"}

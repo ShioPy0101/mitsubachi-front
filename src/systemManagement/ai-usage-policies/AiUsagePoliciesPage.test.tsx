@@ -57,12 +57,28 @@ const list = {
   },
 };
 const path = "/api/v1/system_admin/ai_usage_policies";
+const settingsPath = "/api/v1/system_admin/ai_system_settings";
+const settings = {
+  data: { max_source_bytes: 150 * 1024 * 1024, lock_version: 2 },
+  ranges: { max_source_bytes: { minimum: 1024 * 1024, maximum: 500 * 1024 * 1024 } },
+  fixed: {
+    max_sources: 20,
+    max_source_duration_ms: 6 * 60 * 60 * 1000,
+    max_segments: 1000,
+  },
+};
 
 beforeEach(() => {
   vi.mocked(apiRequest).mockReset();
   vi.mocked(apiRequest).mockImplementation((url: string, init?: { method?: string }) =>
     Promise.resolve(
-      (init?.method ?? "GET") === "GET" && url === path ? list : { data: {} },
+      (init?.method ?? "GET") !== "GET"
+        ? { data: {} }
+        : url === path
+          ? list
+          : url === settingsPath
+            ? settings
+            : { data: {} },
     ),
   );
   HTMLDialogElement.prototype.showModal = vi.fn(function showModal(
@@ -231,4 +247,22 @@ it("filters organizations by a policy from its organization count", async () => 
   expect(screen.getByRole("combobox", { name: "ポリシー" })).toHaveValue("2");
   expect(screen.queryByRole("link", { name: "東京支社" })).toBeNull();
   expect(screen.getByRole("link", { name: "大阪支社" })).toBeInTheDocument();
+});
+
+it("saves the maximum source size for every organization", async () => {
+  renderPage();
+  const input = await screen.findByRole("spinbutton", {
+    name: /元音声の最大サイズ/,
+  });
+  expect(input).toHaveValue(150);
+  expect(screen.getByText("6時間")).toBeInTheDocument();
+  expect(screen.getByText("1000件まで")).toBeInTheDocument();
+
+  fireEvent.change(input, { target: { value: "200" } });
+  fireEvent.click(screen.getByRole("button", { name: "共通設定を保存" }));
+  await screen.findByText("保存しました。");
+  expect(apiRequest).toHaveBeenCalledWith(settingsPath, {
+    method: "PATCH",
+    body: { max_source_bytes: 200 * 1024 * 1024, lock_version: 2 },
+  });
 });

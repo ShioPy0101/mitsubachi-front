@@ -65,6 +65,7 @@ const events: Record<string, string> = {
   policy_deleted: "ポリシーを削除",
   policy_default_changed: "標準ポリシーを変更",
   policy_assigned: "所属ポリシーを変更",
+  system_settings_updated: "共通設定を変更",
 };
 const operations: Record<string, string> = {
   split: "音声分割",
@@ -78,6 +79,7 @@ const operations: Record<string, string> = {
   devkit_gateway_settings: "開発用Gateway設定",
   membership_settings: "ユーザー設定",
   ai_usage_policy: "AI利用ポリシー",
+  ai_system_settings: "AI共通設定",
 };
 
 const failureSources = {
