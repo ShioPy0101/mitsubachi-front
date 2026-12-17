@@ -2273,6 +2273,7 @@ describe("DrivePage drag and drop upload", () => {
       { itemId: 41 },
       expect.any(AbortSignal),
       expect.any(Function),
+      expect.objectContaining({ max_source_bytes: expect.any(Number) as unknown }),
     );
     expect(screen.getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
       "href",

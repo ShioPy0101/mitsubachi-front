@@ -1,5 +1,3 @@
-export const maxVadSeconds = 2 * 60 * 60;
-
 // 出力サンプル単位で位相を保持し、デコードされたパケットの境界で時刻がずれないようにする。
 export class VadFrames {
   readonly #inputRate: number;

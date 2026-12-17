@@ -1,8 +1,12 @@
 import { apiFetch } from "../api/client";
 import { BrowserTranscriptionError } from "./browserTranscription";
+import { fallbackAudioLimits, formatAudioBytes, type AudioLimits } from "./audioLimits";
 import type { AudioWaveform } from "./waveformPeaks";
 
-export const maxVadBytes = 100 * 1024 * 1024;
+export type VadLimits = Pick<
+  AudioLimits,
+  "max_source_bytes" | "max_source_duration_ms" | "max_segments"
+>;
 
 export type BrowserVadResult = {
   schema_version: 1;
@@ -16,6 +20,7 @@ export type BrowserVadResult = {
 };
 
 type VadOutput = { result: BrowserVadResult; waveform: AudioWaveform };
+export type VadRequest = { file: File; maxDurationMs: number; maxSegments: number };
 type WorkerReply =
   VadOutput | { error: string } | { progress: string } | { advanced: true };
 
@@ -24,8 +29,10 @@ export async function detectBrowserSpeech(
   source: { file?: File; itemId?: number },
   signal: AbortSignal,
   onProgress?: (message: string) => void,
+  limits: VadLimits = fallbackAudioLimits,
 ): Promise<VadOutput> {
-  if (source.file) return runWorker(source.file, signal, onProgress);
+  const tooLarge = `音声素材は${formatAudioBytes(limits.max_source_bytes)}までです。`;
+  if (source.file) return runWorker(source.file, signal, limits, tooLarge, onProgress);
   if (source.itemId === undefined) throw new Error("音声素材がありません。");
   if (!navigator.storage?.getDirectory) {
     throw new Error("このブラウザでは既存素材の一時保存を利用できません。");
@@ -80,7 +87,7 @@ export async function detectBrowserSpeech(
           new TransformStream<Uint8Array, Uint8Array>({
             transform(chunk, controller) {
               size += chunk.byteLength;
-              if (size > maxVadBytes) throw new Error("音声素材は100 MBまでです。");
+              if (size > limits.max_source_bytes) throw new Error(tooLarge);
               if (!transferSignal.aborted) markReceived();
               controller.enqueue(chunk);
             },
@@ -101,7 +108,7 @@ export async function detectBrowserSpeech(
     transferSignal.removeEventListener("abort", cancelTransfer);
   });
   try {
-    return await runWorker(local.file, signal, onProgress);
+    return await runWorker(local.file, signal, limits, tooLarge, onProgress);
   } finally {
     // OPFS の削除完了は、検出結果をサーバーに保存する条件にしない。
     local.remove();
@@ -111,11 +118,12 @@ export async function detectBrowserSpeech(
 function runWorker(
   file: File,
   signal: AbortSignal,
+  limits: VadLimits,
+  tooLarge: string,
   onProgress?: (message: string) => void,
 ): Promise<VadOutput> {
   signal.throwIfAborted();
-  if (!file.size || file.size > maxVadBytes)
-    throw new Error("音声素材は100 MBまでです。");
+  if (!file.size || file.size > limits.max_source_bytes) throw new Error(tooLarge);
   let worker: Worker;
   try {
     worker = new Worker(new URL("./browserVad.worker.ts", import.meta.url), {
@@ -133,9 +141,11 @@ function runWorker(
     let watchdog: ReturnType<typeof setTimeout>;
     const cancel = () =>
       finish(() => reject(new DOMException("Speech detection canceled", "AbortError")));
+    // 長い録音も順に読むのでメモリは増えないが、時間は長さに比例する。止まった処理は
+    // 進行の監視（90秒）が先に検出する。
     const timeout = setTimeout(
       () => fail("発話区間の検出が時間内に完了しませんでした。", "deadline"),
-      15 * 60_000,
+      45 * 60_000,
     );
     const finish = (complete: () => void) => {
       if (settled) return;
@@ -193,7 +203,12 @@ function runWorker(
       }
     };
     try {
-      worker.postMessage(file);
+      const request: VadRequest = {
+        file,
+        maxDurationMs: limits.max_source_duration_ms,
+        maxSegments: limits.max_segments,
+      };
+      worker.postMessage(request);
     } catch {
       fail("音声を発話検出Workerに送信できませんでした。", "message_error");
     }
