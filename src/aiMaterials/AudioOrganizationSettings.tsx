@@ -17,6 +17,7 @@ import {
   policyKeys,
   policySchema,
   transcriptionMethods,
+  type LimitName,
   type Policy,
 } from "../systemManagement/ai-usage-policies/api";
 import { invalidateAudioPreferences } from "./audioPreferences";
@@ -31,15 +32,38 @@ const reply = z.object({
       noise_db: z.number(),
       padding_ms: z.number(),
     }),
+    // 古い API は返さない。上限と同じ名前・同じ数え方の、今の期間（UTC の日・月）の実績。
+    usage: z.record(z.enum(limitNames), z.number()).nullish(),
   }),
 });
+type Usage = Partial<Record<LimitName, number>>;
 
-function effectiveRows(policy: Policy): [string, React.ReactNode][] {
+// 実績は上限と同じ単位で示し、上限があるときは「実績 / 上限」にする。
+function usageText(policy: Policy, usage: Usage) {
+  return limitNames
+    .filter((name) => usage[name] !== undefined)
+    .map((name) => {
+      // 秒の上限と並べるので、実績も秒単位に切り上げて示す（使った分が0と表示されないように）。
+      const scale = limitFields[name].scale;
+      const used = formatLimit(name, Math.ceil((usage[name] ?? 0) / scale) * scale);
+      const limit = policy.usage_limits_enabled ? policy.limits[name] : null;
+      return `${limitFields[name].label}: ${limit === null ? used : `${used} / ${formatLimit(name, limit)}`}`;
+    })
+    .join("、");
+}
+
+function effectiveRows(
+  policy: Policy,
+  usage?: Usage | null,
+): [string, React.ReactNode][] {
   const rows: [string, React.ReactNode][] = [
     ["AI利用ポリシー", <Link to="/system-admin/ai-usage-policies">{policy.name}</Link>],
     ["AI素材整理", policy.ai_enabled ? "許可" : "利用不可"],
   ];
-  if (!policy.ai_enabled) return rows;
+  const used: [string, React.ReactNode][] = usage
+    ? [["今期間の利用実績（UTC）", usageText(policy, usage)]]
+    : [];
+  if (!policy.ai_enabled) return [...rows, ...used];
   return [
     ...rows,
     ["文字起こし方式", transcriptionMethods[policy.transcription_method]],
@@ -55,6 +79,7 @@ function effectiveRows(policy: Policy): [string, React.ReactNode][] {
             .join("、")
         : "無制限",
     ],
+    ...used,
   ];
 }
 
@@ -101,10 +126,10 @@ export function AudioOrganizationSettings({
     >
       <h3 id="audio-organization-settings-title">AI素材整理</h3>
       <QueryState query={query}>
-        {({ ai_usage_policy: policy, processing_options: options }) => (
+        {({ ai_usage_policy: policy, processing_options: options, usage }) => (
           <div className="form-stack">
             <dl className="detail-list">
-              {effectiveRows(policy).map(([label, value]) => (
+              {effectiveRows(policy, usage).map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{value}</dd>
