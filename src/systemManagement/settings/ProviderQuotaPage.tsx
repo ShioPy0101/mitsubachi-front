@@ -9,6 +9,7 @@ const pool = z.object({
   provider: z.enum(["gemini", "workers_ai"]),
   quota_unit: z.string().nullable(),
   model: z.string().nullable(),
+  model_pool: z.string().nullable().optional(),
   limits: z
     .object({ rpm: count, tpm: count, rpd: count, tpd: count, concurrency: count })
     .partial(),
@@ -45,12 +46,19 @@ const schema = z.object({
 const providers = { gemini: "Gemini", workers_ai: "Cloudflare Workers AI" } as const;
 const reasons: Record<string, string> = {
   provider: "提供元が利用枠の上限を返しました",
+  unavailable: "提供元の一時的な障害（503）のため休止中",
   rpd: "1日のリクエスト数（RPD）",
   tpd: "1日の入力トークン数（TPD）",
   neurons_per_day: "1日のNeuron数",
   rpm: "1分のリクエスト数（RPM）",
   tpm: "1分の入力トークン数（TPM）",
   concurrency: "同時実行数",
+};
+
+// Gateway が同じ用途のモデルを順番に使い分けるまとまり。
+const modelPools: Record<string, string> = {
+  text: "文章補正・素材命名",
+  transcription: "文字起こし",
 };
 
 function time(value: string | null | undefined) {
@@ -82,6 +90,7 @@ export function ProviderQuotaPage() {
             <p>
               外部AIのレート制限ごとの使用量です。上限は各環境のGatewayのデプロイ設定（PROVIDER_LIMITS）で決まり、
               この画面からは変更できません。上限に達した処理は失敗にせず、回復時刻に自動で再開します。
+              同じ用途のモデルはGatewayが順番に使い分け、待機中・休止中のモデルは空くまで使いません。
             </p>
             <p role="status">
               {status.observed_at
@@ -95,6 +104,7 @@ export function ProviderQuotaPage() {
                 <thead>
                   <tr>
                     <th scope="col">提供元・モデル</th>
+                    <th scope="col">用途</th>
                     <th scope="col">1分のリクエスト</th>
                     <th scope="col">1分の入力トークン</th>
                     <th scope="col">1日のリクエスト</th>
@@ -111,6 +121,11 @@ export function ProviderQuotaPage() {
                         <div>{row.model}</div>
                         {row.quota_unit && <div>割当単位 {row.quota_unit}</div>}
                       </th>
+                      <td>
+                        {row.model_pool
+                          ? (modelPools[row.model_pool] ?? row.model_pool)
+                          : "—"}
+                      </td>
                       <td>{used(row.usage.minute_requests, row.limits.rpm)}</td>
                       <td>{used(row.usage.minute_tokens, row.limits.tpm)}</td>
                       <td>
@@ -122,7 +137,11 @@ export function ProviderQuotaPage() {
                       <td>
                         {row.waiting_reason ? (
                           <>
-                            <strong>待機中</strong>
+                            <strong>
+                              {row.waiting_reason === "unavailable"
+                                ? "休止中"
+                                : "待機中"}
+                            </strong>
                             <div>
                               {reasons[row.waiting_reason] ?? row.waiting_reason}
                             </div>
