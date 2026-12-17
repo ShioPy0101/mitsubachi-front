@@ -32,7 +32,8 @@ import {
   type BrowserTranscriptionAttempt,
 } from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
-import { detectBrowserSpeech } from "./browserVad";
+import { fallbackAudioLimits } from "./audioLimits";
+import { detectBrowserSpeech, type VadLimits } from "./browserVad";
 import { audioJobFailure, canRetryAudioError } from "./audioJobFailure";
 import {
   readDismissedAudioFailures,
@@ -88,6 +89,8 @@ function browserPhase(job: AudioJob): "vad" | "transcription" | undefined {
 const browserRequestTimeout = 30_000;
 // 音声取得・デコードと、最大3回の推論試行を含めた1区間の上限。
 const browserPhaseTimeout = 17 * 60_000;
+// 発話検出は元音声の取得と全体の読み込みを含み、時間は長さに比例する（6時間の録音を見込む）。
+const vadPhaseTimeout = 50 * 60_000;
 
 class BrowserStepTimeout extends Error {}
 
@@ -131,6 +134,7 @@ export function useAudioOrganizing(
   org: number | null,
   actor: number | undefined,
   options: AudioOrganizingOptions | null | undefined,
+  limits: VadLimits = fallbackAudioLimits,
 ) {
   const client = useQueryClient();
   const toast = useToast();
@@ -561,7 +565,7 @@ export function useAudioOrganizing(
     setDetecting(`${job.source_name ?? "元音声"}の発話区間を検出中`);
     const { result, waveform } = await browserStep(
       signal,
-      browserPhaseTimeout,
+      vadPhaseTimeout,
       (stepSignal) =>
         detectBrowserSpeech(
           organization,
@@ -576,6 +580,7 @@ export function useAudioOrganizing(
             });
             setDetecting(message);
           },
+          limits,
         ),
     );
     await browserStep(signal, browserRequestTimeout, (stepSignal) =>

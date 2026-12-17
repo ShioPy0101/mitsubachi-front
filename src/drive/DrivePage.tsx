@@ -58,7 +58,6 @@ import {
   DRIVE_ITEM_MIME,
   isAudioItem,
   isSupportedAudioFile,
-  MAX_AUDIO_SOURCES,
 } from "../aiMaterials/audioJobs";
 import { AuthContext } from "../auth/AuthContext";
 import { Dropdown } from "../components/Dropdown";
@@ -81,6 +80,11 @@ import {
 } from "../externalShares/api";
 import { normalizeAppError, type AppError } from "../errors/appError";
 import { useAudioPreferences } from "../aiMaterials/audioPreferences";
+import {
+  fallbackAudioLimits,
+  formatAudioBytes,
+  type AudioLimits,
+} from "../aiMaterials/audioLimits";
 import { selectedOrganizationIdFor } from "./organizationSelection";
 import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
 import {
@@ -212,6 +216,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     : undefined;
   const uploadPolicy = useOrganizationUploadPolicy(driveOrganizationId);
   const audioOptions = audioPreferences?.audio_organizing;
+  const audioLimits = audioPreferences?.limits ?? fallbackAudioLimits;
   const capability = useBrowserCapability();
   const { saved: savedAudioSettings, save: saveAudioSettings } =
     useStoredAudioRunSettings(organizationId, auth?.user?.id);
@@ -226,6 +231,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     organizationId,
     auth?.user?.id,
     audioPreferences?.audio_organizing,
+    audioLimits,
   );
   const canOrganize = mode === "drive" && !!audioPreferences?.audio_organizing;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1146,10 +1152,20 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const uploadFiles = useCallback(
     async (files: File[], existingBatchId?: string, organizeAfterUpload = false) => {
       if (mode !== "drive" || files.length === 0) return;
-      if (organizeAfterUpload && files.length > MAX_AUDIO_SOURCES) {
+      if (organizeAfterUpload && files.length > audioLimits.max_sources) {
         toast.show({
           tone: "info",
-          message: `一度に整理できる音声は ${MAX_AUDIO_SOURCES} 件までです。`,
+          message: `一度に整理できる音声は ${audioLimits.max_sources} 件までです。`,
+        });
+        return;
+      }
+      if (
+        organizeAfterUpload &&
+        files.some((file) => file.size > audioLimits.max_source_bytes)
+      ) {
+        toast.show({
+          tone: "info",
+          message: `AI素材整理に使える音声は1ファイル${formatAudioBytes(audioLimits.max_source_bytes)}までです。`,
         });
         return;
       }
@@ -1254,6 +1270,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       }
     },
     [
+      audioLimits,
       audioSettings,
       buildUploadTask,
       folderId,
@@ -1988,6 +2005,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 {canOrganize ? (
                   <AudioOrganizeAction
                     items={selectedItems}
+                    limits={audioLimits}
                     busy={selectedItems.some(({ id }) =>
                       organizing.activeSources.has(id),
                     )}
@@ -2166,6 +2184,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             .map((job) => job.output_folder_id!)}
           onOrganize={canOrganize ? organizeSelection : undefined}
           organizing={organizing.activeSources}
+          audioLimits={audioLimits}
         />
       ) : null}
       {items.length > 0 && mode === "drive" && viewMode === "media" ? (
@@ -2496,6 +2515,7 @@ function FileTable({
   downloadingItemId,
   onOrganize,
   organizing,
+  audioLimits,
   pendingAudioFolders,
 }: {
   items: DriveItem[];
@@ -2519,6 +2539,7 @@ function FileTable({
   downloadingItemId: number | null;
   onOrganize?: (items: DriveItem[]) => void;
   organizing: ReadonlySet<number>;
+  audioLimits: AudioLimits;
   pendingAudioFolders: number[];
 }) {
   const listViewportRef = useRef<HTMLDivElement>(null);
@@ -2815,6 +2836,7 @@ function FileTable({
                               }
                               onOrganize={onOrganize}
                               organizing={organizing}
+                              audioLimits={audioLimits}
                             />
                           ) : null}
                         </>
@@ -3011,16 +3033,18 @@ function AudioOrganizeAction({
   items,
   busy,
   inMenu,
+  limits,
   onOrganize,
 }: {
   items: DriveItem[];
   busy: boolean;
   inMenu?: boolean;
+  limits: AudioLimits;
   onOrganize: (items: DriveItem[]) => void;
 }) {
   const reason =
-    items.length > MAX_AUDIO_SOURCES
-      ? "一度に整理できる音声は20件までです"
+    items.length > limits.max_sources
+      ? `一度に整理できる音声は${limits.max_sources}件までです`
       : items.some((item) => !isAudioItem(item))
         ? "MP3・WAV・FLACのファイルだけを選択してください"
         : undefined;
@@ -3058,12 +3082,14 @@ function ItemActionMenu({
   organizeItems,
   onOrganize,
   organizing,
+  audioLimits,
 }: {
   anchor: HTMLElement;
   pointer?: { x: number; y: number };
   organizeItems: DriveItem[];
   onOrganize?: (items: DriveItem[]) => void;
   organizing: ReadonlySet<number>;
+  audioLimits: AudioLimits;
   item: DriveItem;
   onClose: () => void;
   onMove: (item: DriveItem) => void;
@@ -3150,6 +3176,7 @@ function ItemActionMenu({
         <AudioOrganizeAction
           items={organizeItems}
           busy={organizeItems.some(({ id }) => organizing.has(id))}
+          limits={audioLimits}
           inMenu
           onOrganize={(selected) => {
             onClose();

@@ -1,8 +1,9 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny";
 import * as ort from "onnxruntime-web/wasm";
-import type { BrowserVadResult } from "./browserVad";
-import { maxVadSeconds, SpeechRanges, VadFrames } from "./vadFrames";
+import type { BrowserVadResult, VadRequest } from "./browserVad";
+import { formatAudioDuration } from "./audioLimits";
+import { SpeechRanges, VadFrames } from "./vadFrames";
 import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
 
 const modelURL = new URL(
@@ -20,7 +21,8 @@ const mjs = new URL(
 
 class VadError extends Error {}
 
-async function detect(file: File) {
+async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
+  const tooMany = `検出した区間は1ファイルにつき${maxSegments}件まで登録できます。`;
   self.postMessage({ progress: "音声の形式を確認しています。" });
   const input = new Input({
     formats: [MP3, WAVE, FLAC],
@@ -67,8 +69,7 @@ async function detect(file: File) {
         c.dispose();
         h = hn;
         c = cn;
-        if (ranges.ranges.length > 100)
-          throw new VadError("検出した区間は1ファイルにつき100件まで登録できます。");
+        if (ranges.ranges.length > maxSegments) throw new VadError(tooMany);
       } finally {
         tensor.dispose();
       }
@@ -80,8 +81,10 @@ async function detect(file: File) {
           const end = start + sample.numberOfFrames;
           if (!Number.isSafeInteger(end))
             throw new VadError("音声の時刻を取得できませんでした。");
-          if (end > maxVadSeconds * sampleRate)
-            throw new VadError("端末での発話区間検出は2時間までです。");
+          if (end > (maxDurationMs / 1000) * sampleRate)
+            throw new VadError(
+              `端末での発話区間検出は${formatAudioDuration(maxDurationMs)}までです。`,
+            );
           if (sample.sampleRate !== sampleRate)
             throw new VadError(
               "途中でサンプリングレートが変わる音声には対応していません。",
@@ -110,8 +113,7 @@ async function detect(file: File) {
     const duration = Math.round((cursor * 1000) / sampleRate);
     if (!duration) throw new VadError("発話検出に使える音声がありません。");
     ranges.finish(duration);
-    if (ranges.ranges.length > 100)
-      throw new VadError("検出した区間は1ファイルにつき100件まで登録できます。");
+    if (ranges.ranges.length > maxSegments) throw new VadError(tooMany);
     const segments: [number, number][] = ranges.ranges.map(([start, end]) => [
       start,
       Math.min(duration, end),
@@ -144,7 +146,7 @@ async function detect(file: File) {
   }
 }
 
-self.onmessage = async ({ data }: MessageEvent<File>) => {
+self.onmessage = async ({ data }: MessageEvent<VadRequest>) => {
   try {
     self.postMessage(await detect(data));
   } catch (error) {
