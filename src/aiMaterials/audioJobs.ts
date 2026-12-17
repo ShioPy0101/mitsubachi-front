@@ -7,7 +7,6 @@ import type { BrowserRunFailure } from "./browserTranscription";
 import { audioMode, audioModel } from "./audioRunSettings";
 
 export const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
-export const MAX_AUDIO_SOURCES = 20;
 const audioExtensions = /^(mp3|wav|flac)$/i;
 
 export const audioFileAccept = ".mp3,.wav,.flac";

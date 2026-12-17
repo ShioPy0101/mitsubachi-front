@@ -3,6 +3,7 @@ import { useContext } from "react";
 import { z } from "zod";
 import { apiRequest } from "../api/client";
 import { AuthContext } from "../auth/AuthContext";
+import { limitsSchema } from "./audioLimits";
 
 const schema = z.object({
   data: z.object({
@@ -14,6 +15,7 @@ const schema = z.object({
         gemini: z.boolean(),
       })
       .nullable(),
+    limits: limitsSchema.nullish(),
   }),
 });
 

@@ -59,6 +59,13 @@ const events: Record<string, string> = {
   interrupted: "異常中断",
   usage_rejected: "使用量上限で拒否",
   settings_updated: "設定変更",
+  policy_migrated: "AI利用ポリシーへ移行",
+  policy_created: "ポリシーを追加",
+  policy_updated: "ポリシーを変更",
+  policy_deleted: "ポリシーを削除",
+  policy_default_changed: "標準ポリシーを変更",
+  policy_assigned: "所属ポリシーを変更",
+  system_settings_updated: "共通設定を変更",
 };
 const operations: Record<string, string> = {
   split: "音声分割",
@@ -71,6 +78,8 @@ const operations: Record<string, string> = {
   gateway_settings: "AI Gateway設定",
   devkit_gateway_settings: "開発用Gateway設定",
   membership_settings: "ユーザー設定",
+  ai_usage_policy: "AI利用ポリシー",
+  ai_system_settings: "AI共通設定",
 };
 
 const failureSources = {

@@ -1,0 +1,268 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { apiRequest } from "../../api/client";
+import { AiUsagePoliciesPage } from "./AiUsagePoliciesPage";
+
+vi.mock("../../api/client");
+
+const noLimits = {
+  cloud_audio_daily_ms: null,
+  cloud_audio_monthly_ms: null,
+  summary_daily_requests: null,
+  summary_monthly_requests: null,
+};
+const browser = {
+  id: 1,
+  name: "ブラウザ",
+  ai_enabled: true,
+  transcription_method: "browser",
+  cloud_correction: true,
+  usage_limits_enabled: false,
+  limits: noLimits,
+  default_policy: true,
+  lock_version: 0,
+  organization_count: 1,
+};
+const whisper = {
+  ...browser,
+  id: 2,
+  name: "Whisper",
+  transcription_method: "whisper",
+  default_policy: false,
+  lock_version: 3,
+  organization_count: 1,
+};
+const unused = {
+  ...browser,
+  id: 3,
+  name: "Gemini",
+  transcription_method: "gemini",
+  default_policy: false,
+  organization_count: 0,
+};
+const list = {
+  data: [browser, whisper, unused],
+  organizations: [
+    { id: 10, name: "東京支社", ai_usage_policy_id: 1 },
+    { id: 11, name: "大阪支社", ai_usage_policy_id: 2 },
+  ],
+  maximums: {
+    cloud_audio_daily_ms: 2 ** 53 - 1,
+    cloud_audio_monthly_ms: 2 ** 53 - 1,
+    summary_daily_requests: 2 ** 31 - 1,
+    summary_monthly_requests: 2 ** 31 - 1,
+  },
+};
+const path = "/api/v1/system_admin/ai_usage_policies";
+const settingsPath = "/api/v1/system_admin/ai_system_settings";
+const settings = {
+  data: { max_source_bytes: 150 * 1024 * 1024, lock_version: 2 },
+  ranges: { max_source_bytes: { minimum: 1024 * 1024, maximum: 500 * 1024 * 1024 } },
+  fixed: {
+    max_sources: 20,
+    max_source_duration_ms: 6 * 60 * 60 * 1000,
+    max_segments: 1000,
+  },
+};
+
+beforeEach(() => {
+  vi.mocked(apiRequest).mockReset();
+  vi.mocked(apiRequest).mockImplementation((url: string, init?: { method?: string }) =>
+    Promise.resolve(
+      (init?.method ?? "GET") !== "GET"
+        ? { data: {} }
+        : url === path
+          ? list
+          : url === settingsPath
+            ? settings
+            : { data: {} },
+    ),
+  );
+  HTMLDialogElement.prototype.showModal = vi.fn(function showModal(
+    this: HTMLDialogElement,
+  ) {
+    this.open = true;
+  });
+  HTMLDialogElement.prototype.close = vi.fn(function close(this: HTMLDialogElement) {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  });
+});
+
+function renderPage() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AiUsagePoliciesPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+function policyRow(name: string) {
+  const table = screen.getAllByRole("table")[0];
+  return within(table)
+    .getByRole("rowheader", { name: new RegExp(name) })
+    .closest("tr")!;
+}
+
+it("lists policies with organization counts and guards deletion", async () => {
+  renderPage();
+  await screen.findByRole("rowheader", { name: /標準（新しい組織に適用）/ });
+
+  expect(
+    within(policyRow("ブラウザ")).getByRole("button", { name: "1 組織" }),
+  ).toBeInTheDocument();
+  expect(
+    within(policyRow("ブラウザ")).getByRole("button", { name: "削除" }),
+  ).toBeDisabled();
+  expect(
+    within(policyRow("Whisper")).getByRole("button", { name: "削除" }),
+  ).toBeDisabled();
+  expect(
+    within(policyRow("Gemini")).getByRole("button", { name: "削除" }),
+  ).toBeEnabled();
+  expect(
+    within(policyRow("Whisper")).getByText(
+      /文字起こし: Whisper（Workers AI） \/ クラウド補正あり \/ 無制限/,
+    ),
+  ).toBeInTheDocument();
+});
+
+it("creates a policy with limits that stay saved", async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole("button", { name: "ポリシーを追加" }));
+  const dialog = await screen.findByRole("dialog", { name: "ポリシーを追加" });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "名前" }), {
+    target: { value: "Whisper（上限あり）" },
+  });
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "文字起こし方式" }), {
+    target: { value: "whisper" },
+  });
+  fireEvent.click(
+    within(dialog).getByRole("checkbox", { name: "利用量制限を有効にする" }),
+  );
+  fireEvent.change(
+    within(dialog).getByRole("spinbutton", { name: "クラウド文字起こし 日次（秒）" }),
+    {
+      target: { value: "3600" },
+    },
+  );
+  fireEvent.change(
+    within(dialog).getByRole("spinbutton", {
+      name: "クラウド補正・要約 日次（素材数）",
+    }),
+    {
+      target: { value: "50" },
+    },
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを追加" }));
+
+  await vi.waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(path, {
+      method: "POST",
+      body: {
+        name: "Whisper（上限あり）",
+        ai_enabled: true,
+        transcription_method: "whisper",
+        cloud_correction: true,
+        usage_limits_enabled: true,
+        limits: {
+          ...noLimits,
+          cloud_audio_daily_ms: 3_600_000,
+          summary_daily_requests: 50,
+        },
+      },
+    }),
+  );
+});
+
+it("asks before an edit that changes organizations and sends the lock version", async () => {
+  renderPage();
+  await screen.findByRole("rowheader", { name: /Whisper/ });
+  fireEvent.click(within(policyRow("Whisper")).getByRole("button", { name: "編集" }));
+  const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
+  fireEvent.click(
+    within(dialog).getByRole("checkbox", { name: "AI素材整理を許可する" }),
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを保存" }));
+
+  const confirm = await screen.findByRole("dialog", { name: "ポリシーの変更" });
+  expect(confirm).toHaveTextContent("所属する 1 組織にすぐ反映されます");
+  fireEvent.click(within(confirm).getByRole("button", { name: "保存" }));
+  await vi.waitFor(() =>
+    expect(vi.mocked(apiRequest).mock.calls).toContainEqual([
+      `${path}/2`,
+      {
+        method: "PATCH",
+        body: {
+          name: "Whisper",
+          ai_enabled: false,
+          transcription_method: "whisper",
+          cloud_correction: true,
+          usage_limits_enabled: false,
+          limits: noLimits,
+          lock_version: 3,
+        },
+      },
+    ]),
+  );
+});
+
+it("searches organizations and moves the selected ones together", async () => {
+  renderPage();
+  const search = await screen.findByRole("searchbox", { name: "組織名・ID" });
+  fireEvent.change(search, { target: { value: "11" } });
+  expect(screen.queryByRole("link", { name: "東京支社" })).toBeNull();
+  expect(screen.getByRole("link", { name: "大阪支社" })).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "" } });
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "表示中の組織をすべて選択" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "選択した 2 組織の移動先" }), {
+    target: { value: "3" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "選択した組織を移す" }));
+  const confirm = await screen.findByRole("dialog", { name: "AI利用ポリシーの変更" });
+  expect(confirm).toHaveTextContent(
+    "2 組織を「Gemini」に移しますか？文字起こし方式または利用許可が変わります。",
+  );
+  fireEvent.click(within(confirm).getByRole("button", { name: "移す" }));
+
+  await vi.waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(`${path}/assignments`, {
+      method: "PATCH",
+      body: { organization_ids: [10, 11], ai_usage_policy_id: 3 },
+    }),
+  );
+});
+
+it("filters organizations by a policy from its organization count", async () => {
+  renderPage();
+  await screen.findByRole("rowheader", { name: /Whisper/ });
+  fireEvent.click(within(policyRow("Whisper")).getByRole("button", { name: "1 組織" }));
+
+  expect(screen.getByRole("combobox", { name: "ポリシー" })).toHaveValue("2");
+  expect(screen.queryByRole("link", { name: "東京支社" })).toBeNull();
+  expect(screen.getByRole("link", { name: "大阪支社" })).toBeInTheDocument();
+});
+
+it("saves the maximum source size for every organization", async () => {
+  renderPage();
+  const input = await screen.findByRole("spinbutton", {
+    name: /元音声の最大サイズ/,
+  });
+  expect(input).toHaveValue(150);
+  expect(screen.getByText("6時間")).toBeInTheDocument();
+  expect(screen.getByText("1000件まで")).toBeInTheDocument();
+
+  fireEvent.change(input, { target: { value: "200" } });
+  fireEvent.click(screen.getByRole("button", { name: "共通設定を保存" }));
+  await screen.findByText("保存しました。");
+  expect(apiRequest).toHaveBeenCalledWith(settingsPath, {
+    method: "PATCH",
+    body: { max_source_bytes: 200 * 1024 * 1024, lock_version: 2 },
+  });
+});
