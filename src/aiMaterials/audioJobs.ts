@@ -58,6 +58,8 @@ const jobSchema = z.object({
       resumes_at: z.string(),
     })
     .nullish(),
+  // 利用枠の回復待ちを取り消した工程が残っている。失敗ではなく、再開できる。
+  quota_wait_cancelled: z.boolean().optional(),
   transcription_retryable: z.boolean().nullish(),
   failure: z
     .object({
@@ -146,6 +148,14 @@ export async function retryAudioSplit(organizationId: number, jobId: number) {
 export async function retryAudioTranscription(organizationId: number, jobId: number) {
   await apiRequest(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_transcription`,
+    { method: "POST" },
+  );
+}
+
+// 利用枠の回復待ちを取り消す。完了した工程と素材は残り、後から再開できる。
+export async function cancelAudioQuotaWait(organizationId: number, jobId: number) {
+  await apiRequest(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/cancel_quota_wait`,
     { method: "POST" },
   );
 }

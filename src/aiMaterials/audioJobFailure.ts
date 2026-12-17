@@ -22,6 +22,8 @@ export function canRetryAudioError(code: string | null | undefined) {
 }
 
 export function audioJobFailure(job: AudioJob, local?: string) {
+  // 利用枠待ちを取り消したジョブは失敗ではない（再開すると残りの工程も確かめ直す）。
+  if (job.quota_wait_cancelled && !local) return;
   const transcribes = job.processing_options?.transcription !== "none";
   // 文字起こしバッチの失敗が残っている間は、全体補正の失敗はその結果にすぎない。
   // 原因である文字起こしを表示し、再試行もそちらに向ける。
