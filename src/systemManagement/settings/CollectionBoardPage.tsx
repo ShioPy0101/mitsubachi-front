@@ -130,12 +130,14 @@ const shortReasons: Record<string, string> = {
 };
 const errorCodes: Record<string, string> = {
   quota_waiting: "利用枠待ち",
-  review_provider_failed: "AIの応答が不正・失敗",
-  review_invalid: "結果の検証に失敗",
+  review_provider_failed: "提供元の失敗・応答不能",
+  review_invalid: "Mitsubachiが結果を採用せず",
   review_source_unavailable: "素材を読み込めない",
   review_apply_failed: "反映に失敗",
   review_apply_rejected: "反映できない結果",
-  review_prerequisite_failed: "文字起こしが失敗",
+  review_prerequisite_failed: "文字起こし・要約が失敗",
+  review_stale: "素材が変更され結果が古い",
+  review_stalled: "30分進展なし",
   review_timeout: "処理が時間内に終わらなかった",
 };
 const quotaReasons: Record<string, string> = {

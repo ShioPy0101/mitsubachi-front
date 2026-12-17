@@ -77,9 +77,30 @@ const failureSources = {
   gemini: "Gemini",
   workers_ai: "Cloudflare Workers AI",
 } as const;
+// 停止させた側。HTTP ステータスや失敗コードとは別に記録される。
+const failureClasses = {
+  provider_error: "提供元の障害",
+  provider_quota: "提供元の利用枠",
+  network: "通信障害",
+  provider_contract: "提供元の応答が API の形式に反する",
+  provider_rejected: "提供元が内容を拒否",
+  rejected: "Mitsubachi が結果を採用しなかった",
+  apply_failed: "結果を反映できなかった",
+  stale: "元データの変更で結果が古くなった",
+  stalled: "待つ理由がないまま進展なし",
+  timeout: "処理が時間内に終わらなかった",
+  prerequisite: "前段の処理の失敗",
+  internal: "Mitsubachi 内部の障害",
+} as const;
 const failureDetails = z.object({
   failure_source: z.enum(["mitsubachi", "gateway", "gemini", "workers_ai"]),
   failure_code: z.string(),
+  model: z.string().optional(),
+  provider_block_reason: z.string().optional(),
+  failure_class: z
+    .enum(Object.keys(failureClasses) as [keyof typeof failureClasses])
+    .optional()
+    .catch(undefined),
   provider_status: z.number().optional(),
   gateway_status: z.number().optional(),
   gateway_request_id: z.string().optional(),
@@ -110,13 +131,19 @@ const failureReasons: Record<string, string> = {
   invalid_provider_response: "提供元の応答が必要な形式を満たしませんでした",
   provider_output_truncated: "提供元の出力上限に達し、補正結果が途中で切れました",
   provider_invalid_json: "提供元の補正結果をJSONとして読み取れませんでした",
-  provider_invalid_review_items:
-    "提供元の補正結果に不足または制約を外れた項目がありました",
+  provider_invalid_review_items: "提供元の補正結果が必要な形式ではありませんでした",
   gateway_authentication_failed: "Gatewayの送信元IPまたは認証設定を確認してください",
   meter_unavailable: "Gatewayの利用制限を確認できませんでした",
   inference_paused: "Gatewayの実行設定で推論が停止しています",
   review_source_unavailable: "全体補正の対象区間を取得できませんでした",
-  review_prerequisite_failed: "文字起こしが失敗したため全体補正を実行できませんでした",
+  review_prerequisite_failed:
+    "文字起こしまたは要約が失敗したため全体補正を実行できませんでした",
+  review_stale: "補正後に素材が変更されたため、古い結果を反映しませんでした",
+  review_stalled: "待機理由がないまま30分以上進展がなかったため全体補正を止めました",
+  ambiguous_transcription:
+    "時刻のない文字をどの素材に含めるか決められないため、文字起こしをやり直します",
+  distribute_failed: "文字起こしの結果を素材に振り分けられませんでした",
+  quota_unavailable: "提供元の障害で全モデルが休止中のため待機しています",
   incomplete_transcription:
     "文字起こしの単語の時刻を素材に対応付けられませんでした（同じ音声は再送しません）",
   provider_incomplete_transcription: "提供元の文字起こし応答が不完全でした",
@@ -180,6 +207,11 @@ function InferenceFailureDetail({
   return (
     <>
       <strong>{failureReasons[failure.failure_code] ?? "解析に失敗"}</strong>
+      {failure.failure_class && <div>区分 {failureClasses[failure.failure_class]}</div>}
+      {failure.provider_block_reason && (
+        <div>提供元の拒否理由 {failure.provider_block_reason}</div>
+      )}
+      {failure.model && <div>モデル {failure.model}</div>}
       {setting && <div>設定項目 {setting}</div>}
       {failure.failure_code === "development_limit" && (
         <div>開発用Gatewayの起動からの累計です。文字起こしとAI補正で共用します。</div>
@@ -440,6 +472,9 @@ export function AiAuditPage() {
                         />
                       </td>
                       <td>
+                        {!failure.success && typeof row.details.model === "string" && (
+                          <div>モデル {row.details.model}</div>
+                        )}
                         {failure.success ? (
                           <InferenceFailureDetail
                             failure={failure.data}
@@ -456,7 +491,12 @@ export function AiAuditPage() {
                             <summary>詳細</summary>
                             <pre>
                               {withoutProviderName(
-                                JSON.stringify(row.details, null, 2),
+                                // モデル名は上に実名で表示している
+                                JSON.stringify(
+                                  { ...row.details, model: undefined },
+                                  null,
+                                  2,
+                                ),
                               )}
                             </pre>
                           </details>
