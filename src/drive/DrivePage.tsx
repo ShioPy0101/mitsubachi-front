@@ -1899,7 +1899,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             event.currentTarget.value = "";
           }}
         />
-        {organizing.hasHiddenInterruptedJobs && (
+        {organizing.hasHiddenProgress && (
           <Button type="button" variant="ghost" onClick={showOrganizingProgress}>
             AI素材整理の進捗を表示
           </Button>

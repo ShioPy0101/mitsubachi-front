@@ -1,5 +1,5 @@
 import { Check, LoaderCircle } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/Button";
@@ -19,15 +19,20 @@ import "./audioOrganizing.css";
 
 const labels = ["発話検出", "素材分割", "文字起こし", "自動命名", "全体補正"];
 
-function AudioSteps({
-  job,
-  running,
-  actual,
-}: {
-  job: AudioJob;
-  running: boolean;
-  actual?: ReturnType<typeof useAudioOrganizing>["actualModes"][number];
-}) {
+type StepState = {
+  label: string;
+  location: string;
+  done: boolean;
+  waiting: boolean;
+  active: boolean;
+  skipped: boolean;
+};
+
+function audioStepStates(
+  job: AudioJob,
+  running: boolean,
+  actual?: ReturnType<typeof useAudioOrganizing>["actualModes"][number],
+): StepState[] {
   const total = job.generated_count ?? 0;
   const transcribed = job.transcribed_count ?? 0;
   const transcribes = job.processing_options?.transcription !== "none";
@@ -71,60 +76,137 @@ function AudioSteps({
               (!!job.collection_review && !job.analysis_running)
             ? 4
             : 3;
+  const waitingStages =
+    job.quota_wait?.stages ?? (job.analysis_waiting_for_quota ? ["transcription"] : []);
+  const waitingStep = (stage: string) =>
+    stage === "transcription" ? 2 : stage === "naming" ? 3 : phase;
+  const completed = [
+    detectionDone,
+    job.state === "completed",
+    total > 0 && transcribed === total,
+    grouped ? syntaxDone : total > 0 && named === total,
+    job.collection_review?.state === "succeeded",
+  ];
+  return stepLabels.flatMap((label, index) => {
+    if (index >= 2 && !transcribes) return [];
+    if (index >= 3 && !job.processing_options?.gemini) return [];
+    const optional =
+      index === 4 &&
+      (!job.collection_review || job.collection_review.state === "skipped");
+    const skipped = optional || (job.state === "completed" && total === 0 && index > 0);
+    const done = !skipped && completed[index];
+    const waiting =
+      !done && waitingStages.some((stage) => waitingStep(stage) === index);
+    const active = running && index === phase && !skipped && !done && !waiting;
+    return [{ label, location: locations[index], done, waiting, active, skipped }];
+  });
+}
+
+function AudioSteps({ steps }: { steps: StepState[] }) {
   return (
     <ol className="audio-organizing-steps" aria-label="処理工程">
-      {stepLabels.map((label, index) => {
-        if (index >= 2 && !transcribes) return null;
-        if (index >= 3 && !job.processing_options?.gemini) return null;
-        const optional =
-          index === 4 &&
-          (!job.collection_review || job.collection_review.state === "skipped");
-        const skipped =
-          optional || (job.state === "completed" && total === 0 && index > 0);
-        const completed = [
-          detectionDone,
-          job.state === "completed",
-          total > 0 && transcribed === total,
-          grouped ? syntaxDone : total > 0 && named === total,
-          job.collection_review?.state === "succeeded",
-        ];
-        const done = !skipped && completed[index];
-        const waitingStages =
-          job.quota_wait?.stages ??
-          (job.analysis_waiting_for_quota ? ["transcription"] : []);
-        const waitingStep = (stage: string) =>
-          stage === "transcription" ? 2 : stage === "naming" ? 3 : phase;
-        const waiting =
-          !done && waitingStages.some((stage) => waitingStep(stage) === index);
-        const active = running && index === phase && !skipped && !done && !waiting;
-        return (
-          <li key={label} aria-current={active ? "step" : undefined}>
-            {done ? (
-              <Check size={14} aria-hidden="true" />
-            ) : active ? (
-              <LoaderCircle size={14} className="spin" aria-hidden="true" />
-            ) : null}
-            <span>
-              {label}
-              <span className="visually-hidden">
-                {done
-                  ? " 完了"
-                  : waiting
-                    ? " 利用枠待ち"
-                    : active
-                      ? " 処理中"
-                      : skipped
-                        ? " 対象外"
-                        : ""}
-              </span>
+      {steps.map(({ label, location, done, waiting, active, skipped }) => (
+        <li key={label} aria-current={active ? "step" : undefined}>
+          {done ? (
+            <Check size={14} aria-hidden="true" />
+          ) : active ? (
+            <LoaderCircle size={14} className="spin" aria-hidden="true" />
+          ) : null}
+          <span>
+            {label}
+            <span className="visually-hidden">
+              {done
+                ? " 完了"
+                : waiting
+                  ? " 利用枠待ち"
+                  : active
+                    ? " 処理中"
+                    : skipped
+                      ? " 対象外"
+                      : ""}
             </span>
-            {!skipped && (
-              <span className="audio-step-location">{locations[index]}</span>
-            )}
-          </li>
-        );
-      })}
+          </span>
+          {!skipped && <span className="audio-step-location">{location}</span>}
+        </li>
+      ))}
     </ol>
+  );
+}
+
+// 行に出す現在の工程（幅が一定になるよう「n/m 工程名」の1行）。
+function currentStep(steps: StepState[]) {
+  const counted = steps.filter(({ skipped }) => !skipped);
+  const index = counted.findIndex(({ done }) => !done);
+  if (index < 0)
+    return { label: "全工程完了", position: counted.length, count: counted.length };
+  return { label: counted[index].label, position: index + 1, count: counted.length };
+}
+const uploadLabels: Record<string, string> = {
+  failed: "アップロード失敗",
+  canceled: "アップロード中止",
+  conflict: "ファイル名の確認待ち",
+  queued: "アップロード待ち",
+};
+
+type Tone = "running" | "waiting" | "attention" | "failed" | "done" | "idle";
+
+// 1件分の行。高さは「名前・状態・工程・操作」の1行と、補足の1行で固定し、
+// 文言が変わっても折り返さない（全文は title と詳細で確認する）。
+function ProgressRow({
+  name,
+  status,
+  tone,
+  step,
+  note,
+  actions,
+  details,
+  open,
+  onToggle,
+}: {
+  name: string;
+  status: string;
+  tone: Tone;
+  step?: { label: string; position: number; count: number };
+  note?: string;
+  actions?: ReactNode;
+  details?: ReactNode;
+  open?: boolean;
+  onToggle?: () => void;
+}) {
+  return (
+    <li className="upload-progress-row" data-tone={tone}>
+      <div className="upload-progress-line">
+        <span className="upload-progress-status" data-tone={tone}>
+          {status}
+        </span>
+        <span className="upload-progress-step" title={step?.label}>
+          {step ? `${step.position}/${step.count} ${step.label}` : ""}
+        </span>
+        <strong className="upload-progress-name" title={name}>
+          {name}
+        </strong>
+        <div className="upload-progress-actions">
+          {actions}
+          {details && onToggle ? (
+            <Button
+              type="button"
+              variant="ghost"
+              aria-expanded={open}
+              aria-label={`${name}の詳細を${open ? "閉じる" : "表示"}`}
+              onClick={onToggle}
+            >
+              {open ? "詳細を閉じる" : "詳細"}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      <p className="upload-progress-note" title={note}>
+        {note || "\u00a0"}
+      </p>
+      {open && details ? (
+        <div className="upload-progress-details">{details}</div>
+      ) : null}
+    </li>
   );
 }
 
@@ -163,13 +245,12 @@ export function AudioOrganizingProgress({
   } = controller;
   const [pauseId, setPauseId] = useState<number>();
   const [resumeModels, setResumeModels] = useState<Record<number, AudioModel>>({});
+  // 開いた詳細。ポーリングで再描画されても保たれる（行の key はジョブID）。
+  const [opened, setOpened] = useState<Record<number, boolean>>({});
+  const [showDone, setShowDone] = useState(false);
   const total = jobs.length + pendingItems.length + uploads.length;
   if (total === 0) return null;
 
-  const close = () => {
-    dismissInactive();
-    onDismissInactiveUploads();
-  };
   const needsStandard = (job: AudioJob) =>
     job.processing_options?.mode === "fast" && capability !== "available";
   const canResume = (job: AudioJob) =>
@@ -203,311 +284,309 @@ export function AudioOrganizingProgress({
     }
   };
   const expanded = visibility === "expanded";
-  const entries = jobs.map((job) => {
-    const unmanaged = unmanagedBrowserIds.includes(job.id);
-    const failure = audioJobFailure(
-      job,
-      localFailures[job.id] ??
-        (unmanaged ? "ブラウザ処理の実行状態を取得できませんでした。" : undefined),
-    );
-    return { job, failure, unmanaged, running: !failure && audioJobActive(job) };
-  });
-  const completed = entries.filter(
-    ({ job, running, failure }) =>
-      !running &&
-      job.state === "completed" &&
-      job.browser_run_state !== "interrupted" &&
-      job.browser_run_state !== "ended" &&
-      !failure,
-  ).length;
+  // 並びは登録順（ジョブID順）で固定し、状態が変わっても入れ替えない。
+  const entries = [...jobs]
+    .sort((a, b) => a.id - b.id)
+    .map((job) => {
+      const unmanaged = unmanagedBrowserIds.includes(job.id);
+      const failure = audioJobFailure(
+        job,
+        localFailures[job.id] ??
+          (unmanaged ? "ブラウザ処理の実行状態を取得できませんでした。" : undefined),
+      );
+      const running = !failure && audioJobActive(job);
+      const finished =
+        !running &&
+        !failure &&
+        job.state === "completed" &&
+        job.browser_run_state !== "interrupted";
+      return { job, failure, unmanaged, running, finished };
+    });
+  const done = entries.filter(({ finished }) => finished);
+  const active = entries.filter(({ finished }) => !finished);
+  const completed = done.filter(({ job }) => job.browser_run_state !== "ended").length;
+  const counts = {
+    running: entries.filter(
+      ({ running, job }) =>
+        running && !(job.quota_wait || job.analysis_waiting_for_quota),
+    ).length,
+    quota: entries.filter(
+      ({ running, job }) =>
+        running && !!(job.quota_wait || job.analysis_waiting_for_quota),
+    ).length,
+    interrupted: entries.filter(
+      ({ job, failure }) => !failure && job.browser_run_state === "interrupted",
+    ).length,
+    failed:
+      entries.filter(({ failure }) => !!failure).length +
+      uploads.filter(({ status }) => status === "failed").length,
+    preparing:
+      pendingItems.length +
+      uploads.filter(
+        ({ status }) => !["failed", "canceled", "conflict"].includes(status),
+      ).length,
+  };
   const summary = `${completed} / ${total} 件完了`;
+  const percent = Math.round((completed / total) * 100);
+  const breakdown = [
+    counts.preparing && `準備中 ${counts.preparing}`,
+    counts.running && `処理中 ${counts.running}`,
+    counts.quota && `利用枠待ち ${counts.quota}`,
+    counts.interrupted && `中断 ${counts.interrupted}`,
+    counts.failed && `失敗 ${counts.failed}`,
+  ].filter(Boolean);
+  // 完了・失敗を片付け、処理中が残る場合は1行に畳む。残らなければパネルごと消え、
+  // 次に処理が始まったときは最初の表示に戻す。
+  const close = () => {
+    const remains =
+      entries.some(({ running }) => running) ||
+      pendingItems.length > 0 ||
+      uploads.some(
+        ({ status }) => !["failed", "canceled", "conflict"].includes(status),
+      );
+    dismissInactive();
+    onDismissInactiveUploads();
+    setVisibility(remains ? "minimized" : "auto");
+  };
+  const toggle = (id: number) =>
+    setOpened((before) => ({ ...before, [id]: !isOpen(id) }));
+  // 1件だけのときは詳細（波形など）を最初から開く。件数が増えても開閉は変えない。
+  const isOpen = (id: number) => opened[id] ?? (jobs.length === 1 && total === 1);
+
+  const jobRow = ({ job, running, failure, unmanaged }: (typeof entries)[number]) => {
+    const interrupted = job.browser_run_state === "interrupted";
+    const ended = job.browser_run_state === "ended";
+    const interruptible = interruptibleIds.includes(job.id);
+    const processingHere = running && activeBrowserJobId === job.id;
+    const waitingForBrowser = job.browser_run_state === "active" && !interruptible;
+    const quotaWaiting = !!(job.quota_wait || job.analysis_waiting_for_quota);
+    const grouped = job.processing_options?.collection_pipeline === "two_stage";
+    const reviewLabel = grouped
+      ? (job.collection_review?.syntax_count ?? 0) < (job.generated_count ?? 0)
+        ? "構文補正"
+        : "内容整理・命名"
+      : "全体補正";
+    const empty = job.state === "completed" && (job.generated_count ?? 0) === 0;
+    const hasTimeline =
+      (job.state === "completed" &&
+        !!job.generated_count &&
+        job.processing_options?.transcription !== "none") ||
+      (running &&
+        job.processing_options?.transcription === "cloud" &&
+        job.state !== "completed");
+    const steps = audioStepStates(job, running, actualModes[job.id]);
+    const [status, tone]: [string, Tone] = failure
+      ? ["失敗", "failed"]
+      : interrupted
+        ? ["中断中", "attention"]
+        : ended
+          ? ["終了", "idle"]
+          : quotaWaiting
+            ? ["利用枠の回復待ち", "waiting"]
+            : processingHere
+              ? ["処理中", "running"]
+              : waitingForBrowser && running
+                ? ["ブラウザ処理の状態を確認中", "waiting"]
+                : running &&
+                    (job.state === "queued" ||
+                      (interruptible && job.state === "completed"))
+                  ? ["待機中", "waiting"]
+                  : running
+                    ? ["処理中", "running"]
+                    : ["完了", "done"];
+    const reviewMessage =
+      job.processing_options?.transcription === "none"
+        ? undefined
+        : job.collection_review?.state === "waiting" &&
+            (job.collection_review.error_code === "retry_scheduled" ||
+              job.collection_review.error_code === "provider_rpm_limit")
+          ? `しばらく待ってから${reviewLabel}を自動で再試行します。`
+          : job.collection_review?.state === "applying"
+            ? "素材群の補正結果を反映しています。"
+            : job.collection_review?.state === "running"
+              ? grouped
+                ? (job.collection_review.syntax_count ?? 0) < (job.generated_count ?? 0)
+                  ? "素材群全体の文脈を参照して構文を補正しています。"
+                  : "素材群の内容を整理し、フォルダと素材を命名しています。"
+                : "素材群全体の表記と命名を補正しています。"
+              : undefined;
+    const quotaMessage = `AIの利用枠が上限に達したため待機しています。${
+      job.quota_wait
+        ? `${quotaResumeLabel(job.quota_wait.resumes_at)}ごろに`
+        : "利用枠が回復すると"
+    }自動で再開します。完了した工程と作成済みの素材はそのまま残ります。`;
+    const naming =
+      job.processing_options?.transcription !== "none" &&
+      job.processing_options?.gemini &&
+      !!job.generated_count
+        ? `自動命名 ${job.naming_count ?? 0} / ${job.generated_count} 件`
+        : undefined;
+    const open = isOpen(job.id);
+    // 詳細を開いている間は失敗の本文を詳細側にだけ出す。
+    const note = failure
+      ? open
+        ? `${failure.label}に失敗しました`
+        : `${failure.label}に失敗しました: ${failure.message}`
+      : interrupted && !canResume(job)
+        ? "現在の組織設定ではこの処理を再開できません。"
+        : interrupted && needsStandard(job) && capability === "unavailable"
+          ? "この環境ではブラウザ（高速）を利用できません。"
+          : empty
+            ? "発話区間が見つかりませんでした。素材は生成されていません。"
+            : quotaWaiting
+              ? quotaMessage
+              : (reviewMessage ?? naming);
+    const actions = (
+      <>
+        {job.output_folder_id && (
+          <Link
+            to={`/organizations/${organizationId}/drive/folder/${job.output_folder_id}`}
+          >
+            生成先を開く
+          </Link>
+        )}
+        {interruptible && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={changingRun}
+            onClick={() => setPauseId(job.id)}
+          >
+            中断
+          </Button>
+        )}
+        {interrupted &&
+          canResume(job) &&
+          needsStandard(job) &&
+          capability === "unavailable" && (
+            <label className="field upload-progress-model">
+              <span>再開時のモデル</span>
+              <select
+                value={
+                  resumeModels[job.id] ??
+                  (job.processing_options?.model === "large"
+                    ? "auto"
+                    : (job.processing_options?.model ?? "auto"))
+                }
+                onChange={(event) => {
+                  const model = audioModel.parse(event.target.value);
+                  setResumeModels((before) => ({ ...before, [job.id]: model }));
+                }}
+              >
+                <option value="auto">自動</option>
+                <option value="small">小</option>
+                <option value="medium">中</option>
+              </select>
+            </label>
+          )}
+        {interrupted && canResume(job) && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={changingRun || capability === "checking"}
+            onClick={() => void resume([job]).catch(() => {})}
+          >
+            {needsStandard(job) ? "ブラウザ（標準）で再開" : "処理を再開"}
+          </Button>
+        )}
+        {interrupted && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={changingRun}
+            onClick={() =>
+              void transition({ ids: [job.id], action: "end" }).catch(() => {})
+            }
+          >
+            処理を終了
+          </Button>
+        )}
+        {failure?.retryable &&
+          !interrupted &&
+          !ended &&
+          !unmanaged &&
+          (!localFailures[job.id] || job.browser_run_state !== "active") && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => retry(job)}
+            >
+              {`${failure.label}を再試行`}
+            </Button>
+          )}
+      </>
+    );
+    return (
+      <ProgressRow
+        key={job.id}
+        name={job.source_name ?? `音声 ${job.source_id}`}
+        status={status}
+        tone={tone}
+        step={failure || ended || tone === "done" ? undefined : currentStep(steps)}
+        note={note}
+        actions={actions}
+        open={open}
+        onToggle={() => toggle(job.id)}
+        details={
+          <>
+            {failure && (
+              <ErrorState
+                title={`${failure.label}に失敗しました`}
+                message={failure.message}
+              />
+            )}
+            <AudioSteps steps={steps} />
+            {hasTimeline && open && (
+              <AudioTranscriptionTimeline
+                organizationId={organizationId}
+                actor={actor}
+                job={job}
+                activeSegmentId={
+                  activeSegment?.jobId === job.id ? activeSegment.segmentId : undefined
+                }
+              />
+            )}
+            {naming && note !== naming && (
+              <p className="audio-organizing-naming">{naming}</p>
+            )}
+          </>
+        }
+      />
+    );
+  };
+
   return (
     <section
       className={`upload-progress${expanded ? "" : " upload-progress-compact"}`}
       aria-label="AI素材整理の進捗"
     >
-      {expanded ? (
-        <>
-          <div className="upload-progress-header">
-            <div>
-              <h2>AI素材整理の進捗</h2>
-              <span>{summary}</span>
-            </div>
-            <div className="upload-progress-actions">
-              {resumable.length > 1 && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={changingRun || capability === "checking"}
-                  onClick={() => void resume(resumable).catch(() => {})}
-                >
-                  {resumable.some(needsStandard)
-                    ? "未完了を一括再開（必要に応じ標準）"
-                    : "未完了を一括再開"}
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setVisibility("minimized")}
-              >
-                最小化
-              </Button>
-              <Button type="button" variant="ghost" onClick={close}>
-                閉じる
-              </Button>
-            </div>
-          </div>
-          {detecting && <p role="status">{detecting}</p>}
-          <ul>
-            {uploads.map((upload) => (
-              <li key={`upload-${upload.id}`}>
-                <div>
-                  <strong>{upload.fileName}</strong>
-                  <span>
-                    {upload.status === "failed"
-                      ? "アップロード失敗"
-                      : upload.status === "canceled"
-                        ? "アップロード中止"
-                        : upload.status === "conflict"
-                          ? "ファイル名の確認待ち"
-                          : upload.status === "queued"
-                            ? "アップロード待ち"
-                            : "アップロード中"}
-                  </span>
-                </div>
-              </li>
-            ))}
-            {pendingItems.map((item) => (
-              <li key={`pending-${item.id}`}>
-                <div>
-                  <strong>{item.name}</strong>
-                  <span>分割の準備中</span>
-                </div>
-              </li>
-            ))}
-            {entries.map(({ job, running, failure, unmanaged }) => {
-              const interrupted = job.browser_run_state === "interrupted";
-              const ended = job.browser_run_state === "ended";
-              const interruptible = interruptibleIds.includes(job.id);
-              const processingHere = running && activeBrowserJobId === job.id;
-              const waitingForBrowser =
-                job.browser_run_state === "active" && !interruptible;
-              const grouped =
-                job.processing_options?.collection_pipeline === "two_stage";
-              const reviewLabel = grouped
-                ? (job.collection_review?.syntax_count ?? 0) <
-                  (job.generated_count ?? 0)
-                  ? "構文補正"
-                  : "内容整理・命名"
-                : "全体補正";
-              const empty =
-                job.state === "completed" && (job.generated_count ?? 0) === 0;
-              const hasTimeline =
-                (job.state === "completed" &&
-                  !!job.generated_count &&
-                  job.processing_options?.transcription !== "none") ||
-                (running &&
-                  job.processing_options?.transcription === "cloud" &&
-                  job.state !== "completed");
-              return (
-                <li key={job.id}>
-                  <div>
-                    <strong>{job.source_name ?? `音声 ${job.source_id}`}</strong>
-                    {failure ? (
-                      <span>失敗</span>
-                    ) : interrupted ? (
-                      <span>中断中</span>
-                    ) : ended ? (
-                      <span>終了</span>
-                    ) : job.quota_wait || job.analysis_waiting_for_quota ? (
-                      <span role="status">利用枠の回復待ち</span>
-                    ) : processingHere ? (
-                      <span>処理中</span>
-                    ) : waitingForBrowser && running ? (
-                      <span>ブラウザ処理の状態を確認中</span>
-                    ) : running &&
-                      (job.state === "queued" ||
-                        (interruptible && job.state === "completed")) ? (
-                      <span>待機中</span>
-                    ) : running ? (
-                      <span>処理中</span>
-                    ) : null}
-                    {interrupted && !canResume(job) && (
-                      <span>現在の組織設定ではこの処理を再開できません。</span>
-                    )}
-                    {interrupted &&
-                      canResume(job) &&
-                      needsStandard(job) &&
-                      capability === "unavailable" && (
-                        <span>この環境ではブラウザ（高速）を利用できません。</span>
-                      )}
-                    {empty ? (
-                      <span>
-                        発話区間が見つかりませんでした。素材は生成されていません。
-                      </span>
-                    ) : null}
-                  </div>
-                  {failure && (
-                    <ErrorState
-                      title={`${failure.label}に失敗しました`}
-                      message={failure.message}
-                    />
-                  )}
-                  <div className="upload-progress-actions">
-                    {job.output_folder_id && (
-                      <Link
-                        to={`/organizations/${organizationId}/drive/folder/${job.output_folder_id}`}
-                      >
-                        生成先を開く
-                      </Link>
-                    )}
-                    {interruptible && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={changingRun}
-                        onClick={() => setPauseId(job.id)}
-                      >
-                        中断
-                      </Button>
-                    )}
-                    {interrupted &&
-                      canResume(job) &&
-                      needsStandard(job) &&
-                      capability === "unavailable" && (
-                        <label className="field">
-                          <span>再開時のモデル</span>
-                          <select
-                            value={
-                              resumeModels[job.id] ??
-                              (job.processing_options?.model === "large"
-                                ? "auto"
-                                : (job.processing_options?.model ?? "auto"))
-                            }
-                            onChange={(event) => {
-                              const model = audioModel.parse(event.target.value);
-                              setResumeModels((before) => ({
-                                ...before,
-                                [job.id]: model,
-                              }));
-                            }}
-                          >
-                            <option value="auto">自動</option>
-                            <option value="small">小</option>
-                            <option value="medium">中</option>
-                          </select>
-                        </label>
-                      )}
-                    {interrupted && canResume(job) && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={changingRun || capability === "checking"}
-                        onClick={() => void resume([job]).catch(() => {})}
-                      >
-                        {needsStandard(job) ? "ブラウザ（標準）で再開" : "処理を再開"}
-                      </Button>
-                    )}
-                    {interrupted && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={changingRun}
-                        onClick={() =>
-                          void transition({ ids: [job.id], action: "end" }).catch(
-                            () => {},
-                          )
-                        }
-                      >
-                        処理を終了
-                      </Button>
-                    )}
-                    {failure?.retryable &&
-                      !interrupted &&
-                      !ended &&
-                      !unmanaged &&
-                      (!localFailures[job.id] ||
-                        job.browser_run_state !== "active") && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => retry(job)}
-                        >
-                          {`${failure.label}を再試行`}
-                        </Button>
-                      )}
-                  </div>
-                  <AudioSteps
-                    job={job}
-                    running={running}
-                    actual={actualModes[job.id]}
-                  />
-                  {hasTimeline && (
-                    <AudioTranscriptionTimeline
-                      organizationId={organizationId}
-                      actor={actor}
-                      job={job}
-                      activeSegmentId={
-                        activeSegment?.jobId === job.id
-                          ? activeSegment.segmentId
-                          : undefined
-                      }
-                    />
-                  )}
-                  {job.processing_options?.transcription !== "none" &&
-                    job.processing_options?.gemini &&
-                    !!job.generated_count && (
-                      <p className="audio-organizing-naming">
-                        自動命名 {job.naming_count ?? 0} / {job.generated_count} 件
-                      </p>
-                    )}
-                  {!failure && (job.quota_wait || job.analysis_waiting_for_quota) && (
-                    <p role="status" className="audio-organizing-naming">
-                      AIの利用枠が上限に達したため待機しています。
-                      {job.quota_wait
-                        ? `${quotaResumeLabel(job.quota_wait.resumes_at)}ごろに`
-                        : "利用枠が回復すると"}
-                      自動で再開します。完了した工程と作成済みの素材はそのまま残ります。
-                    </p>
-                  )}
-                  {!failure &&
-                    job.processing_options?.transcription !== "none" &&
-                    job.collection_review?.state === "waiting" &&
-                    (job.collection_review.error_code === "retry_scheduled" ||
-                      job.collection_review.error_code === "provider_rpm_limit") && (
-                      <p role="status" className="audio-organizing-naming">
-                        しばらく待ってから{reviewLabel}を自動で再試行します。
-                      </p>
-                    )}
-                  {!failure &&
-                    job.processing_options?.transcription !== "none" &&
-                    (job.collection_review?.state === "running" ||
-                      job.collection_review?.state === "applying") && (
-                      <p role="status" className="audio-organizing-naming">
-                        {job.collection_review.state === "applying"
-                          ? "素材群の補正結果を反映しています。"
-                          : job.processing_options?.collection_pipeline === "two_stage"
-                            ? (job.collection_review.syntax_count ?? 0) <
-                              (job.generated_count ?? 0)
-                              ? "素材群全体の文脈を参照して構文を補正しています。"
-                              : "素材群の内容を整理し、フォルダと素材を命名しています。"
-                            : "素材群全体の表記と命名を補正しています。"}
-                      </p>
-                    )}
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      ) : (
-        <>
-          <div>
-            <h2>AI素材整理の進捗</h2>
-            <span>{summary}</span>
-          </div>
-          <div className="upload-progress-actions">
+      <div className="upload-progress-header">
+        <div className="upload-progress-summary">
+          <h2>AI素材整理の進捗</h2>
+          <span>{summary}</span>
+          <span
+            className="upload-progress-breakdown"
+            role="status"
+            title={[...breakdown, detecting].filter(Boolean).join("・")}
+          >
+            {[...breakdown, detecting].filter(Boolean).join("・")}
+          </span>
+        </div>
+        <div className="upload-progress-actions">
+          {expanded && resumable.length > 1 && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={changingRun || capability === "checking"}
+              onClick={() => void resume(resumable).catch(() => {})}
+            >
+              {resumable.some(needsStandard)
+                ? "未完了を一括再開（必要に応じ標準）"
+                : "未完了を一括再開"}
+            </Button>
+          )}
+          {!expanded && (
             <Button
               type="button"
               variant="secondary"
@@ -515,10 +594,61 @@ export function AudioOrganizingProgress({
             >
               詳細を表示
             </Button>
-            <Button type="button" variant="ghost" onClick={close}>
-              閉じる
-            </Button>
-          </div>
+          )}
+          <Button type="button" variant="ghost" onClick={close}>
+            閉じる
+          </Button>
+        </div>
+        <div className="progress-bar upload-progress-bar" aria-hidden="true">
+          <span style={{ width: `${percent}%` }} />
+        </div>
+      </div>
+      {expanded && (
+        <>
+          {active.length + uploads.length + pendingItems.length > 0 && (
+            <ul className="upload-progress-list" aria-label="処理中・要対応のファイル">
+              {uploads.map((upload) => (
+                <ProgressRow
+                  key={`upload-${upload.id}`}
+                  name={upload.fileName}
+                  status={uploadLabels[upload.status] ?? "アップロード中"}
+                  tone={
+                    upload.status === "failed"
+                      ? "failed"
+                      : upload.status === "queued"
+                        ? "waiting"
+                        : "running"
+                  }
+                />
+              ))}
+              {pendingItems.map((item) => (
+                <ProgressRow
+                  key={`pending-${item.id}`}
+                  name={item.name}
+                  status="分割の準備中"
+                  tone="waiting"
+                />
+              ))}
+              {active.map(jobRow)}
+            </ul>
+          )}
+          {done.length > 0 && (
+            <div className="upload-progress-done">
+              <Button
+                type="button"
+                variant="ghost"
+                aria-expanded={showDone}
+                onClick={() => setShowDone((value) => !value)}
+              >
+                {`完了 ${done.length} 件を${showDone ? "隠す" : "表示"}`}
+              </Button>
+              {showDone && (
+                <ul className="upload-progress-list" aria-label="完了したファイル">
+                  {done.map(jobRow)}
+                </ul>
+              )}
+            </div>
+          )}
         </>
       )}
       <ConfirmDialog

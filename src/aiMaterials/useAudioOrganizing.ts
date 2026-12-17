@@ -351,6 +351,19 @@ export function useAudioOrganizing(
           (item) => !visibleJobs.some(({ source_id }) => source_id === item.id),
         )
       : [];
+  // 進捗を開き直したときに表示するジョブ。閉じた確定済みの失敗は含めない。
+  const reopenable = useCallback(
+    (job: AudioJob) =>
+      audioJobActive(job) ||
+      job.browser_run_state === "interrupted" ||
+      (!!audioJobFailure(job, localFailures[job.id]) &&
+        !(confirmedFailure(job) && dismissed.has(job.id))),
+    [localFailures, dismissed],
+  );
+  // 開き直しても表示するジョブが無いなら、進捗を表示するボタンは出さない。
+  const hasHiddenProgress = (jobs.data ?? []).some(
+    (job) => !progressJobs.ids.has(job.id) && reopenable(job),
+  );
   const beginProgress = useCallback(() => {
     setVisibility("expanded");
     setProgressJobs({
@@ -358,19 +371,9 @@ export function useAudioOrganizing(
       actor,
       snapshot: jobs.data,
       hiddenInterruptedIds: new Set(),
-      ids: new Set(
-        (jobs.data ?? [])
-          .filter(
-            (job) =>
-              audioJobActive(job) ||
-              job.browser_run_state === "interrupted" ||
-              (!!audioJobFailure(job, localFailures[job.id]) &&
-                !(confirmedFailure(job) && dismissed.has(job.id))),
-          )
-          .map(({ id }) => id),
-      ),
+      ids: new Set((jobs.data ?? []).filter(reopenable).map(({ id }) => id)),
     });
-  }, [org, actor, jobs.data, localFailures, dismissed]);
+  }, [org, actor, jobs.data, reopenable]);
 
   const start = useMutation({
     mutationFn: async ({
@@ -1025,7 +1028,7 @@ export function useAudioOrganizing(
     setVisibility,
     showProgress: beginProgress,
     dismissInactive,
-    hasHiddenInterruptedJobs: progressJobs.hiddenInterruptedIds.size > 0,
+    hasHiddenProgress,
     actor,
     activeSegment,
     localFailures,
