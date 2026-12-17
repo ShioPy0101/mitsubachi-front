@@ -41,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   fetchDriveAudioAnalyses: vi.fn(),
   requestDriveAudioAnalysis: vi.fn(),
   retryAudioCollection: vi.fn(),
+  cancelAudioQuotaWait: vi.fn(),
+  retryAudioTranscription: vi.fn(),
   transitionBrowserRun: vi.fn(),
   fetchDriveItem: vi.fn(),
   fetchTrash: vi.fn(),
@@ -110,6 +112,8 @@ vi.mock("../aiMaterials/audioJobs", async (original) => ({
   queueAudioJobs: mocks.queueAudioJobs,
   completeBrowserVad: mocks.completeBrowserVad,
   retryAudioCollection: mocks.retryAudioCollection,
+  cancelAudioQuotaWait: mocks.cancelAudioQuotaWait,
+  retryAudioTranscription: mocks.retryAudioTranscription,
   transitionBrowserRun: mocks.transitionBrowserRun,
 }));
 
@@ -2438,6 +2442,39 @@ describe("DrivePage drag and drop upload", () => {
     ).toBeInTheDocument();
     expect(within(panel).queryByText(/Gemini|RPM|TPM|RPD/)).not.toBeInTheDocument();
     expect(within(panel).queryByText("失敗")).not.toBeInTheDocument();
+
+    // 待機を取り消すと、失敗ではなく「取り消し」になり、再開できる。
+    mocks.cancelAudioQuotaWait.mockResolvedValue(undefined);
+    mocks.retryAudioTranscription.mockResolvedValue(undefined);
+    mocks.fetchAudioJobs.mockResolvedValue([
+      {
+        id: 192,
+        source_id: 91,
+        source_name: "命名待ちの音声",
+        state: "completed",
+        output_folder_id: 40,
+        processing_options: options,
+        generated_count: 2,
+        transcribed_count: 2,
+        naming_count: 1,
+        failed_count: 1,
+        analysis_running: false,
+        quota_wait: null,
+        quota_wait_cancelled: true,
+        transcription_retryable: true,
+      },
+    ]);
+    fireEvent.click(within(panel).getByRole("button", { name: "待機を取り消す" }));
+    await waitFor(() =>
+      expect(mocks.cancelAudioQuotaWait).toHaveBeenCalledWith(13, 192),
+    );
+    expect(await within(panel).findByText("取り消し")).toBeVisible();
+    expect(within(panel).getByText(/利用枠の回復待ちを取り消しました/)).toBeVisible();
+    expect(within(panel).queryByText("失敗")).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "再開" }));
+    await waitFor(() =>
+      expect(mocks.retryAudioTranscription).toHaveBeenCalledWith(13, 192),
+    );
   });
 
   it("restores the persisted failure after reload without marking its hidden steps active", async () => {

@@ -232,6 +232,8 @@ export function AudioOrganizingProgress({
     dismissInactive,
     localFailures,
     retry,
+    cancelQuotaWait,
+    cancellingQuotaWait,
     busy,
     actor,
     activeSegment,
@@ -295,12 +297,14 @@ export function AudioOrganizingProgress({
           (unmanaged ? "ブラウザ処理の実行状態を取得できませんでした。" : undefined),
       );
       const running = !failure && audioJobActive(job);
+      const cancelled = !failure && !running && !!job.quota_wait_cancelled;
       const finished =
         !running &&
         !failure &&
+        !cancelled &&
         job.state === "completed" &&
         job.browser_run_state !== "interrupted";
-      return { job, failure, unmanaged, running, finished };
+      return { job, failure, unmanaged, running, cancelled, finished };
     });
   const done = entries.filter(({ finished }) => finished);
   const active = entries.filter(({ finished }) => !finished);
@@ -317,6 +321,7 @@ export function AudioOrganizingProgress({
     interrupted: entries.filter(
       ({ job, failure }) => !failure && job.browser_run_state === "interrupted",
     ).length,
+    cancelled: entries.filter(({ cancelled }) => cancelled).length,
     failed:
       entries.filter(({ failure }) => !!failure).length +
       uploads.filter(({ status }) => status === "failed").length,
@@ -333,6 +338,7 @@ export function AudioOrganizingProgress({
     counts.running && `処理中 ${counts.running}`,
     counts.quota && `利用枠待ち ${counts.quota}`,
     counts.interrupted && `中断 ${counts.interrupted}`,
+    counts.cancelled && `取り消し ${counts.cancelled}`,
     counts.failed && `失敗 ${counts.failed}`,
   ].filter(Boolean);
   // 完了・失敗を片付け、処理中が残る場合は1行に畳む。残らなければパネルごと消え、
@@ -353,7 +359,13 @@ export function AudioOrganizingProgress({
   // 1件だけのときは詳細（波形など）を最初から開く。件数が増えても開閉は変えない。
   const isOpen = (id: number) => opened[id] ?? (jobs.length === 1 && total === 1);
 
-  const jobRow = ({ job, running, failure, unmanaged }: (typeof entries)[number]) => {
+  const jobRow = ({
+    job,
+    running,
+    failure,
+    unmanaged,
+    cancelled,
+  }: (typeof entries)[number]) => {
     const interrupted = job.browser_run_state === "interrupted";
     const ended = job.browser_run_state === "ended";
     const interruptible = interruptibleIds.includes(job.id);
@@ -377,23 +389,25 @@ export function AudioOrganizingProgress({
     const steps = audioStepStates(job, running, actualModes[job.id]);
     const [status, tone]: [string, Tone] = failure
       ? ["失敗", "failed"]
-      : interrupted
-        ? ["中断中", "attention"]
-        : ended
-          ? ["終了", "idle"]
-          : quotaWaiting
-            ? ["利用枠の回復待ち", "waiting"]
-            : processingHere
-              ? ["処理中", "running"]
-              : waitingForBrowser && running
-                ? ["ブラウザ処理の状態を確認中", "waiting"]
-                : running &&
-                    (job.state === "queued" ||
-                      (interruptible && job.state === "completed"))
-                  ? ["待機中", "waiting"]
-                  : running
-                    ? ["処理中", "running"]
-                    : ["完了", "done"];
+      : cancelled
+        ? ["取り消し", "idle"]
+        : interrupted
+          ? ["中断中", "attention"]
+          : ended
+            ? ["終了", "idle"]
+            : quotaWaiting
+              ? ["利用枠の回復待ち", "waiting"]
+              : processingHere
+                ? ["処理中", "running"]
+                : waitingForBrowser && running
+                  ? ["ブラウザ処理の状態を確認中", "waiting"]
+                  : running &&
+                      (job.state === "queued" ||
+                        (interruptible && job.state === "completed"))
+                    ? ["待機中", "waiting"]
+                    : running
+                      ? ["処理中", "running"]
+                      : ["完了", "done"];
     const reviewMessage =
       job.processing_options?.transcription === "none"
         ? undefined
@@ -433,9 +447,11 @@ export function AudioOrganizingProgress({
           ? "この環境ではブラウザ（高速）を利用できません。"
           : empty
             ? "発話区間が見つかりませんでした。素材は生成されていません。"
-            : quotaWaiting
-              ? quotaMessage
-              : (reviewMessage ?? naming);
+            : cancelled
+              ? "利用枠の回復待ちを取り消しました。完了した工程と作成済みの素材はそのまま残ります。再開すると続きから処理します。"
+              : quotaWaiting
+                ? quotaMessage
+                : (reviewMessage ?? naming);
     const actions = (
       <>
         {job.output_folder_id && (
@@ -499,6 +515,26 @@ export function AudioOrganizingProgress({
             }
           >
             処理を終了
+          </Button>
+        )}
+        {quotaWaiting && !failure && !interrupted && !ended && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={cancellingQuotaWait}
+            onClick={() => cancelQuotaWait(job)}
+          >
+            待機を取り消す
+          </Button>
+        )}
+        {cancelled && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => retry(job)}
+          >
+            再開
           </Button>
         )}
         {failure?.retryable &&
