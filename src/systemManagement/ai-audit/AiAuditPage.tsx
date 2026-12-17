@@ -55,6 +55,7 @@ const events: Record<string, string> = {
   retry_scheduled: "再試行待ち",
   quota_wait: "利用枠の回復待ち",
   quota_waiting: "利用枠の回復待ち",
+  quota_wait_cancelled: "利用枠待ちを取り消し",
   interrupted: "異常中断",
   usage_rejected: "使用量上限で拒否",
   settings_updated: "設定変更",
@@ -65,6 +66,7 @@ const operations: Record<string, string> = {
   browser_transcription: "ブラウザ文字起こし",
   summary: "クラウド補正・要約",
   collection_review: "全体補正",
+  quota_wait: "利用枠待ち",
   tenant_settings: "組織設定",
   gateway_settings: "AI Gateway設定",
   devkit_gateway_settings: "開発用Gateway設定",
@@ -139,6 +141,8 @@ const failureReasons: Record<string, string> = {
   review_prerequisite_failed:
     "文字起こしまたは要約が失敗したため全体補正を実行できませんでした",
   review_stale: "補正後に素材が変更されたため、古い結果を反映しませんでした",
+  review_cancelled: "利用枠の回復待ちを取り消しました（失敗ではありません）",
+  quota_wait_cancelled: "利用枠の回復待ちを取り消しました（失敗ではありません）",
   review_stalled: "待機理由がないまま30分以上進展がなかったため全体補正を止めました",
   ambiguous_transcription:
     "時刻のない文字をどの素材に含めるか決められないため、文字起こしをやり直します",

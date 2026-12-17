@@ -231,3 +231,47 @@ it("switches to requests, showing how many uploads one request combined", async 
     "/api/v1/system_admin/ai_collection_board?view=requests",
   );
 });
+
+it("cancels a quota wait from its card and reloads the board", async () => {
+  const calls: string[] = [];
+  vi.mocked(apiRequest).mockImplementation((path, options) => {
+    calls.push(`${options?.method ?? "GET"} ${path}`);
+    if (options?.method === "POST") return Promise.resolve({ data: {} });
+    return Promise.resolve({
+      data: {
+        view: "files",
+        generated_at: "2026-12-16T01:00:00Z",
+        quota,
+        lanes: {
+          quota_wait: [
+            card(2, "quota_wait", {
+              error_code: "quota_waiting",
+              next_attempt_at: "2026-12-17T00:00:00Z",
+            }),
+          ],
+          retry_wait: [
+            card(6, "retry_wait", {
+              error_code: "retry_scheduled",
+              next_attempt_at: "2026-12-16T01:01:00Z",
+            }),
+          ],
+        },
+        finished: [],
+      },
+    });
+  });
+  renderPage();
+
+  const button = await screen.findByRole("button", { name: "待機を取り消す" });
+  // 再試行待ちのカードには出さない。
+  expect(screen.getAllByRole("button", { name: "待機を取り消す" })).toHaveLength(1);
+  await userEvent.click(button);
+  await vi.waitFor(() =>
+    expect(calls).toContain(
+      "POST /api/v1/system_admin/ai_collection_board/jobs/2/cancel_quota_wait",
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(calls.filter((call) => call.startsWith("GET")).length).toBeGreaterThan(1),
+  );
+});
