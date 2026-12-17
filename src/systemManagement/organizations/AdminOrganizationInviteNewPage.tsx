@@ -87,6 +87,9 @@ export function AdminOrganizationInviteNewPage() {
 
 function InviteResult({ invite }: { invite: OrganizationInvite }) {
   const toast = useToast();
+  const url = new URL("/sign-up", window.location.origin);
+  url.searchParams.set("invite", invite.code);
+  const inviteUrl = url.toString();
   return (
     <section className="system-admin-panel" aria-labelledby="invite-result-title">
       <h3 id="invite-result-title">発行結果</h3>
@@ -108,6 +111,26 @@ function InviteResult({ invite }: { invite: OrganizationInvite }) {
         }}
       >
         コピー
+      </Button>
+      <label className="field">
+        <span>招待URL</span>
+        <input type="url" readOnly value={inviteUrl} />
+      </label>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => {
+          void navigator.clipboard.writeText(inviteUrl).then(
+            () => toast.show({ tone: "success", message: "招待URLをコピーしました。" }),
+            () =>
+              toast.show({
+                tone: "danger",
+                message: "招待URL欄から手動でコピーしてください。",
+              }),
+          );
+        }}
+      >
+        招待URLをコピー
       </Button>
     </section>
   );
