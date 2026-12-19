@@ -32,7 +32,9 @@ import {
   type BrowserTranscriptionAttempt,
 } from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
-import { fallbackAudioLimits } from "./audioLimits";
+import { fallbackAudioLimits, formatAudioBytes } from "./audioLimits";
+import { fileSha256 } from "./sourceRange";
+import { stageDriveItem, type StagedFile } from "./sourceStaging";
 import { detectBrowserSpeech, type VadLimits } from "./browserVad";
 import { audioJobFailure, canRetryAudioError } from "./audioJobFailure";
 import {
@@ -404,11 +406,13 @@ export function useAudioOrganizing(
             run.mode === "fast")
             ? crypto.randomUUID()
             : undefined;
+        const namingOnly = run?.output === "rename";
         const request: AudioRunRequest | undefined = run && {
           scope: run.scope,
           mode: run.mode,
           model: run.model,
-          routing: run.destination === "auto",
+          routing: !namingOnly && run.destination === "auto",
+          ...(namingOnly ? { naming_only: true as const } : {}),
         };
         const submission = crypto.randomUUID();
         const submitted = await browserStep(
@@ -418,7 +422,8 @@ export function useAudioOrganizing(
             queueAudioJobs(
               org,
               items.map(({ id }) => id),
-              destination,
+              // 命名のみは元ファイルをその場で改名するので、保存先を送らない。
+              namingOnly ? null : destination,
               submission,
               undefined,
               true,
@@ -630,106 +635,157 @@ export function useAudioOrganizing(
       );
     signal.throwIfAborted();
     session.current ??= new BrowserTranscriptionSession();
-    for (const [index, { id, drive_item_id, analysis }] of segments.data.entries()) {
-      if (analysis?.transcription_state === "succeeded") continue;
-      signal.throwIfAborted();
-      setActiveSegment({ jobId: job.id, segmentId: id });
-      const diagnostics = {
-        jobId: job.id,
-        fileId: drive_item_id,
-        segmentNumber: index + 1,
-      };
-      let attempt: BrowserTranscriptionAttempt | undefined;
-      let saving = false;
-      try {
-        const output = await browserStep(signal, browserPhaseTimeout, (stepSignal) =>
-          transcribeInBrowser(
-            organization,
-            drive_item_id,
-            "ja",
-            stepSignal,
-            undefined,
-            {
-              ...diagnostics,
-              mode: job.processing_options?.mode,
-              model: job.processing_options?.model,
-              session: session.current,
-              onAttempt: (method) => {
-                attempt = method;
-                setActualModes((previous) => ({
-                  ...previous,
-                  [job.id]: {
-                    mode: method.startsWith("wasm") ? "standard" : "fast",
-                    model:
-                      method === "webgpu-turbo"
-                        ? "large"
-                        : method.endsWith("tiny")
-                          ? "small"
-                          : "medium",
-                  },
-                }));
+    // 命名のみの区間は元ファイルの範囲。元ファイルを端末に一度だけ保存して、範囲ごとに読む。
+    let source: (StagedFile & { sha256: string }) | undefined;
+    try {
+      for (const [
+        index,
+        { id, drive_item_id, start_ms, end_ms, analysis },
+      ] of segments.data.entries()) {
+        if (analysis?.transcription_state === "succeeded") continue;
+        if (job.processing_options?.naming_only && !source) {
+          source = await stageSource(organization, drive_item_id, signal);
+        }
+        signal.throwIfAborted();
+        setActiveSegment({ jobId: job.id, segmentId: id });
+        const diagnostics = {
+          jobId: job.id,
+          fileId: drive_item_id,
+          segmentNumber: index + 1,
+        };
+        let attempt: BrowserTranscriptionAttempt | undefined;
+        let saving = false;
+        try {
+          const output = await browserStep(signal, browserPhaseTimeout, (stepSignal) =>
+            transcribeInBrowser(
+              organization,
+              drive_item_id,
+              "ja",
+              stepSignal,
+              undefined,
+              {
+                ...diagnostics,
+                mode: job.processing_options?.mode,
+                model: job.processing_options?.model,
+                session: session.current,
+                range: source && {
+                  file: source.file,
+                  sha256: source.sha256,
+                  startMs: start_ms,
+                  endMs: end_ms,
+                },
+                onAttempt: (method) => {
+                  attempt = method;
+                  setActualModes((previous) => ({
+                    ...previous,
+                    [job.id]: {
+                      mode: method.startsWith("wasm") ? "standard" : "fast",
+                      model:
+                        method === "webgpu-turbo"
+                          ? "large"
+                          : method.endsWith("tiny")
+                            ? "small"
+                            : "medium",
+                    },
+                  }));
+                },
               },
-            },
-          ),
-        );
-        saving = true;
-        traceBrowserTranscription("saving", { ...diagnostics, attempt });
-        const saved = await browserStep(signal, browserRequestTimeout, (stepSignal) =>
-          requestDriveAudioAnalysis(
-            organization,
-            job.id,
-            {
-              ...output,
-              segment_id: id,
-              operation: "browser_transcription",
-              ...(leases.current.has(job.id)
-                ? { browser_lease: leases.current.get(job.id) }
-                : {}),
-            },
-            stepSignal,
-          ),
-        );
-        signal.throwIfAborted();
-        if (saved.transcription_state !== "succeeded")
-          throw new Error("サーバーで文字起こし結果の保存を確認できませんでした。");
-        client.setQueryData<typeof segments>(
-          analysisKey,
-          (current) =>
-            current && {
-              ...current,
-              data: current.data.map((segment) =>
-                segment.id === id ? { ...segment, analysis: saved } : segment,
-              ),
-            },
-        );
-        traceBrowserTranscription("saved", { ...diagnostics, attempt });
-        setActiveSegment(undefined);
-      } catch (error) {
-        signal.throwIfAborted();
-        const failure: BrowserRunFailure =
-          error instanceof BrowserTranscriptionError
-            ? error.failure
-            : {
-                stage: saving ? "save" : "inference",
-                code:
-                  error instanceof BrowserStepTimeout
-                    ? "deadline"
-                    : saving
-                      ? "request_failed"
-                      : "inference_error",
-                attempt,
-              };
-        traceBrowserTranscription("segment_failed", {
-          ...diagnostics,
-          attempt: failure.attempt,
-          phase: failure.stage,
-          code: failure.code,
-        });
-        throw new BrowserTranscriptionError(
-          error instanceof Error ? error.message : "端末の文字起こしに失敗しました。",
-          { ...failure, segment_id: id },
-        );
+            ),
+          );
+          saving = true;
+          traceBrowserTranscription("saving", { ...diagnostics, attempt });
+          const saved = await browserStep(signal, browserRequestTimeout, (stepSignal) =>
+            requestDriveAudioAnalysis(
+              organization,
+              job.id,
+              {
+                ...output,
+                segment_id: id,
+                operation: "browser_transcription",
+                ...(leases.current.has(job.id)
+                  ? { browser_lease: leases.current.get(job.id) }
+                  : {}),
+              },
+              stepSignal,
+            ),
+          );
+          signal.throwIfAborted();
+          if (saved.transcription_state !== "succeeded")
+            throw new Error("サーバーで文字起こし結果の保存を確認できませんでした。");
+          client.setQueryData<typeof segments>(
+            analysisKey,
+            (current) =>
+              current && {
+                ...current,
+                data: current.data.map((segment) =>
+                  segment.id === id ? { ...segment, analysis: saved } : segment,
+                ),
+              },
+          );
+          traceBrowserTranscription("saved", { ...diagnostics, attempt });
+          setActiveSegment(undefined);
+        } catch (error) {
+          signal.throwIfAborted();
+          const failure: BrowserRunFailure =
+            error instanceof BrowserTranscriptionError
+              ? error.failure
+              : {
+                  stage: saving ? "save" : "inference",
+                  code:
+                    error instanceof BrowserStepTimeout
+                      ? "deadline"
+                      : saving
+                        ? "request_failed"
+                        : "inference_error",
+                  attempt,
+                };
+          traceBrowserTranscription("segment_failed", {
+            ...diagnostics,
+            attempt: failure.attempt,
+            phase: failure.stage,
+            code: failure.code,
+          });
+          throw new BrowserTranscriptionError(
+            error instanceof Error ? error.message : "端末の文字起こしに失敗しました。",
+            { ...failure, segment_id: id },
+          );
+        }
       }
+    } finally {
+      // 一時保存した元ファイルの削除完了は、結果の保存条件にしない。
+      source?.remove();
+    }
+  };
+
+  const stageSource = async (
+    organization: number,
+    itemId: number,
+    signal: AbortSignal,
+  ) => {
+    const staged = await stageDriveItem(
+      organization,
+      itemId,
+      signal,
+      limits.max_source_bytes,
+      `音声素材は${formatAudioBytes(limits.max_source_bytes)}までです。`,
+      () =>
+        new BrowserTranscriptionError("元の音声の取得が進行しませんでした。", {
+          stage: "audio",
+          code: "no_progress",
+        }),
+    ).catch((error: unknown) => {
+      signal.throwIfAborted();
+      if (error instanceof BrowserTranscriptionError) throw error;
+      throw new BrowserTranscriptionError(
+        error instanceof Error ? error.message : "元の音声を読み込めませんでした。",
+        { stage: "audio", code: "audio_error" },
+      );
+    });
+    try {
+      return { ...staged, sha256: await fileSha256(staged.file, signal) };
+    } catch (error) {
+      staged.remove();
+      throw error;
     }
   };
 

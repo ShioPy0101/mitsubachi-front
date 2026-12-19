@@ -38,6 +38,7 @@ const jobSchema = z.object({
       collection_pipeline: z.literal("two_stage").optional(),
       mode: audioMode.optional(),
       model: audioModel.optional(),
+      naming_only: z.boolean().optional(),
     })
     .nullish(),
   split_stage: z.enum(["detecting", "generating"]).nullish(),
@@ -192,6 +193,7 @@ export type AudioRunRequest = {
   mode: z.infer<typeof audioMode> | null;
   model: z.infer<typeof audioModel> | null;
   routing: boolean;
+  naming_only?: true;
 };
 
 export async function transitionBrowserRun(
