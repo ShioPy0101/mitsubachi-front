@@ -51,7 +51,7 @@ export function AdminUserDetailPage() {
             <DetailList
               items={[
                 { label: "ID", value: user.id },
-                { label: "メールアドレス", value: "表示しません" },
+                { label: "メールアドレス", value: user.email ?? "表示できません" },
                 { label: "表示名", value: user.display_name ?? user.name },
                 {
                   label: "システム権限",
@@ -77,7 +77,7 @@ export function AdminUserDetailPage() {
             <ConfirmDialog
               open={confirmOpen}
               title={user.suspended ? "停止解除" : "ユーザー停止"}
-              message={`${user.display_name ?? user.name ?? `ユーザー #${user.id}`} のアカウント全体の状態を変更しますか？`}
+              message={`${user.email ?? user.display_name ?? user.name ?? `ユーザー #${user.id}`} のアカウント全体の状態を変更しますか？`}
               confirmLabel={user.suspended ? "停止解除" : "停止"}
               danger={!user.suspended}
               loading={mutation.isPending}

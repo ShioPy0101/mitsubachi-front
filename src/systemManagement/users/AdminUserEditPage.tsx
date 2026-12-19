@@ -36,9 +36,15 @@ export function AdminUserEditPage() {
           <UserEditForm
             user={user}
             isSaving={mutation.isPending}
-            onSave={(form) =>
-              mutation.mutate({ id, ...form, email: form.email.trim() || undefined })
-            }
+            onSave={(form) => {
+              // 未変更・空欄のメールは送らず、表示できない場合も意図しない変更を防ぐ。
+              const email = form.email.trim();
+              mutation.mutate({
+                id,
+                ...form,
+                email: email && email !== (user.email ?? "") ? email : undefined,
+              });
+            }}
           />
         )}
       </QueryState>
@@ -65,7 +71,7 @@ function UserEditForm({
     role: "member" | "system_admin";
   }>({
     name: user.name ?? "",
-    email: "",
+    email: user.email ?? "",
     role:
       (user.system_admin ?? user.role === "system_admin") ? "system_admin" : "member",
   });
@@ -86,7 +92,7 @@ function UserEditForm({
         />
       </label>
       <label className="field">
-        <span>新しいメールアドレス（変更する場合のみ）</span>
+        <span>メールアドレス</span>
         <input
           type="email"
           value={form.email}

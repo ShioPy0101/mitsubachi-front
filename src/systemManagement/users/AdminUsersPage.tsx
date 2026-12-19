@@ -39,9 +39,7 @@ export function AdminUsersPage() {
           },
         ]}
       />
-      <p className="field-hint">
-        メールアドレスは完全一致で検索します。登録メールアドレスは一覧に表示しません。
-      </p>
+      <p className="field-hint">メールアドレスは完全一致で検索します。</p>
       <PaginatedState query={query}>
         {(data) => (
           <div
@@ -55,6 +53,9 @@ export function AdminUsersPage() {
                 <tr>
                   <th scope="col" className="admin-table-number">
                     ID
+                  </th>
+                  <th scope="col" className="admin-table-primary">
+                    メールアドレス
                   </th>
                   <th scope="col" className="admin-table-primary">
                     表示名
@@ -74,6 +75,7 @@ export function AdminUsersPage() {
                 {data.data.map((user) => (
                   <tr key={user.id}>
                     <td className="admin-table-number">{user.id}</td>
+                    <td className="admin-table-primary">{user.email ?? "—"}</td>
                     <td className="admin-table-primary">
                       {user.display_name ?? user.name ?? `ユーザー #${user.id}`}
                     </td>
