@@ -1073,7 +1073,7 @@ tr.dragging-row .drive-item-info-action {
 }
 
 .audio-settings-dropdown {
-  width: 280px;
+  width: 304px;
   padding: var(--space-3);
 }
 
@@ -1102,9 +1102,15 @@ tr.dragging-row .drive-item-info-action {
   min-width: 0;
 }
 
+/* 表示切替を次の行へ押し出さず、空いた幅の中でチップを折り返す。 */
+.audio-run-status {
+  flex: 1 1 0;
+  min-width: 160px;
+}
+
 .audio-settings-dropdown .audio-choice-chip {
   min-height: 28px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-xs);
   overflow-wrap: normal;
