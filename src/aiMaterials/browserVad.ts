@@ -8,14 +8,16 @@ export type VadLimits = Pick<
   "max_source_bytes" | "max_source_duration_ms" | "max_segments"
 >;
 
+// schema_version 2 は同じ推論の発話フレーム（voiced_frames）を加える。素材の区間（segments）は変わらない。
 export type BrowserVadResult = {
-  schema_version: 1;
+  schema_version: 2;
   method: "browser";
   model: "silero-vad-legacy";
   duration_ms: number;
   speech_ms: number;
   segment_count: number;
   segments: [number, number][];
+  voiced_frames: string;
   source_sha256: string;
 };
 
