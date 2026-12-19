@@ -3,7 +3,8 @@ import { useState } from "react";
 import { z } from "zod";
 import { apiRequest } from "../../api/client";
 import { Button } from "../../components/Button";
-import { formatAudioBytes, formatAudioDuration } from "../../aiMaterials/audioLimits";
+import { formatAudioBytes, limitsSchema } from "../../aiMaterials/audioLimits";
+import { invalidateAllAudioPreferences } from "../../aiMaterials/audioPreferences";
 import { errorMessage } from "../components/AdminScaffold";
 import { policyKeys } from "./api";
 
@@ -11,21 +12,20 @@ export const systemSettingsPath = "/api/v1/system_admin/ai_system_settings";
 const systemSettingsKey = [...policyKeys.all, "system-settings"] as const;
 const megabyte = 1024 * 1024;
 
+const hour = 60 * 60 * 1000;
+const numericRange = z.object({ minimum: z.number().int(), maximum: z.number().int() });
 const schema = z.object({
-  data: z.object({
-    max_source_bytes: z.number().int(),
+  data: limitsSchema.extend({
     lock_version: z.number().int(),
+    compression_enabled: z.boolean(),
+    compression_threshold_db: z.number().int(),
   }),
   ranges: z.object({
-    max_source_bytes: z.object({
-      minimum: z.number().int(),
-      maximum: z.number().int(),
-    }),
-  }),
-  fixed: z.object({
-    max_sources: z.number().int(),
-    max_source_duration_ms: z.number().int(),
-    max_segments: z.number().int(),
+    max_source_bytes: numericRange,
+    max_sources: numericRange,
+    max_source_duration_ms: numericRange,
+    max_segments: numericRange,
+    compression_threshold_db: numericRange,
   }),
 });
 type SystemSettings = z.infer<typeof schema>;
@@ -39,6 +39,17 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
   const [megabytes, setMegabytes] = useState(
     String(settings.data.max_source_bytes / megabyte),
   );
+  const [sources, setSources] = useState(String(settings.data.max_sources));
+  const [hours, setHours] = useState(
+    String(settings.data.max_source_duration_ms / hour),
+  );
+  const [segments, setSegments] = useState(String(settings.data.max_segments));
+  const [compressionEnabled, setCompressionEnabled] = useState(
+    settings.data.compression_enabled,
+  );
+  const [compressionThreshold, setCompressionThreshold] = useState(
+    String(settings.data.compression_threshold_db),
+  );
   const range = settings.ranges.max_source_bytes;
   const save = useMutation({
     mutationFn: () =>
@@ -46,10 +57,20 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
         method: "PATCH",
         body: {
           max_source_bytes: Math.round(Number(megabytes) * megabyte),
+          max_sources: Number(sources),
+          max_source_duration_ms: Math.round(Number(hours) * hour),
+          max_segments: Number(segments),
+          compression_enabled: compressionEnabled,
+          compression_threshold_db: Number(compressionThreshold),
           lock_version: settings.data.lock_version,
         },
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: systemSettingsKey }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: systemSettingsKey }),
+        invalidateAllAudioPreferences(client),
+      ]);
+    },
   });
   return (
     <form
@@ -75,14 +96,67 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
           {formatAudioBytes(range.maximum)}）。変更は次の操作から使われます。
         </small>
       </label>
-      <dl className="detail-list">
-        <dt>1回に選べる音声</dt>
-        <dd>{settings.fixed.max_sources}件</dd>
-        <dt>元音声の最大の長さ</dt>
-        <dd>{formatAudioDuration(settings.fixed.max_source_duration_ms)}</dd>
-        <dt>1つの元音声から作る素材</dt>
-        <dd>{settings.fixed.max_segments}件まで</dd>
-      </dl>
+      <label className="field">
+        <span>1回に選べる音声（件）</span>
+        <input
+          type="number"
+          required
+          step={1}
+          min={settings.ranges.max_sources.minimum}
+          max={settings.ranges.max_sources.maximum}
+          value={sources}
+          onChange={(event) => setSources(event.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>元音声の最大の長さ（時間）</span>
+        <input
+          type="number"
+          required
+          step="any"
+          min={settings.ranges.max_source_duration_ms.minimum / hour}
+          max={settings.ranges.max_source_duration_ms.maximum / hour}
+          value={hours}
+          onChange={(event) => setHours(event.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>1つの元音声から作る素材の上限（件）</span>
+        <input
+          type="number"
+          required
+          step={1}
+          min={settings.ranges.max_segments.minimum}
+          max={settings.ranges.max_segments.maximum}
+          value={segments}
+          onChange={(event) => setSegments(event.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>AI認識用音声圧縮</span>
+        <select
+          value={compressionEnabled ? "enabled" : "disabled"}
+          onChange={(event) => setCompressionEnabled(event.target.value === "enabled")}
+        >
+          <option value="enabled">有効</option>
+          <option value="disabled">無効</option>
+        </select>
+      </label>
+      <label className="field">
+        <span>音声圧縮しきい値（dB）</span>
+        <input
+          type="number"
+          required
+          step={1}
+          min={settings.ranges.compression_threshold_db.minimum}
+          max={settings.ranges.compression_threshold_db.maximum}
+          value={compressionThreshold}
+          onChange={(event) => setCompressionThreshold(event.target.value)}
+        />
+        <small>
+          発話レベルからの差。無効時は追加の間・定常区間の圧縮を行いません。
+        </small>
+      </label>
       <div className="settings-actions">
         <Button type="submit" disabled={save.isPending}>
           共通設定を保存

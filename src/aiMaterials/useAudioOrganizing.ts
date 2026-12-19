@@ -580,7 +580,7 @@ export function useAudioOrganizing(
             });
             setDetecting(message);
           },
-          limits,
+          { ...limits, ...job.split_limits },
         ),
     );
     await browserStep(signal, browserRequestTimeout, (stepSignal) =>

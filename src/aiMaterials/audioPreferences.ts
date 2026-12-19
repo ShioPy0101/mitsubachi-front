@@ -21,6 +21,10 @@ const schema = z.object({
 
 const audioPreferencesKey = "organization-audio-preferences";
 
+export function invalidateAllAudioPreferences(client: QueryClient) {
+  return client.invalidateQueries({ queryKey: [audioPreferencesKey] });
+}
+
 export function invalidateAudioPreferences(
   client: QueryClient,
   organizationId: number,

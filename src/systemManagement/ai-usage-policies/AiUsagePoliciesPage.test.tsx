@@ -59,12 +59,21 @@ const list = {
 const path = "/api/v1/system_admin/ai_usage_policies";
 const settingsPath = "/api/v1/system_admin/ai_system_settings";
 const settings = {
-  data: { max_source_bytes: 150 * 1024 * 1024, lock_version: 2 },
-  ranges: { max_source_bytes: { minimum: 1024 * 1024, maximum: 500 * 1024 * 1024 } },
-  fixed: {
+  data: {
+    max_source_bytes: 150 * 1024 * 1024,
+    lock_version: 2,
     max_sources: 20,
     max_source_duration_ms: 6 * 60 * 60 * 1000,
     max_segments: 1000,
+    compression_enabled: true,
+    compression_threshold_db: 18,
+  },
+  ranges: {
+    max_source_bytes: { minimum: 1024 * 1024, maximum: 500 * 1024 * 1024 },
+    max_sources: { minimum: 1, maximum: 2 ** 31 - 1 },
+    max_source_duration_ms: { minimum: 3600000, maximum: 43200000 },
+    max_segments: { minimum: 1, maximum: 1000 },
+    compression_threshold_db: { minimum: 0, maximum: 80 },
   },
 };
 
@@ -249,20 +258,41 @@ it("filters organizations by a policy from its organization count", async () => 
   expect(screen.getByRole("link", { name: "大阪支社" })).toBeInTheDocument();
 });
 
-it("saves the maximum source size for every organization", async () => {
+it("saves all common audio limits for every organization", async () => {
   renderPage();
   const input = await screen.findByRole("spinbutton", {
     name: /元音声の最大サイズ/,
   });
   expect(input).toHaveValue(150);
-  expect(screen.getByText("6時間")).toBeInTheDocument();
-  expect(screen.getByText("1000件まで")).toBeInTheDocument();
+  const sources = screen.getByRole("spinbutton", { name: /1回に選べる音声/ });
+  const hours = screen.getByRole("spinbutton", { name: /元音声の最大の長さ/ });
+  const segments = screen.getByRole("spinbutton", { name: /素材の上限/ });
+  expect(sources).toHaveValue(20);
+  expect(hours).toHaveValue(6);
+  expect(segments).toHaveValue(1000);
+  fireEvent.change(sources, { target: { value: "25" } });
+  fireEvent.change(hours, { target: { value: "8" } });
+  fireEvent.change(segments, { target: { value: "750" } });
 
+  const compression = screen.getByRole("combobox", { name: "AI認識用音声圧縮" });
+  const threshold = screen.getByRole("spinbutton", { name: /音声圧縮しきい値/ });
+  expect(compression).toHaveValue("enabled");
+  expect(threshold).toHaveValue(18);
+  fireEvent.change(compression, { target: { value: "disabled" } });
+  fireEvent.change(threshold, { target: { value: "25" } });
   fireEvent.change(input, { target: { value: "200" } });
   fireEvent.click(screen.getByRole("button", { name: "共通設定を保存" }));
   await screen.findByText("保存しました。");
   expect(apiRequest).toHaveBeenCalledWith(settingsPath, {
     method: "PATCH",
-    body: { max_source_bytes: 200 * 1024 * 1024, lock_version: 2 },
+    body: {
+      max_source_bytes: 200 * 1024 * 1024,
+      max_sources: 25,
+      max_source_duration_ms: 8 * 3600000,
+      max_segments: 750,
+      compression_enabled: false,
+      compression_threshold_db: 25,
+      lock_version: 2,
+    },
   });
 });
