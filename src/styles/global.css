@@ -1093,6 +1093,28 @@ tr.dragging-row .drive-item-info-action {
   overflow-wrap: anywhere;
 }
 
+.audio-run-status,
+.audio-choice-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.audio-settings-dropdown .audio-choice-chip {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  overflow-wrap: normal;
+}
+
+.audio-choice-chip[aria-pressed="true"] {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
 .item-menu [role="menuitem"],
 .move-breadcrumbs button,
 .move-candidate {
@@ -2817,6 +2839,10 @@ tr.dragging-row .drive-item-info-action {
 
   .audio-upload-split > .button:first-child {
     flex: 1;
+  }
+
+  .drive-toolbar .audio-run-status {
+    grid-column: 1 / -1;
   }
 
   .drive-toolbar .view-mode-switch {

@@ -1771,6 +1771,11 @@ describe("DrivePage drag and drop upload", () => {
     const refresh = toolbar.getByRole("button", { name: "更新" });
     expect(create.parentElement?.nextElementSibling).toBe(upload.parentElement);
     expect(upload.parentElement?.nextElementSibling).toBe(refresh);
+    expect(
+      within(
+        screen.getByRole("group", { name: "AI素材アップロードの実行内容" }),
+      ).getByText("素材分割"),
+    ).toBeVisible();
     const settings = toolbar.getByRole("button", { name: "AI素材整理の設定" });
     expect(upload).toHaveClass("button-secondary");
     expect(settings).toHaveClass("button-secondary");
@@ -1839,11 +1844,30 @@ describe("DrivePage drag and drop upload", () => {
       const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
       expect(menu).toHaveStyle({ left: "175px", top: "126px" });
       expect(chevron).toHaveAttribute("aria-expanded", "true");
-      expect(within(menu).getByLabelText("処理モード")).toHaveValue("rename");
-      expect(within(menu).getByLabelText("処理範囲")).toHaveValue("full");
-      fireEvent.change(within(menu).getByLabelText("処理モード"), {
-        target: { value: "split" },
+      const status = screen.getByRole("group", {
+        name: "AI素材アップロードの実行内容",
       });
+      const statusLabels = () =>
+        Array.from(status.children, (chip) => chip.textContent);
+      expect(statusLabels()).toEqual([
+        "元ファイル維持",
+        "文字起こし",
+        "内容整理",
+        "AI命名",
+      ]);
+      const chip = (name: string) => within(menu).getByRole("button", { name });
+      expect(chip("元ファイル維持")).toHaveAttribute("aria-pressed", "true");
+      expect(chip("文字起こし（内容整理・AI命名に必要です）")).toBeDisabled();
+      expect(within(menu).queryByLabelText("生成先")).not.toBeInTheDocument();
+      fireEvent.click(chip("内容整理"));
+      expect(chip("AI命名")).toHaveAttribute("aria-pressed", "false");
+      expect(statusLabels()).toEqual(["元ファイル維持", "文字起こし"]);
+      expect(chip("文字起こし（元ファイル維持に必要です）")).toBeDisabled();
+      fireEvent.click(chip("AI命名"));
+      expect(chip("内容整理")).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(chip("素材分割"));
+      expect(statusLabels()).toEqual(["素材分割", "文字起こし", "内容整理", "AI命名"]);
+      expect(chip("文字起こし（内容整理・AI命名に必要です）")).toBeDisabled();
       expect(
         within(menu).queryByRole("option", { name: "サーバー" }),
       ).not.toBeInTheDocument();
@@ -1889,6 +1913,14 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(await screen.findByRole("button", { name: "AI素材整理の設定" }));
     const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
     expect(within(menu).getByText(/実行方式.*サーバー/)).toBeVisible();
+    expect(
+      within(menu).getByRole("button", {
+        name: "内容整理（組織の設定で利用できません）",
+      }),
+    ).toBeDisabled();
+    expect(
+      within(menu).getByText("内容整理・AI命名は組織の設定で利用できません。"),
+    ).toBeVisible();
     expect(within(menu).queryByLabelText("文字起こしモデル")).not.toBeInTheDocument();
     await act(() =>
       queryClient.setQueryData(key, {

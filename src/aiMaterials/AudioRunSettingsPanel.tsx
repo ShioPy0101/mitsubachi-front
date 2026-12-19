@@ -1,30 +1,68 @@
 import { useQuery } from "@tanstack/react-query";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { driveKeys, fetchDriveItem, fetchDriveItems } from "../drive/api";
 import { Button } from "../components/Button";
+import { StatusBadge } from "../components/StatusBadge";
 import type { AudioOrganizingOptions } from "./audioJobs";
 import {
+  audioFeatureChoices,
   audioMode,
   audioModel,
-  audioOutput,
-  audioScope,
-  audioScopes,
+  audioOutputChoices,
+  audioRunSummary,
+  featureChipLabels,
   modeLabels,
   modelLabels,
+  outputChipLabels,
+  withAudioFeature,
+  withAudioOutput,
+  type AudioChoice,
+  type AudioFeature,
+  type AudioOutput,
   type AudioRunSettings,
   type BrowserCapability,
 } from "./audioRunSettings";
 
-const outputLabels = {
-  split: "分割・整理",
-  rename: "元ファイル維持",
-};
+function ChoiceChip({
+  label,
+  choice,
+  onClick,
+}: {
+  label: string;
+  choice: AudioChoice;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      className="audio-choice-chip"
+      aria-pressed={choice.selected}
+      disabled={choice.disabled}
+      title={choice.reason}
+      onClick={onClick}
+    >
+      {choice.selected && <Check size={14} aria-hidden="true" />}
+      {label}
+      {choice.reason && <span className="visually-hidden">（{choice.reason}）</span>}
+    </Button>
+  );
+}
 
-const scopeLabels = {
-  split: "発話検出・素材分割のみ",
-  transcription: "文字起こしまで",
-  full: "構文補正・内容整理・命名まで",
-};
+export function AudioRunStatus({ settings }: { settings: AudioRunSettings }) {
+  return (
+    <div
+      className="audio-run-status"
+      role="group"
+      aria-label="AI素材アップロードの実行内容"
+    >
+      {audioRunSummary(settings).map((label) => (
+        <StatusBadge key={label}>{label}</StatusBadge>
+      ))}
+    </div>
+  );
+}
 
 export function AudioRunSettingsPanel({
   organizationId,
@@ -41,63 +79,52 @@ export function AudioRunSettingsPanel({
   settings: AudioRunSettings;
   onChange: (settings: AudioRunSettings) => void;
 }) {
-  const scopes = audioScopes(options);
   const [picking, setPicking] = useState<"folder" | "auto" | null>(null);
   const renaming = settings.output === "rename";
+  const outputs = audioOutputChoices(options, settings);
+  const features = audioFeatureChoices(options, settings);
+  const blocked = (
+    [
+      ...(outputs.rename.byPolicy ? [outputChipLabels.rename] : []),
+      ...(Object.keys(features) as AudioFeature[])
+        .filter((feature) => features[feature].byPolicy)
+        .map((feature) => featureChipLabels[feature]),
+    ] as string[]
+  ).join("・");
   return (
     <div className="audio-run-settings" role="group" aria-label="AI素材整理の実行設定">
-      {scopes.some((scope) => scope !== "split") && (
-        <label className="field">
-          <span>処理モード</span>
-          <select
-            value={renaming ? "rename" : "split"}
-            onChange={(event) => {
-              const output = audioOutput.parse(event.target.value);
+      <div className="audio-choice-group" role="group" aria-label="ファイルの扱い">
+        {(["rename", "split"] as AudioOutput[]).map((output) => (
+          <ChoiceChip
+            key={output}
+            label={outputChipLabels[output]}
+            choice={outputs[output]}
+            onClick={() => {
               setPicking(null);
-              onChange(
-                output === "rename"
-                  ? {
-                      ...settings,
-                      output,
-                      scope:
-                        settings.scope === "split"
-                          ? scopes[scopes.length - 1]
-                          : settings.scope,
-                      destination: "current",
-                    }
-                  : { ...settings, output },
+              onChange(withAudioOutput(options, settings, output));
+            }}
+          />
+        ))}
+      </div>
+      <div className="audio-choice-group" role="group" aria-label="AI処理">
+        {(Object.keys(features) as AudioFeature[]).map((feature) => (
+          <ChoiceChip
+            key={feature}
+            label={featureChipLabels[feature]}
+            choice={features[feature]}
+            onClick={() => {
+              const next = withAudioFeature(
+                settings,
+                feature,
+                !features[feature].selected,
               );
+              if (next.scope !== "full" && picking === "auto") setPicking(null);
+              onChange(next);
             }}
-          >
-            <option value="split">{outputLabels.split}</option>
-            <option value="rename">{outputLabels.rename}</option>
-          </select>
-        </label>
-      )}
-      {renaming && (
-        <small>元のファイルを分割・移動せず、処理結果を元ファイルに紐付けます。</small>
-      )}
-      {scopes.length > 1 ? (
-        <label className="field">
-          <span>処理範囲</span>
-          <select
-            value={settings.scope}
-            onChange={(event) => {
-              const scope = audioScope.parse(event.target.value);
-              if (picking === "auto" && scope !== "full") setPicking(null);
-              onChange({ ...settings, scope });
-            }}
-          >
-            {scopes.map((value) => (
-              <option key={value} value={value}>
-                {scopeLabels[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <span>{scopeLabels.split}</span>
-      )}
+          />
+        ))}
+      </div>
+      {blocked && <small>{blocked}は組織の設定で利用できません。</small>}
       {settings.scope !== "split" && settings.mode !== "server" && (
         <>
           <label className="field">

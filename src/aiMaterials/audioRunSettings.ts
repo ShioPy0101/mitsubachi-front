@@ -150,3 +150,109 @@ export function useStoredAudioRunSettings(org: number | null, actor?: number) {
     },
   };
 }
+
+export type AudioFeature = "transcription" | "organizing" | "naming";
+export type AudioChoice = {
+  selected: boolean;
+  disabled: boolean;
+  // 選べない理由。組織の設定によるものは画面に表示する。
+  reason?: string;
+  byPolicy?: boolean;
+};
+
+const policyReason = "組織の設定で利用できません";
+
+export const outputChipLabels: Record<AudioOutput, string> = {
+  rename: "元ファイル維持",
+  split: "素材分割",
+};
+export const featureChipLabels: Record<AudioFeature, string> = {
+  transcription: "文字起こし",
+  organizing: "内容整理",
+  naming: "AI命名",
+};
+
+// 通常時のステータスチップ。物理出力の有無と、実行するAI処理を並べる。
+export function audioRunSummary(settings: AudioRunSettings): string[] {
+  const output: AudioOutput = settings.output === "rename" ? "rename" : "split";
+  const labels = [outputChipLabels[output]];
+  if (settings.scope !== "split") labels.push(featureChipLabels.transcription);
+  if (settings.scope === "full")
+    labels.push(featureChipLabels.organizing, featureChipLabels.naming);
+  return labels;
+}
+
+export function audioOutputChoices(
+  options: AudioOrganizingOptions,
+  settings: AudioRunSettings,
+): Record<AudioOutput, AudioChoice> {
+  const renaming = settings.output === "rename";
+  const canTranscribe = audioScopes(options).length > 1;
+  return {
+    rename: {
+      selected: renaming,
+      disabled: !canTranscribe,
+      ...(canTranscribe ? {} : { reason: policyReason, byPolicy: true }),
+    },
+    split: { selected: !renaming, disabled: false },
+  };
+}
+
+// 構文補正・内容整理・命名は一体の処理なので、内容整理とAI命名は連動する。
+export function audioFeatureChoices(
+  options: AudioOrganizingOptions,
+  settings: AudioRunSettings,
+): Record<AudioFeature, AudioChoice> {
+  const scopes: readonly string[] = audioScopes(options);
+  const transcribing = settings.scope !== "split";
+  const full = settings.scope === "full";
+  const transcription: AudioChoice = !scopes.includes("transcription")
+    ? { selected: false, disabled: true, reason: policyReason, byPolicy: true }
+    : full
+      ? { selected: true, disabled: true, reason: "内容整理・AI命名に必要です" }
+      : settings.output === "rename"
+        ? { selected: true, disabled: true, reason: "元ファイル維持に必要です" }
+        : { selected: transcribing, disabled: false };
+  const later: AudioChoice = scopes.includes("full")
+    ? { selected: full, disabled: false }
+    : { selected: false, disabled: true, reason: policyReason, byPolicy: true };
+  return { transcription, organizing: later, naming: later };
+}
+
+export function withAudioOutput(
+  options: AudioOrganizingOptions,
+  settings: AudioRunSettings,
+  output: AudioOutput,
+): AudioRunSettings {
+  if (output === "split") return { ...settings, output: "split" };
+  const scopes = audioScopes(options);
+  return {
+    ...settings,
+    output,
+    scope: settings.scope === "split" ? scopes[scopes.length - 1] : settings.scope,
+    destination: "current",
+  };
+}
+
+export function withAudioFeature(
+  settings: AudioRunSettings,
+  feature: AudioFeature,
+  enabled: boolean,
+): AudioRunSettings {
+  const scope =
+    feature === "transcription"
+      ? enabled
+        ? "transcription"
+        : "split"
+      : enabled
+        ? "full"
+        : "transcription";
+  return {
+    ...settings,
+    scope,
+    ...(scope === "split" ? { output: "split" as const } : {}),
+    ...(scope !== "full" && settings.destination === "auto"
+      ? { destination: "current" as const }
+      : {}),
+  };
+}
