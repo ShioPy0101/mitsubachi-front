@@ -1,5 +1,9 @@
 import type { AudioMode, AudioModel } from "./audioRunSettings";
 import { decodeBrowserAudio } from "./browserAudio";
+import { decodeSourceRange } from "./sourceRange";
+
+// 素材ファイルの上限（5分）と同じ長さまでを端末で文字起こしする。
+const maxRangeMs = 300_000;
 
 export type BrowserTranscriptionLanguage = "ja" | "en";
 export type BrowserTranscriptionAttempt =
@@ -91,6 +95,8 @@ export async function transcribeInBrowser(
     session?: BrowserTranscriptionSession;
     jobId?: number;
     segmentNumber?: number;
+    // 命名のみ：区間は端末に保存した元ファイルの範囲。driveItemId は元ファイル。
+    range?: SourceRange;
   },
 ): Promise<BrowserTranscription> {
   progress("分割済み音声を読み込んでいます。");
@@ -99,11 +105,18 @@ export async function transcribeInBrowser(
     jobId: settings?.jobId,
     segmentNumber: settings?.segmentNumber,
   };
-  const { audio, checksum } = await decodeBrowserAudio(
-    organizationId,
-    { itemId: driveItemId },
-    signal,
-  ).catch((error: unknown) => {
+  const decoded = settings?.range
+    ? readRange(settings.range, signal)
+    : decodeBrowserAudio(organizationId, { itemId: driveItemId }, signal).then(
+        ({ audio, checksum }) => ({
+          samples: mixDown(audio),
+          durationMs: Math.round(audio.duration * 1000),
+          sha256: Array.from(new Uint8Array(checksum), (byte) =>
+            byte.toString(16).padStart(2, "0"),
+          ).join(""),
+        }),
+      );
+  const { samples, durationMs, sha256 } = await decoded.catch((error: unknown) => {
     signal.throwIfAborted();
     const failure = { stage: "audio", code: "audio_error" } as const;
     traceBrowserTranscription("failed", {
@@ -116,13 +129,6 @@ export async function transcribeInBrowser(
       failure,
     );
   });
-  const samples = new Float32Array(audio.length);
-  for (let index = 0; index < audio.numberOfChannels; index += 1) {
-    const channel = audio.getChannelData(index);
-    for (let sample = 0; sample < samples.length; sample += 1) {
-      samples[sample] += channel[sample] / audio.numberOfChannels;
-    }
-  }
   const result = await recognize(samples, language, signal, progress, trace, settings);
   return {
     schema_version: 1,
@@ -130,11 +136,37 @@ export async function transcribeInBrowser(
     transcription: result.transcription,
     language,
     transcription_segments: result.segments,
-    duration_ms: Math.round(audio.duration * 1000),
-    source_sha256: Array.from(new Uint8Array(checksum), (byte) =>
-      byte.toString(16).padStart(2, "0"),
-    ).join(""),
+    duration_ms: durationMs,
+    source_sha256: sha256,
   };
+}
+
+export type SourceRange = {
+  file: Blob;
+  sha256: string;
+  startMs: number;
+  endMs: number;
+};
+
+async function readRange(
+  { file, sha256, startMs, endMs }: SourceRange,
+  signal: AbortSignal,
+) {
+  if (endMs - startMs > maxRangeMs)
+    throw new Error("ブラウザで文字起こしできる区間は5分までです。");
+  const samples = await decodeSourceRange(file, startMs, endMs, signal);
+  return { samples, durationMs: endMs - startMs, sha256 };
+}
+
+function mixDown(audio: AudioBuffer) {
+  const samples = new Float32Array(audio.length);
+  for (let index = 0; index < audio.numberOfChannels; index += 1) {
+    const channel = audio.getChannelData(index);
+    for (let sample = 0; sample < samples.length; sample += 1) {
+      samples[sample] += channel[sample] / audio.numberOfChannels;
+    }
+  }
+  return samples;
 }
 
 async function recognize(

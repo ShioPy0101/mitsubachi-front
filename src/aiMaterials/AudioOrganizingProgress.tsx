@@ -40,9 +40,11 @@ function audioStepStates(
   const grouped = job.processing_options?.collection_pipeline === "two_stage";
   const syntaxDone =
     grouped && total > 0 && (job.collection_review?.syntax_count ?? 0) === total;
+  // 命名のみは素材を切り出さず、元ファイルの区間を決めるだけ。
+  const splitLabel = job.processing_options?.naming_only ? "区間確定" : labels[1];
   const stepLabels = grouped
-    ? [...labels.slice(0, 3), "構文補正", "内容整理・命名"]
-    : labels;
+    ? [labels[0], splitLabel, labels[2], "構文補正", "内容整理・命名"]
+    : [labels[0], splitLabel, ...labels.slice(2)];
   const locations = [
     job.processing_options?.detection === "browser_vad" ? "ブラウザ" : "サーバー",
     "サーバー",
@@ -421,8 +423,12 @@ export function AudioOrganizingProgress({
               ? grouped
                 ? (job.collection_review.syntax_count ?? 0) < (job.generated_count ?? 0)
                   ? "素材群全体の文脈を参照して構文を補正しています。"
-                  : "素材群の内容を整理し、フォルダと素材を命名しています。"
-                : "素材群全体の表記と命名を補正しています。"
+                  : job.processing_options?.naming_only
+                    ? "録音全体の内容を整理し、元のファイルを命名しています。"
+                    : "素材群の内容を整理し、フォルダと素材を命名しています。"
+                : job.processing_options?.naming_only
+                  ? "録音全体の表記と命名を補正しています。"
+                  : "素材群全体の表記と命名を補正しています。"
               : undefined;
     const quotaMessage = `AIの利用枠が上限に達したため待機しています。${
       job.quota_wait

@@ -5,8 +5,11 @@ import type { AudioOrganizingOptions } from "./audioJobs";
 export const audioMode = z.enum(["standard", "fast", "server"]);
 export const audioModel = z.enum(["auto", "small", "medium", "large"]);
 export const audioScope = z.enum(["split", "transcription", "full"]);
+// 分割・整理：素材を切り出して整理・命名する。命名のみ：元ファイルを分割・移動せず名前だけを変える。
+export const audioOutput = z.enum(["split", "rename"]);
 const storedSettings = z.object({
   scope: audioScope,
+  output: audioOutput.optional(),
   mode: audioMode.nullable(),
   model: audioModel.nullable(),
   destination: z.enum(["current", "folder", "auto"]),
@@ -16,6 +19,7 @@ const storedSettings = z.object({
 export type AudioRunSettings = z.infer<typeof storedSettings>;
 export type AudioMode = z.infer<typeof audioMode>;
 export type AudioModel = z.infer<typeof audioModel>;
+export type AudioOutput = z.infer<typeof audioOutput>;
 export type BrowserCapability = "checking" | "available" | "unavailable";
 
 export const modeLabels: Record<AudioMode, string> = {
@@ -93,12 +97,16 @@ export function normalizeAudioRunSettings(
           ? "standard"
           : "fast";
   }
+  // 命名のみは命名まで行うときだけ選べ、生成先を持たない。
+  const output: AudioOutput =
+    scope === "full" && saved?.output === "rename" ? "rename" : "split";
   const destination =
-    saved?.destination === "auto" && scope !== "full"
+    (saved?.destination === "auto" && scope !== "full") || output === "rename"
       ? "current"
       : (saved?.destination ?? "current");
   return {
     scope,
+    ...(output === "rename" ? { output } : {}),
     mode,
     model:
       mode === null

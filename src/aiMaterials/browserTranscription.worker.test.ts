@@ -29,6 +29,13 @@ vi.mock("./browserAudio", () => ({
     }),
 }));
 
+const decodeSourceRange = vi.hoisted(() =>
+  vi.fn((_file: Blob, start: number, end: number) =>
+    Promise.resolve(new Float32Array(((end - start) * 16_000) / 1000).fill(0.5)),
+  ),
+);
+vi.mock("./sourceRange", () => ({ decodeSourceRange }));
+
 vi.mock("@huggingface/transformers", () => ({
   env: { backends: { onnx: {} } },
   pipeline,
@@ -374,4 +381,34 @@ it("rejects an unreadable worker message without waiting for the watchdog", asyn
     failure: { stage: "worker", code: "message_error", attempt: "wasm" },
   });
   expect(terminate).toHaveBeenCalledOnce();
+});
+
+it("命名のみの区間は端末に保存した元ファイルの範囲だけを読み、元ファイルの版を返す", async () => {
+  await installWorker(undefined);
+  const recognize = vi.fn((samples: Float32Array) => {
+    expect(samples).toHaveLength(8_000);
+    expect(samples[0]).toBe(0.5);
+    return Promise.resolve(output);
+  });
+  pipeline.mockResolvedValue(Object.assign(recognize, { dispose: vi.fn() }));
+  const file = new Blob(["source"]);
+
+  const result = await transcribeInBrowser(
+    1,
+    2,
+    "ja",
+    new AbortController().signal,
+    vi.fn(),
+    {
+      range: { file, sha256: "ab".repeat(32), startMs: 61_000, endMs: 61_500 },
+    },
+  );
+
+  expect(decodeSourceRange).toHaveBeenCalledWith(
+    file,
+    61_000,
+    61_500,
+    expect.anything(),
+  );
+  expect(result).toMatchObject({ duration_ms: 500, source_sha256: "ab".repeat(32) });
 });
