@@ -67,6 +67,7 @@ const settings = {
     max_segments: 1000,
     compression_enabled: true,
     compression_threshold_db: 18,
+    audio_speed: 1.0,
   },
   ranges: {
     max_source_bytes: { minimum: 1024 * 1024, maximum: 500 * 1024 * 1024 },
@@ -74,6 +75,7 @@ const settings = {
     max_source_duration_ms: { minimum: 3600000, maximum: 43200000 },
     max_segments: { minimum: 1, maximum: 1000 },
     compression_threshold_db: { minimum: 0, maximum: 80 },
+    audio_speed: { minimum: 1, maximum: 2 },
   },
 };
 
@@ -278,6 +280,9 @@ it("saves all common audio limits for every organization", async () => {
   const threshold = screen.getByRole("spinbutton", { name: /音声圧縮しきい値/ });
   expect(compression).toHaveValue("enabled");
   expect(threshold).toHaveValue(18);
+  const speed = screen.getByRole("spinbutton", { name: /AI送信時の音声速度/ });
+  expect(speed).toHaveValue(1);
+  fireEvent.change(speed, { target: { value: "1.25" } });
   fireEvent.change(compression, { target: { value: "disabled" } });
   fireEvent.change(threshold, { target: { value: "25" } });
   fireEvent.change(input, { target: { value: "200" } });
@@ -292,6 +297,7 @@ it("saves all common audio limits for every organization", async () => {
       max_segments: 750,
       compression_enabled: false,
       compression_threshold_db: 25,
+      audio_speed: 1.25,
       lock_version: 2,
     },
   });

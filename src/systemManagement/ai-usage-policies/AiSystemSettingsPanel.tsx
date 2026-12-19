@@ -19,6 +19,7 @@ const schema = z.object({
     lock_version: z.number().int(),
     compression_enabled: z.boolean(),
     compression_threshold_db: z.number().int(),
+    audio_speed: z.number(),
   }),
   ranges: z.object({
     max_source_bytes: numericRange,
@@ -26,6 +27,7 @@ const schema = z.object({
     max_source_duration_ms: numericRange,
     max_segments: numericRange,
     compression_threshold_db: numericRange,
+    audio_speed: numericRange,
   }),
 });
 type SystemSettings = z.infer<typeof schema>;
@@ -50,6 +52,7 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
   const [compressionThreshold, setCompressionThreshold] = useState(
     String(settings.data.compression_threshold_db),
   );
+  const [audioSpeed, setAudioSpeed] = useState(String(settings.data.audio_speed));
   const range = settings.ranges.max_source_bytes;
   const save = useMutation({
     mutationFn: () =>
@@ -62,6 +65,7 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
           max_segments: Number(segments),
           compression_enabled: compressionEnabled,
           compression_threshold_db: Number(compressionThreshold),
+          audio_speed: Number(audioSpeed),
           lock_version: settings.data.lock_version,
         },
       }),
@@ -156,6 +160,18 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
         <small>
           発話レベルからの差。無効時は追加の間・定常区間の圧縮を行いません。
         </small>
+      </label>
+      <label className="field">
+        <span>AI送信時の音声速度（倍）</span>
+        <input
+          type="number"
+          required
+          step={0.01}
+          min={settings.ranges.audio_speed.minimum}
+          max={settings.ranges.audio_speed.maximum}
+          value={audioSpeed}
+          onChange={(event) => setAudioSpeed(event.target.value)}
+        />
       </label>
       <div className="settings-actions">
         <Button type="submit" disabled={save.isPending}>
