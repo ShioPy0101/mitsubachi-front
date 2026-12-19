@@ -1,11 +1,10 @@
 import { expect, it } from "vitest";
 import {
-  audioFeatureChoices,
-  audioOutputChoices,
+  audioChecks,
   audioRunSummary,
   normalizeAudioRunSettings,
-  withAudioFeature,
-  withAudioOutput,
+  withAudioCheck,
+  type AudioCheck,
   type AudioRunSettings,
 } from "./audioRunSettings";
 
@@ -64,57 +63,90 @@ it("未保存設定は元ファイル維持、旧保存設定は物理分割の�
   ).toBeUndefined();
 });
 
-it("機能チップは依存関係と組織の設定を守る", () => {
+it("未保存設定は文字起こし・内容整理だけを行い、ファイルと名前を変えない", () => {
   const settings = normalizeAudioRunSettings(options, "available");
-  expect(audioRunSummary(settings)).toEqual([
-    "元ファイル維持",
+  expect(settings).toMatchObject({ scope: "full", output: "rename", rename: false });
+  expect(audioRunSummary(settings)).toEqual(["文字起こし", "内容整理"]);
+  const checks = audioChecks(options, settings);
+  expect(
+    (Object.keys(checks) as AudioCheck[]).map((check) => [
+      check,
+      checks[check].checked,
+    ]),
+  ).toEqual([
+    ["transcription", true],
+    ["organizing", true],
+    ["split", false],
+    ["rename", false],
+  ]);
+});
+
+it("旧保存設定の全体補正は従来どおりファイル名を変える", () => {
+  const legacy = normalizeAudioRunSettings(options, "available", {
+    ...saved,
+    output: undefined,
+  });
+  expect(legacy.rename).toBe(true);
+  expect(audioRunSummary(legacy)).toEqual([
     "文字起こし",
     "内容整理",
+    "素材分割",
     "AI命名",
   ]);
-  // 元ファイル維持では文字起こしを外せない。
-  expect(audioFeatureChoices(options, settings).transcription).toMatchObject({
-    selected: true,
+});
+
+it("チェックの依存関係を守り、処理のない組み合わせを選べない", () => {
+  const apply = (settings: AudioRunSettings, check: AudioCheck, checked: boolean) =>
+    normalizeAudioRunSettings(
+      options,
+      "available",
+      withAudioCheck(settings, check, checked),
+    );
+  let settings = normalizeAudioRunSettings(options, "available");
+  // 素材を分割しなければ文字起こしは外せない。
+  expect(audioChecks(options, settings).transcription).toMatchObject({
+    checked: true,
     disabled: true,
   });
-  const split = normalizeAudioRunSettings(
-    options,
-    "available",
-    withAudioFeature(withAudioOutput(options, settings, "split"), "organizing", false),
-  );
-  expect(audioRunSummary(split)).toEqual(["素材分割", "文字起こし"]);
-  const vadOnly = normalizeAudioRunSettings(
-    options,
-    "available",
-    withAudioFeature(split, "transcription", false),
-  );
-  expect(audioRunSummary(vadOnly)).toEqual(["素材分割"]);
-  // 元ファイル維持を選ぶと必要な文字起こしが自動で入る。
-  const kept = normalizeAudioRunSettings(
-    options,
-    "available",
-    withAudioOutput(options, vadOnly, "rename"),
-  );
-  expect(audioRunSummary(kept)).toEqual([
-    "元ファイル維持",
-    "文字起こし",
-    "内容整理",
-    "AI命名",
-  ]);
+  settings = apply(settings, "rename", true);
+  expect(audioRunSummary(settings)).toEqual(["文字起こし", "内容整理", "AI命名"]);
+  // 内容整理を外すとファイル名の変更も外れ、入れ直しても戻らない。
+  settings = apply(settings, "organizing", false);
+  expect(audioChecks(options, settings).rename).toMatchObject({
+    checked: false,
+    disabled: true,
+  });
+  settings = apply(settings, "organizing", true);
+  expect(settings.rename).toBe(false);
+  settings = apply(settings, "split", true);
+  settings = apply(settings, "transcription", false);
+  expect(audioRunSummary(settings)).toEqual(["素材分割"]);
+  const checks = audioChecks(options, settings);
+  expect(checks.split).toMatchObject({ checked: true, disabled: true });
+  expect(checks.organizing).toMatchObject({ checked: false, disabled: true });
   // 自動振り分けは内容整理を外すと現在のフォルダへ戻る。
   expect(
-    withAudioFeature({ ...split, scope: "full", destination: "auto" }, "naming", false)
-      .destination,
+    withAudioCheck(
+      { ...settings, scope: "full", destination: "auto" },
+      "organizing",
+      false,
+    ).destination,
   ).toBe("current");
+});
 
+it("組織の設定で使えない処理は無効にし、理由を示す", () => {
   const none = { ...options, transcription: "none", gemini: false } as typeof options;
-  const noneSettings = normalizeAudioRunSettings(none, "available");
-  expect(audioRunSummary(noneSettings)).toEqual(["素材分割"]);
-  expect(audioOutputChoices(none, noneSettings).rename).toMatchObject({
+  const settings = normalizeAudioRunSettings(none, "available");
+  expect(audioRunSummary(settings)).toEqual(["素材分割"]);
+  const checks = audioChecks(none, settings);
+  expect(checks.transcription).toMatchObject({ disabled: true, byPolicy: true });
+  expect(checks.split).toMatchObject({ checked: true, disabled: true });
+  const noGemini = { ...options, gemini: false };
+  const transcription = normalizeAudioRunSettings(noGemini, "available");
+  expect(audioRunSummary(transcription)).toEqual(["文字起こし"]);
+  expect(audioChecks(noGemini, transcription).organizing).toMatchObject({
     disabled: true,
     byPolicy: true,
   });
-  const noGemini = audioFeatureChoices({ ...options, gemini: false }, settings);
-  expect(noGemini.organizing).toMatchObject({ disabled: true, byPolicy: true });
-  expect(noGemini.transcription.byPolicy).toBeUndefined();
+  expect(audioChecks(noGemini, transcription).transcription.byPolicy).toBeUndefined();
 });

@@ -5,11 +5,13 @@ import type { AudioOrganizingOptions } from "./audioJobs";
 export const audioMode = z.enum(["standard", "fast", "server"]);
 export const audioModel = z.enum(["auto", "small", "medium", "large"]);
 export const audioScope = z.enum(["split", "transcription", "full"]);
-// 分割・整理：素材を切り出して整理・命名する。命名のみ：元ファイルを分割・移動せず名前だけを変える。
+// split：素材を切り出す。rename：元ファイルを分割・移動せずに処理する（保存値の互換のため名前は従来のまま）。
 export const audioOutput = z.enum(["split", "rename"]);
 const storedSettings = z.object({
   scope: audioScope,
   output: audioOutput.optional(),
+  // 全体補正の結果でファイル名を変えるか。旧保存設定（未指定）は従来どおり変える。
+  rename: z.boolean().optional(),
   mode: audioMode.nullable(),
   model: audioModel.nullable(),
   destination: z.enum(["current", "folder", "auto"]),
@@ -105,9 +107,12 @@ export function normalizeAudioRunSettings(
     (saved?.destination === "auto" && scope !== "full") || output === "rename"
       ? "current"
       : (saved?.destination ?? "current");
+  // 未保存設定はファイル名を変えない。
+  const rename = scope === "full" && (saved ? (saved.rename ?? true) : false);
   return {
     scope,
     ...(output === "rename" ? { output } : {}),
+    ...(scope === "full" ? { rename } : {}),
     mode,
     model:
       mode === null
@@ -151,108 +156,97 @@ export function useStoredAudioRunSettings(org: number | null, actor?: number) {
   };
 }
 
-export type AudioFeature = "transcription" | "organizing" | "naming";
+export type AudioCheck = "transcription" | "organizing" | "split" | "rename";
 export type AudioChoice = {
-  selected: boolean;
+  checked: boolean;
   disabled: boolean;
   // 選べない理由。組織の設定によるものは画面に表示する。
   reason?: string;
   byPolicy?: boolean;
 };
 
-const policyReason = "組織の設定で利用できません";
-
-export const outputChipLabels: Record<AudioOutput, string> = {
-  rename: "元ファイル維持",
-  split: "素材分割",
-};
-export const featureChipLabels: Record<AudioFeature, string> = {
+export const audioCheckLabels: Record<AudioCheck, string> = {
   transcription: "文字起こし",
   organizing: "内容整理",
-  naming: "AI命名",
+  split: "素材を分割する",
+  rename: "AIでファイル名を変更する",
 };
+const summaryLabels: Record<AudioCheck, string> = {
+  transcription: "文字起こし",
+  organizing: "内容整理",
+  split: "素材分割",
+  rename: "AI命名",
+};
+const policyReason = "組織の設定で利用できません";
 
-// 通常時のステータスチップ。物理出力の有無と、実行するAI処理を並べる。
-export function audioRunSummary(settings: AudioRunSettings): string[] {
-  const output: AudioOutput = settings.output === "rename" ? "rename" : "split";
-  const labels = [outputChipLabels[output]];
-  if (settings.scope !== "split") labels.push(featureChipLabels.transcription);
-  if (settings.scope === "full")
-    labels.push(featureChipLabels.organizing, featureChipLabels.naming);
-  return labels;
-}
-
-export function audioOutputChoices(
+// 素材分割もファイル名変更もしなければ、元のファイルと名前をそのまま保つ。
+// 文字起こしも素材分割もしない組み合わせは処理がないため選べない。
+export function audioChecks(
   options: AudioOrganizingOptions,
   settings: AudioRunSettings,
-): Record<AudioOutput, AudioChoice> {
-  const renaming = settings.output === "rename";
-  const canTranscribe = audioScopes(options).length > 1;
-  return {
-    rename: {
-      selected: renaming,
-      disabled: !canTranscribe,
-      ...(canTranscribe ? {} : { reason: policyReason, byPolicy: true }),
-    },
-    split: { selected: !renaming, disabled: false },
-  };
-}
-
-// 構文補正・内容整理・命名は一体の処理なので、内容整理とAI命名は連動する。
-export function audioFeatureChoices(
-  options: AudioOrganizingOptions,
-  settings: AudioRunSettings,
-): Record<AudioFeature, AudioChoice> {
+): Record<AudioCheck, AudioChoice> {
   const scopes: readonly string[] = audioScopes(options);
   const transcribing = settings.scope !== "split";
-  const full = settings.scope === "full";
-  const transcription: AudioChoice = !scopes.includes("transcription")
-    ? { selected: false, disabled: true, reason: policyReason, byPolicy: true }
-    : full
-      ? { selected: true, disabled: true, reason: "内容整理・AI命名に必要です" }
-      : settings.output === "rename"
-        ? { selected: true, disabled: true, reason: "元ファイル維持に必要です" }
-        : { selected: transcribing, disabled: false };
-  const later: AudioChoice = scopes.includes("full")
-    ? { selected: full, disabled: false }
-    : { selected: false, disabled: true, reason: policyReason, byPolicy: true };
-  return { transcription, organizing: later, naming: later };
-}
-
-export function withAudioOutput(
-  options: AudioOrganizingOptions,
-  settings: AudioRunSettings,
-  output: AudioOutput,
-): AudioRunSettings {
-  if (output === "split") return { ...settings, output: "split" };
-  const scopes = audioScopes(options);
+  const organizing = settings.scope === "full";
+  const splitting = settings.output !== "rename";
+  const policy = (allowed: boolean, choice: AudioChoice): AudioChoice =>
+    allowed
+      ? choice
+      : { checked: false, disabled: true, reason: policyReason, byPolicy: true };
   return {
-    ...settings,
-    output,
-    scope: settings.scope === "split" ? scopes[scopes.length - 1] : settings.scope,
-    destination: "current",
+    transcription: policy(
+      scopes.includes("transcription"),
+      transcribing && !splitting
+        ? { checked: true, disabled: true, reason: "素材を分割しない場合は必要です" }
+        : { checked: transcribing, disabled: false },
+    ),
+    organizing: policy(
+      scopes.includes("full"),
+      transcribing
+        ? { checked: organizing, disabled: false }
+        : { checked: false, disabled: true, reason: "文字起こしが必要です" },
+    ),
+    split: !transcribing
+      ? { checked: true, disabled: true, reason: "文字起こししない場合は必要です" }
+      : { checked: splitting, disabled: false },
+    rename: policy(
+      scopes.includes("full"),
+      organizing
+        ? { checked: settings.rename === true, disabled: false }
+        : { checked: false, disabled: true, reason: "内容整理が必要です" },
+    ),
   };
 }
 
-export function withAudioFeature(
+export function withAudioCheck(
   settings: AudioRunSettings,
-  feature: AudioFeature,
-  enabled: boolean,
+  check: AudioCheck,
+  checked: boolean,
 ): AudioRunSettings {
-  const scope =
-    feature === "transcription"
-      ? enabled
-        ? "transcription"
-        : "split"
-      : enabled
-        ? "full"
-        : "transcription";
-  return {
-    ...settings,
-    scope,
-    ...(scope === "split" ? { output: "split" as const } : {}),
-    ...(scope !== "full" && settings.destination === "auto"
-      ? { destination: "current" as const }
-      : {}),
-  };
+  const next: AudioRunSettings = { ...settings };
+  if (check === "transcription") next.scope = checked ? "transcription" : "split";
+  if (check === "organizing") next.scope = checked ? "full" : "transcription";
+  if (check === "split") {
+    next.output = checked ? "split" : "rename";
+    if (!checked) next.destination = "current";
+  }
+  if (check === "rename") next.rename = checked;
+  if (next.scope === "split") next.output = "split";
+  // 内容整理を入れ直してもファイル名の変更は明示した場合だけ。
+  if (next.scope === "full") next.rename = next.rename === true;
+  if (next.scope !== "full") {
+    next.rename = false;
+    if (next.destination === "auto") next.destination = "current";
+  }
+  return next;
+}
+
+// 通常時のステータスチップ。実行するAI処理とファイル操作を並べる。
+export function audioRunSummary(settings: AudioRunSettings): string[] {
+  const checks: AudioCheck[] = [];
+  if (settings.scope !== "split") checks.push("transcription");
+  if (settings.scope === "full") checks.push("organizing");
+  if (settings.output !== "rename") checks.push("split");
+  if (settings.scope === "full" && settings.rename) checks.push("rename");
+  return checks.map((check) => summaryLabels[check]);
 }

@@ -39,6 +39,7 @@ const jobSchema = z.object({
       mode: audioMode.optional(),
       model: audioModel.optional(),
       naming_only: z.boolean().optional(),
+      keep_names: z.boolean().optional(),
     })
     .nullish(),
   split_stage: z.enum(["detecting", "generating"]).nullish(),
@@ -194,6 +195,7 @@ export type AudioRunRequest = {
   model: z.infer<typeof audioModel> | null;
   routing: boolean;
   naming_only?: true;
+  keep_names?: true;
 };
 
 export async function transitionBrowserRun(

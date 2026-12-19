@@ -1,54 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check } from "lucide-react";
 import { useState } from "react";
 import { driveKeys, fetchDriveItem, fetchDriveItems } from "../drive/api";
 import { Button } from "../components/Button";
 import { StatusBadge } from "../components/StatusBadge";
 import type { AudioOrganizingOptions } from "./audioJobs";
 import {
-  audioFeatureChoices,
+  audioCheckLabels,
+  audioChecks,
   audioMode,
   audioModel,
-  audioOutputChoices,
   audioRunSummary,
-  featureChipLabels,
   modeLabels,
   modelLabels,
-  outputChipLabels,
-  withAudioFeature,
-  withAudioOutput,
-  type AudioChoice,
-  type AudioFeature,
-  type AudioOutput,
+  withAudioCheck,
+  type AudioCheck,
   type AudioRunSettings,
   type BrowserCapability,
 } from "./audioRunSettings";
-
-function ChoiceChip({
-  label,
-  choice,
-  onClick,
-}: {
-  label: string;
-  choice: AudioChoice;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      className="audio-choice-chip"
-      aria-pressed={choice.selected}
-      disabled={choice.disabled}
-      title={choice.reason}
-      onClick={onClick}
-    >
-      {choice.selected && <Check size={14} aria-hidden="true" />}
-      {label}
-      {choice.reason && <span className="visually-hidden">（{choice.reason}）</span>}
-    </Button>
-  );
-}
 
 export function AudioRunStatus({ settings }: { settings: AudioRunSettings }) {
   return (
@@ -80,141 +48,149 @@ export function AudioRunSettingsPanel({
   onChange: (settings: AudioRunSettings) => void;
 }) {
   const [picking, setPicking] = useState<"folder" | "auto" | null>(null);
-  const renaming = settings.output === "rename";
-  const outputs = audioOutputChoices(options, settings);
-  const features = audioFeatureChoices(options, settings);
-  const blocked = (
-    [
-      ...(outputs.rename.byPolicy ? [outputChipLabels.rename] : []),
-      ...(Object.keys(features) as AudioFeature[])
-        .filter((feature) => features[feature].byPolicy)
-        .map((feature) => featureChipLabels[feature]),
-    ] as string[]
-  ).join("・");
+  const splitting = settings.output !== "rename";
+  const checks = audioChecks(options, settings);
+  const blocked = (Object.keys(checks) as AudioCheck[])
+    .filter((check) => checks[check].byPolicy)
+    .map((check) => audioCheckLabels[check]);
+  const checkbox = (check: AudioCheck) => (
+    <label className="checkbox-field" title={checks[check].reason}>
+      <input
+        type="checkbox"
+        checked={checks[check].checked}
+        disabled={checks[check].disabled}
+        onChange={(event) => {
+          const next = withAudioCheck(settings, check, event.target.checked);
+          if (
+            (next.output === "rename" && picking) ||
+            (next.scope !== "full" && picking === "auto")
+          )
+            setPicking(null);
+          onChange(next);
+        }}
+      />
+      <span>
+        {audioCheckLabels[check]}
+        {checks[check].reason && (
+          <span className="visually-hidden">（{checks[check].reason}）</span>
+        )}
+      </span>
+    </label>
+  );
   return (
     <div className="audio-run-settings" role="group" aria-label="AI素材整理の実行設定">
-      <div className="audio-choice-group" role="group" aria-label="ファイルの扱い">
-        {(["rename", "split"] as AudioOutput[]).map((output) => (
-          <ChoiceChip
-            key={output}
-            label={outputChipLabels[output]}
-            choice={outputs[output]}
-            onClick={() => {
-              setPicking(null);
-              onChange(withAudioOutput(options, settings, output));
-            }}
-          />
-        ))}
-      </div>
-      <div className="audio-choice-group" role="group" aria-label="AI処理">
-        {(Object.keys(features) as AudioFeature[]).map((feature) => (
-          <ChoiceChip
-            key={feature}
-            label={featureChipLabels[feature]}
-            choice={features[feature]}
-            onClick={() => {
-              const next = withAudioFeature(
-                settings,
-                feature,
-                !features[feature].selected,
-              );
-              if (next.scope !== "full" && picking === "auto") setPicking(null);
-              onChange(next);
-            }}
-          />
-        ))}
-      </div>
-      {blocked && <small>{blocked}は組織の設定で利用できません。</small>}
-      {settings.scope !== "split" && settings.mode !== "server" && (
-        <>
+      <fieldset className="form-group">
+        <legend>AI処理</legend>
+        {checkbox("transcription")}
+        {checkbox("organizing")}
+      </fieldset>
+      <fieldset className="form-group">
+        <legend>ファイル操作</legend>
+        {checkbox("split")}
+        {checkbox("rename")}
+        {splitting && (
           <label className="field">
-            <span>実行方式</span>
+            <span>生成先</span>
             <select
-              value={settings.mode ?? "standard"}
+              value={picking ?? settings.destination}
               onChange={(event) => {
-                onChange({ ...settings, mode: audioMode.parse(event.target.value) });
+                const value = event.target.value;
+                if (value === "current") {
+                  setPicking(null);
+                  onChange({ ...settings, destination: "current" });
+                } else if (value === "folder" || value === "auto") {
+                  setPicking(value);
+                }
               }}
             >
-              <option value="standard">{modeLabels.standard}</option>
-              <option value="fast" disabled={capability !== "available"}>
-                {modeLabels.fast}
-              </option>
-            </select>
-          </label>
-          {capability !== "available" && (
-            <small>
-              {capability === "checking"
-                ? "高速処理の対応状況を確認中です。"
-                : "この環境では高速処理を利用できません。"}
-            </small>
-          )}
-          <label className="field">
-            <span>文字起こしモデル</span>
-            <select
-              value={settings.model ?? "auto"}
-              onChange={(event) => {
-                onChange({ ...settings, model: audioModel.parse(event.target.value) });
-              }}
-            >
-              <option value="auto">{modelLabels.auto}</option>
-              <option value="small">{modelLabels.small}</option>
-              <option value="medium">{modelLabels.medium}</option>
-              {settings.mode === "fast" && (
-                <option value="large">{modelLabels.large}</option>
+              <option value="current">現在のフォルダ</option>
+              <option value="folder">指定したフォルダ</option>
+              {settings.scope === "full" && (
+                <option value="auto">AIによる自動振り分け</option>
               )}
             </select>
           </label>
-        </>
-      )}
-      {settings.scope !== "split" && settings.mode === "server" && (
-        <span>実行方式 {modeLabels.server}</span>
-      )}
-      {!renaming && (
-        <label className="field">
-          <span>生成先</span>
-          <select
-            value={picking ?? settings.destination}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (value === "current") {
-                setPicking(null);
-                onChange({ ...settings, destination: "current" });
-              } else if (value === "folder" || value === "auto") {
-                setPicking(value);
-              }
+        )}
+        {!splitting ? null : picking ? (
+          <AudioDestinationPicker
+            key={picking}
+            organizationId={organizationId}
+            initialId={settings.destination === picking ? settings.folderId : folderId}
+            requireFolder={picking === "auto"}
+            onCancel={() => setPicking(null)}
+            onSelect={(folderId, folderName) => {
+              onChange({ ...settings, destination: picking, folderId, folderName });
+              setPicking(null);
             }}
+          />
+        ) : settings.destination !== "current" ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              setPicking(settings.destination === "auto" ? "auto" : "folder")
+            }
           >
-            <option value="current">現在のフォルダ</option>
-            <option value="folder">指定したフォルダ</option>
-            {settings.scope === "full" && (
-              <option value="auto">AIによる自動振り分け</option>
-            )}
-          </select>
-        </label>
+            {settings.folderName || "フォルダを選択"}
+          </Button>
+        ) : null}
+      </fieldset>
+      {settings.scope !== "split" && (
+        <fieldset className="form-group">
+          <legend>実行方式</legend>
+          {settings.mode !== "server" && (
+            <>
+              <label className="field">
+                <span className="visually-hidden">実行方式</span>
+                <select
+                  value={settings.mode ?? "standard"}
+                  onChange={(event) => {
+                    onChange({
+                      ...settings,
+                      mode: audioMode.parse(event.target.value),
+                    });
+                  }}
+                >
+                  <option value="standard">{modeLabels.standard}</option>
+                  <option value="fast" disabled={capability !== "available"}>
+                    {modeLabels.fast}
+                  </option>
+                </select>
+              </label>
+              {capability !== "available" && (
+                <small>
+                  {capability === "checking"
+                    ? "高速処理の対応状況を確認中です。"
+                    : "この環境では高速処理を利用できません。"}
+                </small>
+              )}
+              <label className="field">
+                <span>文字起こしモデル</span>
+                <select
+                  value={settings.model ?? "auto"}
+                  onChange={(event) => {
+                    onChange({
+                      ...settings,
+                      model: audioModel.parse(event.target.value),
+                    });
+                  }}
+                >
+                  <option value="auto">{modelLabels.auto}</option>
+                  <option value="small">{modelLabels.small}</option>
+                  <option value="medium">{modelLabels.medium}</option>
+                  {settings.mode === "fast" && (
+                    <option value="large">{modelLabels.large}</option>
+                  )}
+                </select>
+              </label>
+            </>
+          )}
+          {settings.mode === "server" && <span>{modeLabels.server}</span>}
+        </fieldset>
       )}
-      {renaming ? null : picking ? (
-        <AudioDestinationPicker
-          key={picking}
-          organizationId={organizationId}
-          initialId={settings.destination === picking ? settings.folderId : folderId}
-          requireFolder={picking === "auto"}
-          onCancel={() => setPicking(null)}
-          onSelect={(folderId, folderName) => {
-            onChange({ ...settings, destination: picking, folderId, folderName });
-            setPicking(null);
-          }}
-        />
-      ) : settings.destination !== "current" ? (
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() =>
-            setPicking(settings.destination === "auto" ? "auto" : "folder")
-          }
-        >
-          {settings.folderName || "フォルダを選択"}
-        </Button>
-      ) : null}
+      {blocked.length > 0 && (
+        <small>{blocked.join("・")}は組織の設定で利用できません。</small>
+      )}
     </div>
   );
 }

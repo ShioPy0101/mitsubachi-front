@@ -413,6 +413,10 @@ export function useAudioOrganizing(
           model: run.model,
           routing: !namingOnly && run.destination === "auto",
           ...(namingOnly ? { naming_only: true as const } : {}),
+          // 旧保存設定（rename 未指定）は従来どおり改名する。
+          ...(run.scope === "full" && run.rename === false
+            ? { keep_names: true as const }
+            : {}),
         };
         const submission = crypto.randomUUID();
         const submitted = await browserStep(

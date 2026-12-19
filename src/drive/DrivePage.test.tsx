@@ -1849,25 +1849,23 @@ describe("DrivePage drag and drop upload", () => {
       });
       const statusLabels = () =>
         Array.from(status.children, (chip) => chip.textContent);
-      expect(statusLabels()).toEqual([
-        "元ファイル維持",
-        "文字起こし",
-        "内容整理",
-        "AI命名",
-      ]);
-      const chip = (name: string) => within(menu).getByRole("button", { name });
-      expect(chip("元ファイル維持")).toHaveAttribute("aria-pressed", "true");
-      expect(chip("文字起こし（内容整理・AI命名に必要です）")).toBeDisabled();
+      expect(statusLabels()).toEqual(["文字起こし", "内容整理"]);
+      const box = (name: string) => within(menu).getByRole("checkbox", { name });
+      expect(within(menu).getByRole("group", { name: "AI処理" })).toBeVisible();
+      expect(within(menu).getByRole("group", { name: "ファイル操作" })).toBeVisible();
+      expect(box("素材を分割する")).not.toBeChecked();
+      expect(box("AIでファイル名を変更する")).not.toBeChecked();
+      expect(box("文字起こし（素材を分割しない場合は必要です）")).toBeDisabled();
       expect(within(menu).queryByLabelText("生成先")).not.toBeInTheDocument();
-      fireEvent.click(chip("内容整理"));
-      expect(chip("AI命名")).toHaveAttribute("aria-pressed", "false");
-      expect(statusLabels()).toEqual(["元ファイル維持", "文字起こし"]);
-      expect(chip("文字起こし（元ファイル維持に必要です）")).toBeDisabled();
-      fireEvent.click(chip("AI命名"));
-      expect(chip("内容整理")).toHaveAttribute("aria-pressed", "true");
-      fireEvent.click(chip("素材分割"));
-      expect(statusLabels()).toEqual(["素材分割", "文字起こし", "内容整理", "AI命名"]);
-      expect(chip("文字起こし（内容整理・AI命名に必要です）")).toBeDisabled();
+      fireEvent.click(box("AIでファイル名を変更する"));
+      expect(statusLabels()).toEqual(["文字起こし", "内容整理", "AI命名"]);
+      fireEvent.click(box("内容整理"));
+      expect(box("AIでファイル名を変更する（内容整理が必要です）")).toBeDisabled();
+      expect(statusLabels()).toEqual(["文字起こし"]);
+      fireEvent.click(box("内容整理"));
+      fireEvent.click(box("素材を分割する"));
+      expect(statusLabels()).toEqual(["文字起こし", "内容整理", "素材分割"]);
+      expect(box("文字起こし")).toBeEnabled();
       expect(
         within(menu).queryByRole("option", { name: "サーバー" }),
       ).not.toBeInTheDocument();
@@ -1912,14 +1910,20 @@ describe("DrivePage drag and drop upload", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "AI素材整理の設定" }));
     const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
-    expect(within(menu).getByText(/実行方式.*サーバー/)).toBeVisible();
     expect(
-      within(menu).getByRole("button", {
+      within(within(menu).getByRole("group", { name: "実行方式" })).getByText(
+        "サーバー",
+      ),
+    ).toBeVisible();
+    expect(
+      within(menu).getByRole("checkbox", {
         name: "内容整理（組織の設定で利用できません）",
       }),
     ).toBeDisabled();
     expect(
-      within(menu).getByText("内容整理・AI命名は組織の設定で利用できません。"),
+      within(menu).getByText(
+        "内容整理・AIでファイル名を変更するは組織の設定で利用できません。",
+      ),
     ).toBeVisible();
     expect(within(menu).queryByLabelText("文字起こしモデル")).not.toBeInTheDocument();
     await act(() =>
@@ -2059,6 +2063,35 @@ describe("DrivePage drag and drop upload", () => {
     } finally {
       localStorage.removeItem(key);
     }
+  });
+
+  it("未保存設定は元ファイルを分割せず、名前を変えない全体補正を依頼する", async () => {
+    localStorage.removeItem("drive-audio-settings:13:undefined");
+    mocks.uploadFile.mockResolvedValue({
+      id: 92,
+      name: "second.wav",
+      item_type: "file",
+      extension: "wav",
+    });
+    mocks.queueAudioJobs.mockResolvedValue([]);
+    mocks.fetchAudioJobs.mockResolvedValue([]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      enabled: true,
+      audio_organizing: { detection: "silence", transcription: "cloud", gemini: true },
+    });
+    fireEvent.change(await screen.findByLabelText("AI素材を選択"), {
+      target: { files: [new File(["wav"], "second.wav", { type: "audio/wav" })] },
+    });
+    await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(1));
+    expect(mocks.queueAudioJobs.mock.calls[0]?.[6]).toEqual({
+      scope: "full",
+      mode: "server",
+      model: "auto",
+      routing: false,
+      naming_only: true,
+      keep_names: true,
+    });
   });
 
   it("recovers interrupted jobs without restarting them before confirmation", async () => {

@@ -1073,7 +1073,7 @@ tr.dragging-row .drive-item-info-action {
 }
 
 .audio-settings-dropdown {
-  width: 304px;
+  width: 280px;
   padding: var(--space-3);
 }
 
@@ -1093,32 +1093,23 @@ tr.dragging-row .drive-item-info-action {
   overflow-wrap: anywhere;
 }
 
-.audio-run-status,
-.audio-choice-group {
+.audio-run-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  min-width: 0;
-}
-
-/* 表示切替を次の行へ押し出さず、空いた幅の中でチップを折り返す。 */
-.audio-run-status {
+  /* 表示切替を次の行へ押し出さず、空いた幅の中でチップを折り返す。 */
   flex: 1 1 0;
   min-width: 160px;
 }
 
-.audio-settings-dropdown .audio-choice-chip {
-  min-height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-xs);
-  overflow-wrap: normal;
+.audio-run-settings .form-group {
+  gap: 0;
 }
 
-.audio-choice-chip[aria-pressed="true"] {
-  color: var(--color-primary);
-  border-color: var(--color-primary);
+.audio-run-settings .form-group + .form-group {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
 }
 
 .item-menu [role="menuitem"],
