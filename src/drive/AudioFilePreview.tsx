@@ -26,6 +26,7 @@ export function AudioFilePreview({
   startMs?: number;
 }) {
   const player = useRef<HTMLAudioElement>(null);
+  const sourceUrl = streamUrl(organizationId, item.id);
   const [duration, setDuration] = useState(0);
   const [time, setTime] = useState(0);
   const initialSeek = useRef(false);
@@ -72,12 +73,13 @@ export function AudioFilePreview({
 
   useEffect(() => {
     const audio = player.current;
+    if (audio && audio.getAttribute("src") !== sourceUrl) audio.src = sourceUrl;
     return () => {
       audio?.pause();
       audio?.removeAttribute("src");
       audio?.load();
     };
-  }, []);
+  }, [sourceUrl]);
 
   const updateDuration = (audio: HTMLAudioElement) => {
     const length = Number.isFinite(audio.duration) ? audio.duration : 0;
@@ -181,7 +183,7 @@ export function AudioFilePreview({
       <audio
         ref={player}
         className="preview-media"
-        src={streamUrl(organizationId, item.id)}
+        src={sourceUrl}
         controls
         preload="metadata"
         aria-label="音声プレイヤー"
