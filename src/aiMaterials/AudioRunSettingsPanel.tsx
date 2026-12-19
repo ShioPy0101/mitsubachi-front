@@ -84,6 +84,7 @@ export function AudioRunSettingsPanel({
         {checkbox("transcription")}
         {checkbox("organizing")}
       </fieldset>
+      <hr />
       <fieldset className="form-group">
         <legend>ファイル操作</legend>
         {checkbox("split")}
@@ -136,57 +137,60 @@ export function AudioRunSettingsPanel({
         ) : null}
       </fieldset>
       {settings.scope !== "split" && (
-        <fieldset className="form-group">
-          <legend>実行方式</legend>
-          {settings.mode !== "server" && (
-            <>
-              <label className="field">
-                <span className="visually-hidden">実行方式</span>
-                <select
-                  value={settings.mode ?? "standard"}
-                  onChange={(event) => {
-                    onChange({
-                      ...settings,
-                      mode: audioMode.parse(event.target.value),
-                    });
-                  }}
-                >
-                  <option value="standard">{modeLabels.standard}</option>
-                  <option value="fast" disabled={capability !== "available"}>
-                    {modeLabels.fast}
-                  </option>
-                </select>
-              </label>
-              {capability !== "available" && (
-                <small>
-                  {capability === "checking"
-                    ? "高速処理の対応状況を確認中です。"
-                    : "この環境では高速処理を利用できません。"}
-                </small>
-              )}
-              <label className="field">
-                <span>文字起こしモデル</span>
-                <select
-                  value={settings.model ?? "auto"}
-                  onChange={(event) => {
-                    onChange({
-                      ...settings,
-                      model: audioModel.parse(event.target.value),
-                    });
-                  }}
-                >
-                  <option value="auto">{modelLabels.auto}</option>
-                  <option value="small">{modelLabels.small}</option>
-                  <option value="medium">{modelLabels.medium}</option>
-                  {settings.mode === "fast" && (
-                    <option value="large">{modelLabels.large}</option>
-                  )}
-                </select>
-              </label>
-            </>
-          )}
-          {settings.mode === "server" && <span>{modeLabels.server}</span>}
-        </fieldset>
+        <>
+          <hr />
+          <fieldset className="form-group">
+            <legend>実行方式</legend>
+            {settings.mode !== "server" && (
+              <>
+                <label className="field">
+                  <span className="visually-hidden">実行方式</span>
+                  <select
+                    value={settings.mode ?? "standard"}
+                    onChange={(event) => {
+                      onChange({
+                        ...settings,
+                        mode: audioMode.parse(event.target.value),
+                      });
+                    }}
+                  >
+                    <option value="standard">{modeLabels.standard}</option>
+                    <option value="fast" disabled={capability !== "available"}>
+                      {modeLabels.fast}
+                    </option>
+                  </select>
+                </label>
+                {capability !== "available" && (
+                  <small>
+                    {capability === "checking"
+                      ? "高速処理の対応状況を確認中です。"
+                      : "この環境では高速処理を利用できません。"}
+                  </small>
+                )}
+                <label className="field">
+                  <span>文字起こしモデル</span>
+                  <select
+                    value={settings.model ?? "auto"}
+                    onChange={(event) => {
+                      onChange({
+                        ...settings,
+                        model: audioModel.parse(event.target.value),
+                      });
+                    }}
+                  >
+                    <option value="auto">{modelLabels.auto}</option>
+                    <option value="small">{modelLabels.small}</option>
+                    <option value="medium">{modelLabels.medium}</option>
+                    {settings.mode === "fast" && (
+                      <option value="large">{modelLabels.large}</option>
+                    )}
+                  </select>
+                </label>
+              </>
+            )}
+            {settings.mode === "server" && <span>{modeLabels.server}</span>}
+          </fieldset>
+        </>
       )}
       {blocked.length > 0 && (
         <small>{blocked.join("・")}は組織の設定で利用できません。</small>

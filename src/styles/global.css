@@ -1107,8 +1107,10 @@ tr.dragging-row .drive-item-info-action {
   gap: 0;
 }
 
-.audio-run-settings .form-group + .form-group {
-  padding-top: var(--space-2);
+.audio-run-settings > hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
   border-top: 1px solid var(--color-border);
 }
 
