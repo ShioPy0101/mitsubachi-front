@@ -50,7 +50,7 @@ describe("UserSettingsPage", () => {
     expect(screen.queryByLabelText("新しいメールアドレス")).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "再ログインして変更する" }),
-    ).toHaveAttribute("href", "/login?intent=email_change");
+    ).toHaveAttribute("href", "/sign-in?intent=email_change");
     expect(requestEmailChange).not.toHaveBeenCalled();
   });
 
@@ -158,7 +158,7 @@ function renderPage(user: CurrentUser = currentUser, state?: unknown) {
           <MemoryRouter initialEntries={[{ pathname: "/settings/user", state }]}>
             <Routes>
               <Route path="/settings/user" element={<UserSettingsPage />} />
-              <Route path="/login" element={<div>Reauthentication login</div>} />
+              <Route path="/sign-in" element={<div>Reauthentication login</div>} />
             </Routes>
           </MemoryRouter>
         </AuthContext.Provider>

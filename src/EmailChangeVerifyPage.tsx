@@ -32,7 +32,7 @@ export function EmailChangeVerifyPage() {
         <h1>メールアドレスを変更しました</h1>
         <p>変更前のメールアドレスに完了通知を送信しました。</p>
         <p>新しいメールアドレスでログインし直してください。</p>
-        <Link to="/login" className="button button-primary">
+        <Link to="/sign-in" className="button button-primary">
           ログイン画面へ
         </Link>
       </main>
@@ -79,7 +79,7 @@ export function EmailChangeVerifyPage() {
       >
         メールアドレスの変更を確定する
       </Button>
-      <Link to="/login">確定せずログイン画面へ戻る</Link>
+      <Link to="/sign-in">確定せずログイン画面へ戻る</Link>
     </main>
   );
 }

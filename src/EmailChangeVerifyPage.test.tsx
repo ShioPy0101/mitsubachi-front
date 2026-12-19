@@ -32,7 +32,7 @@ describe("new address confirmation page", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "ログイン画面へ" })).toHaveAttribute(
       "href",
-      "/login",
+      "/sign-in",
     );
     expect(
       screen.getByText("新しいメールアドレスでログインし直してください。"),
@@ -97,7 +97,7 @@ function renderPage(path: string) {
                 </>
               }
             />
-            <Route path="/login" element={<div>login</div>} />
+            <Route path="/sign-in" element={<div>login</div>} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>

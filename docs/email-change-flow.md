@@ -4,7 +4,7 @@
 
 ## 画面と API の契約
 
-1. `/settings/user` から `/login?intent=email_change` へ進む。既存のログイン状態でも入力画面を表示し、`POST /auth/login` にメールと intent を渡す。
+1. `/settings/user` から `/sign-in?intent=email_change` へ進む。既存のログイン状態でも入力画面を表示し、`POST /auth/login` にメールと intent を渡す。
 2. Magic Link の `/auth/verify` で検証し、新しい session の `/me` 成功を確認する。API が `email_change_reauthenticated: true` を返した場合だけ設定画面へ戻す。URL の intent 自体は権限に使わない。
 3. 新メールを `POST /me/email_change` に送る。画面の再認証表示はアカウント ID と時刻だけを history state に持ち、5分で失効する。許可判断はサーバーが行い、`reauthentication_required` ではログイン画面へ戻す。申請後は入力を消し、再認証表示も消費する。
 4. `email_change_stage` に従って「旧メールの承認待ち」「新メールの確認待ち」を表示する。状態の再取得と取消を提供する。保存済みの宛先表示や宛先の再入力なしの再送は提供しない。

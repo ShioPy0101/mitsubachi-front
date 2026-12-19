@@ -10,6 +10,7 @@ import { AdminFrame, errorMessage } from "../components/AdminScaffold";
 
 export function AdminOrganizationNewPage() {
   const [name, setName] = useState("");
+  const [template, setTemplate] = useState<"standard" | "audio_materials">("standard");
   const [fieldError, setFieldError] = useState<string>();
   const navigate = useNavigate();
   const toast = useToast();
@@ -36,7 +37,7 @@ export function AdminOrganizationNewPage() {
             setFieldError("組織名を入力してください。");
             return;
           }
-          mutation.mutate({ name: trimmed });
+          mutation.mutate({ name: trimmed, template });
         }}
       >
         <label className="field">
@@ -50,6 +51,22 @@ export function AdminOrganizationNewPage() {
             aria-invalid={Boolean(fieldError)}
           />
           <FieldError error={fieldError} />
+        </label>
+        <label className="field">
+          <span>テンプレート</span>
+          <select
+            value={template}
+            onChange={(event) =>
+              setTemplate(
+                event.currentTarget.value === "audio_materials"
+                  ? "audio_materials"
+                  : "standard",
+              )
+            }
+          >
+            <option value="standard">標準</option>
+            <option value="audio_materials">音声素材整理</option>
+          </select>
         </label>
         <Button type="submit" loading={mutation.isPending}>
           作成

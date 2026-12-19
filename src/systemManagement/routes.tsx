@@ -10,7 +10,9 @@ import { SystemEventsPage } from "./system-events/SystemEventsPage";
 import { UploadMetricsPage } from "./upload-metrics/UploadMetricsPage";
 import { UploadMetricDetailPage } from "./upload-metrics/UploadMetricDetailPage";
 import { AdminMonitoringPage } from "./components/AdminMonitoringPage";
-import { GatewaySettingsPage } from "./settings/GatewaySettingsPage";
+import { ProviderQuotaPage } from "./settings/ProviderQuotaPage";
+import { CollectionBoardPage } from "./settings/CollectionBoardPage";
+import { AiUsagePoliciesPage } from "./ai-usage-policies/AiUsagePoliciesPage";
 import { AdminLayout } from "./components/AdminScaffold";
 import { AdminDashboardPage } from "./dashboard/AdminDashboardPage";
 import { AdminDriveItemDetailPage } from "./drive-items/AdminDriveItemDetailPage";
@@ -34,8 +36,20 @@ export const systemManagementRoute: RouteObject = {
         { path: "/admin", element: <Navigate to="/system-admin" replace /> },
         { path: "/system-admin", element: <Navigate to="dashboard" replace /> },
         {
+          path: "/system-admin/ai-provider-quota",
+          element: <ProviderQuotaPage />,
+        },
+        {
+          path: "/system-admin/ai-usage-policies",
+          element: <AiUsagePoliciesPage />,
+        },
+        {
+          path: "/system-admin/ai-collection-board",
+          element: <CollectionBoardPage />,
+        },
+        {
           path: "/system-admin/ai-gateway-settings",
-          element: <GatewaySettingsPage />,
+          element: <Navigate to="/system-admin/ai-provider-quota" replace />,
         },
         { path: "/system-admin/monitoring", element: <AdminMonitoringPage /> },
         { path: "/system-admin/dashboard", element: <AdminDashboardPage /> },

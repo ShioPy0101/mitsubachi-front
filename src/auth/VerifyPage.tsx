@@ -64,7 +64,9 @@ export function VerifyPage() {
         <p>メール内のリンクをもう一度確認してください。</p>
         <Link
           to={
-            params.get("intent") === "email_change" ? EMAIL_CHANGE_LOGIN_PATH : "/login"
+            params.get("intent") === "email_change"
+              ? EMAIL_CHANGE_LOGIN_PATH
+              : "/sign-in"
           }
         >
           ログインリンクを再発行する
@@ -83,7 +85,7 @@ export function VerifyPage() {
             to={
               params.get("intent") === "email_change"
                 ? EMAIL_CHANGE_LOGIN_PATH
-                : "/login"
+                : "/sign-in"
             }
           >
             ログインリンクを再発行する

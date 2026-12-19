@@ -1,0 +1,103 @@
+import { z } from "zod";
+import { apiRequest } from "../../api/client";
+import { adminKeys } from "../api";
+
+export const policiesPath = "/api/v1/system_admin/ai_usage_policies";
+export const policyKeys = {
+  all: [...adminKeys.all, "ai-usage-policies"] as const,
+};
+
+export const transcriptionMethods = {
+  browser: "ブラウザ",
+  whisper: "Whisper（Workers AI）",
+  gemini: "Gemini",
+  none: "なし（分割のみ）",
+} as const;
+export type TranscriptionMethod = keyof typeof transcriptionMethods;
+
+// 補正・要約は素材の数で数える（まとめて送っても素材ごとに1）。
+export const limitFields = {
+  cloud_audio_daily_ms: {
+    label: "クラウド文字起こし 日次（秒）",
+    scale: 1000,
+    kind: "transcription",
+  },
+  cloud_audio_monthly_ms: {
+    label: "クラウド文字起こし 月次（秒）",
+    scale: 1000,
+    kind: "transcription",
+  },
+  summary_daily_requests: {
+    label: "クラウド補正・要約 日次（素材数）",
+    scale: 1,
+    kind: "correction",
+  },
+  summary_monthly_requests: {
+    label: "クラウド補正・要約 月次（素材数）",
+    scale: 1,
+    kind: "correction",
+  },
+} as const;
+export type LimitName = keyof typeof limitFields;
+export const limitNames = Object.keys(limitFields) as LimitName[];
+
+const limit = z.number().int().nonnegative().nullable();
+const limitsSchema = z.object({
+  cloud_audio_daily_ms: limit,
+  cloud_audio_monthly_ms: limit,
+  summary_daily_requests: limit,
+  summary_monthly_requests: limit,
+});
+export type Limits = z.infer<typeof limitsSchema>;
+
+export const policySchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  ai_enabled: z.boolean(),
+  transcription_method: z.enum(["browser", "whisper", "gemini", "none"]),
+  cloud_correction: z.boolean(),
+  usage_limits_enabled: z.boolean(),
+  limits: limitsSchema,
+  default_policy: z.boolean(),
+  lock_version: z.number(),
+  organization_count: z.number().optional(),
+});
+export type Policy = z.infer<typeof policySchema>;
+
+const listSchema = z.object({
+  data: z.array(policySchema),
+  organizations: z.array(
+    z.object({
+      id: z.number(),
+      name: z.string().nullable(),
+      ai_usage_policy_id: z.number(),
+    }),
+  ),
+  maximums: z.record(z.string(), z.number()),
+});
+export type PolicyList = z.infer<typeof listSchema>;
+
+export async function fetchPolicies() {
+  return listSchema.parse(await apiRequest(policiesPath));
+}
+
+export async function assignPolicy(organizationIds: number[], policyId: number) {
+  return apiRequest(`${policiesPath}/assignments`, {
+    method: "PATCH",
+    body: { organization_ids: organizationIds, ai_usage_policy_id: policyId },
+  });
+}
+
+// 一覧の要約に使う短い説明。
+export function policySummary(policy: Policy) {
+  if (!policy.ai_enabled) return "AI利用不可";
+  const parts = [`文字起こし: ${transcriptionMethods[policy.transcription_method]}`];
+  parts.push(policy.cloud_correction ? "クラウド補正あり" : "クラウド補正なし");
+  parts.push(policy.usage_limits_enabled ? "利用量制限あり" : "無制限");
+  return parts.join(" / ");
+}
+
+export function formatLimit(name: LimitName, value: number | null) {
+  if (value === null) return "上限なし";
+  return (value / limitFields[name].scale).toLocaleString();
+}

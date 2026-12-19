@@ -7,7 +7,6 @@ import type { BrowserRunFailure } from "./browserTranscription";
 import { audioMode, audioModel } from "./audioRunSettings";
 
 export const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
-export const MAX_AUDIO_SOURCES = 20;
 const audioExtensions = /^(mp3|wav|flac)$/i;
 
 export const audioFileAccept = ".mp3,.wav,.flac";
@@ -50,6 +49,24 @@ const jobSchema = z.object({
   naming_count: z.number().optional(),
   failed_count: z.number().optional(),
   analysis_running: z.boolean().optional(),
+  analysis_waiting_for_quota: z.boolean().optional(),
+  // Work held until an AI quota recovers. It resumes by itself.
+  quota_wait: z
+    .object({
+      stages: z.array(z.enum(["transcription", "naming", "review"])),
+      resumes_at: z.string(),
+    })
+    .nullish(),
+  // 利用枠の回復待ちを取り消した工程が残っている。失敗ではなく、再開できる。
+  quota_wait_cancelled: z.boolean().optional(),
+  transcription_retryable: z.boolean().nullish(),
+  failure: z
+    .object({
+      stage: z.enum(["detection", "split", "transcription", "summary", "collection"]),
+      code: z.string(),
+      retryable: z.boolean(),
+    })
+    .nullish(),
   collection_review: z
     .object({
       state: z.enum([
@@ -61,6 +78,7 @@ const jobSchema = z.object({
         "skipped",
       ]),
       error_code: z.string().nullable(),
+      resumes_at: z.string().nullish(),
       syntax_count: z.number().optional(),
     })
     .nullish(),
@@ -126,6 +144,21 @@ export async function retryAudioSplit(organizationId: number, jobId: number) {
   );
 }
 
+export async function retryAudioTranscription(organizationId: number, jobId: number) {
+  await apiRequest(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_transcription`,
+    { method: "POST" },
+  );
+}
+
+// 利用枠の回復待ちを取り消す。完了した工程と素材は残り、後から再開できる。
+export async function cancelAudioQuotaWait(organizationId: number, jobId: number) {
+  await apiRequest(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/cancel_quota_wait`,
+    { method: "POST" },
+  );
+}
+
 export async function retryAudioCollection(organizationId: number, jobId: number) {
   await apiRequest(
     `/api/v1/organizations/${organizationId}/ai_audio_jobs/${jobId}/retry_collection_review`,
@@ -179,4 +212,16 @@ export async function transitionBrowserRun(
     },
   );
   return z.object({ data: jobSchema }).parse(response).data;
+}
+
+// The time a quota wait resumes, for people: today shows only the time.
+export function quotaResumeLabel(resumesAt: string, now = new Date()) {
+  const at = new Date(resumesAt);
+  const sameDay = at.toDateString() === now.toDateString();
+  return at.toLocaleString(
+    "ja-JP",
+    sameDay
+      ? { hour: "2-digit", minute: "2-digit" }
+      : { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" },
+  );
 }

@@ -17,7 +17,7 @@ describe("PrivacyPolicyPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /ログインへ戻る/ })).toHaveAttribute(
       "href",
-      "/login",
+      "/sign-in",
     );
     expect(screen.getByText("第2条（取得する情報）")).toBeInTheDocument();
     expect(screen.getByText("第18条（準拠法および管轄裁判所）")).toBeInTheDocument();

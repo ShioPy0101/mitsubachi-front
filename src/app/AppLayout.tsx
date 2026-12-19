@@ -61,7 +61,7 @@ export function AppLayout() {
       clearCsrfToken();
       queryClient.removeQueries({ queryKey: authKeys.me });
       await queryClient.invalidateQueries();
-      void navigate("/login", { replace: true });
+      void navigate("/sign-in", { replace: true });
     },
     onError: () => {
       toast.show({ tone: "danger", message: "ログアウトに失敗しました。" });

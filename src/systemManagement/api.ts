@@ -306,10 +306,11 @@ export async function fetchOrganization(id: number): Promise<AdminOrganization> 
 
 export function createOrganization(input: {
   name: string;
+  template?: "standard" | "audio_materials";
 }): Promise<AdminOrganization> {
   return apiRequest<unknown>("/api/v1/admin/organizations", {
     method: "POST",
-    body: { organization: { name: input.name } },
+    body: { organization: input },
   }).then((response) => parseEnvelope(adminOrganizationSchema, response));
 }
 

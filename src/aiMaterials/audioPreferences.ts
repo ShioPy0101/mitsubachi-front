@@ -3,17 +3,11 @@ import { useContext } from "react";
 import { z } from "zod";
 import { apiRequest } from "../api/client";
 import { AuthContext } from "../auth/AuthContext";
+import { limitsSchema } from "./audioLimits";
 
 const schema = z.object({
   data: z.object({
     enabled: z.boolean(),
-    ai_materials: z.object({
-      view: z.boolean(),
-      upload: z.boolean(),
-      split: z.boolean(),
-      analyze: z.boolean(),
-      search: z.boolean(),
-    }),
     audio_organizing: z
       .object({
         detection: z.enum(["silence", "browser_vad"]),
@@ -21,11 +15,9 @@ const schema = z.object({
         gemini: z.boolean(),
       })
       .nullable(),
+    limits: limitsSchema.nullish(),
   }),
 });
-
-export const aiMembershipSettingsKey = (organizationId: number) =>
-  ["ai-membership-settings", organizationId] as const;
 
 const audioPreferencesKey = "organization-audio-preferences";
 

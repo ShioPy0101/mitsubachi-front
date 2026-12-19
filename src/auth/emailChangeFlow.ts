@@ -1,4 +1,4 @@
-export const EMAIL_CHANGE_LOGIN_PATH = "/login?intent=email_change";
+export const EMAIL_CHANGE_LOGIN_PATH = "/sign-in?intent=email_change";
 export const EMAIL_CHANGE_REAUTHENTICATION_TTL = 5 * 60 * 1000;
 
 export type EmailChangeReauthentication = {

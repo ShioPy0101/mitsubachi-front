@@ -32,6 +32,14 @@ export function registerByInvite(
   });
 }
 
+export function checkRegistrationInvitation(inviteCode: string, signal: AbortSignal) {
+  return apiRequest<undefined>("/api/v1/auth/invitations/check", {
+    method: "POST",
+    body: { invite_code: inviteCode },
+    signal,
+  });
+}
+
 export async function verifyEmailToken(token: string) {
   const response = await apiRequest<{
     message?: string;

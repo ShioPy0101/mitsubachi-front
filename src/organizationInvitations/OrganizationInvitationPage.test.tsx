@@ -42,7 +42,7 @@ describe("OrganizationInvitationPage", () => {
     renderInvitation({ auth: authValue({ status: "unauthenticated" }) });
 
     expect(await screen.findByText("Login page")).toBeInTheDocument();
-    expect(screen.getByTestId("location")).toHaveTextContent("/login");
+    expect(screen.getByTestId("location")).toHaveTextContent("/sign-in");
   });
 
   it("shows account mismatch and blocks accept action", async () => {
@@ -133,7 +133,7 @@ function renderInvitation({
                 element={<OrganizationInvitationJoinedPage />}
               />
               <Route
-                path="/login"
+                path="/sign-in"
                 element={
                   <>
                     <div>Login page</div>

@@ -30,7 +30,7 @@ export function EmailChangeApprovePage() {
         <p>
           新しいメール内の確認リンクを開いて、変更を確定してください。現在のメールアドレスはまだ変更されていません。
         </p>
-        <Link to="/login">ログイン画面へ</Link>
+        <Link to="/sign-in">ログイン画面へ</Link>
       </main>
     );
   }
@@ -76,7 +76,7 @@ export function EmailChangeApprovePage() {
       >
         変更を承認する
       </Button>
-      <Link to="/login">承認せずログイン画面へ戻る</Link>
+      <Link to="/sign-in">承認せずログイン画面へ戻る</Link>
     </main>
   );
 }

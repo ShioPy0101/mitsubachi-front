@@ -8,7 +8,9 @@ import {
   completeBrowserVad,
   fetchAudioJobs,
   queueAudioJobs,
+  cancelAudioQuotaWait,
   retryAudioCollection,
+  retryAudioTranscription,
   retryAudioSplit,
   transitionBrowserRun,
   type AudioRunRequest,
@@ -30,7 +32,22 @@ import {
   type BrowserTranscriptionAttempt,
 } from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
-import { detectBrowserSpeech } from "./browserVad";
+import { fallbackAudioLimits } from "./audioLimits";
+import { detectBrowserSpeech, type VadLimits } from "./browserVad";
+import { audioJobFailure, canRetryAudioError } from "./audioJobFailure";
+import {
+  readDismissedAudioFailures,
+  writeDismissedAudioFailures,
+} from "./dismissedAudioFailures";
+
+// サーバーが失敗を確定したジョブ。ブラウザ側だけの失敗は通信回復で取り消されることがある。
+const confirmedFailure = (job: AudioJob) =>
+  !!audioJobFailure(job) && !audioJobActive(job);
+
+// 人が止めたジョブ（ブラウザ処理の中断、利用枠待ちの取り消し）。再開できるので、
+// 閉じるまで進捗に残し、再読み込み後も表示する。
+const heldByPerson = (job: AudioJob) =>
+  job.browser_run_state === "interrupted" || !!job.quota_wait_cancelled;
 
 export const audioJobActive = (job: AudioJob) =>
   job.state !== "failed" &&
@@ -38,11 +55,12 @@ export const audioJobActive = (job: AudioJob) =>
   job.browser_run_state !== "ended" &&
   (job.state === "queued" ||
     job.state === "running" ||
-    !!job.analysis_running ||
+    (job.processing_options?.transcription !== "none" && !!job.analysis_running) ||
     browserPending(job) ||
     collectionPending(job));
 
 function collectionPending(job: AudioJob) {
+  if (job.processing_options?.transcription === "none") return false;
   const state = job.collection_review?.state;
   return (
     state === "running" ||
@@ -71,6 +89,8 @@ function browserPhase(job: AudioJob): "vad" | "transcription" | undefined {
 const browserRequestTimeout = 30_000;
 // 音声取得・デコードと、最大3回の推論試行を含めた1区間の上限。
 const browserPhaseTimeout = 17 * 60_000;
+// 発話検出は元音声の取得と全体の読み込みを含み、時間は長さに比例する（6時間の録音を見込む）。
+const vadPhaseTimeout = 50 * 60_000;
 
 class BrowserStepTimeout extends Error {}
 
@@ -114,6 +134,7 @@ export function useAudioOrganizing(
   org: number | null,
   actor: number | undefined,
   options: AudioOrganizingOptions | null | undefined,
+  limits: VadLimits = fallbackAudioLimits,
 ) {
   const client = useQueryClient();
   const toast = useToast();
@@ -169,6 +190,23 @@ export function useAudioOrganizing(
     ids: new Set(),
     hiddenInterruptedIds: new Set(),
   });
+  const [dismissedFailures, setDismissedFailures] = useState(() => ({
+    org,
+    actor,
+    ids: readDismissedAudioFailures(org, actor),
+  }));
+  const dismissedScope =
+    dismissedFailures.org === org && dismissedFailures.actor === actor;
+  const dismissed = dismissedScope
+    ? dismissedFailures.ids
+    : readDismissedAudioFailures(org, actor);
+  useEffect(() => {
+    writeDismissedAudioFailures(
+      dismissedFailures.org,
+      dismissedFailures.actor,
+      dismissedFailures.ids,
+    );
+  }, [dismissedFailures]);
   const key = ["audio-organizing", org, actor];
   useEffect(() => {
     const abort = new AbortController();
@@ -219,7 +257,15 @@ export function useAudioOrganizing(
     setLocalFailures({});
     setActualModes({});
   }
+  if (!dismissedScope) setDismissedFailures({ org, actor, ids: dismissed });
   if (!sameScope || progressJobs.snapshot !== jobs.data) {
+    // 閉じた後に再試行されたジョブは、次に失敗したときに改めて表示する。
+    const retried = (jobs.data ?? []).filter(
+      (job) => dismissed.has(job.id) && !confirmedFailure(job),
+    );
+    const stillDismissed = new Set(dismissed);
+    for (const { id } of retried) stillDismissed.delete(id);
+    if (retried.length) setDismissedFailures({ org, actor, ids: stillDismissed });
     if (sameScope) {
       const finished = (jobs.data ?? []).filter(
         (job) =>
@@ -240,8 +286,9 @@ export function useAudioOrganizing(
       .filter(
         (job) =>
           (sameScope && progressJobs.ids.has(job.id)) ||
-          (audioJobActive(job) && !localFailures[job.id]) ||
-          (job.browser_run_state === "interrupted" &&
+          (audioJobActive(job) && !audioJobFailure(job, localFailures[job.id])) ||
+          ((heldByPerson(job) || audioJobFailure(job, localFailures[job.id])) &&
+            !(confirmedFailure(job) && stillDismissed.has(job.id)) &&
             (!sameScope || !progressJobs.hiddenInterruptedIds.has(job.id))),
       )
       .map(({ id }) => id);
@@ -255,7 +302,7 @@ export function useAudioOrganizing(
           .filter(
             (job) =>
               sameScope &&
-              job.browser_run_state === "interrupted" &&
+              (heldByPerson(job) || audioJobFailure(job, localFailures[job.id])) &&
               progressJobs.hiddenInterruptedIds.has(job.id),
           )
           .map(({ id }) => id),
@@ -266,7 +313,9 @@ export function useAudioOrganizing(
   if (
     visibility === "auto" &&
     visibleJobs.some(
-      (job) => job.processing_options?.transcription === "cloud" && audioJobActive(job),
+      (job) =>
+        audioJobFailure(job, localFailures[job.id]) ||
+        (job.processing_options?.transcription === "cloud" && audioJobActive(job)),
     )
   ) {
     setVisibility("expanded");
@@ -275,17 +324,29 @@ export function useAudioOrganizing(
     .filter((job) => job.browser_run_state == null && browserPhase(job))
     .map(({ id }) => id);
   const dismissInactive = () => {
+    const failed = visibleJobs.filter(confirmedFailure);
+    if (failed.length)
+      setDismissedFailures({
+        org,
+        actor,
+        ids: new Set([...dismissed, ...failed.map(({ id }) => id)]),
+      });
     setProgressJobs({
       ...progressJobs,
       ids: new Set(
         visibleJobs
-          .filter((job) => audioJobActive(job) && !localFailures[job.id])
+          .filter(
+            (job) =>
+              audioJobActive(job) && !audioJobFailure(job, localFailures[job.id]),
+          )
           .map(({ id }) => id),
       ),
       hiddenInterruptedIds: new Set([
         ...progressJobs.hiddenInterruptedIds,
         ...visibleJobs
-          .filter((job) => job.browser_run_state === "interrupted")
+          .filter(
+            (job) => heldByPerson(job) || audioJobFailure(job, localFailures[job.id]),
+          )
           .map(({ id }) => id),
       ]),
     });
@@ -296,6 +357,19 @@ export function useAudioOrganizing(
           (item) => !visibleJobs.some(({ source_id }) => source_id === item.id),
         )
       : [];
+  // 進捗を開き直したときに表示するジョブ。閉じた確定済みの失敗は含めない。
+  const reopenable = useCallback(
+    (job: AudioJob) =>
+      audioJobActive(job) ||
+      heldByPerson(job) ||
+      (!!audioJobFailure(job, localFailures[job.id]) &&
+        !(confirmedFailure(job) && dismissed.has(job.id))),
+    [localFailures, dismissed],
+  );
+  // 開き直しても表示するジョブが無いなら、進捗を表示するボタンは出さない。
+  const hasHiddenProgress = (jobs.data ?? []).some(
+    (job) => !progressJobs.ids.has(job.id) && reopenable(job),
+  );
   const beginProgress = useCallback(() => {
     setVisibility("expanded");
     setProgressJobs({
@@ -303,17 +377,9 @@ export function useAudioOrganizing(
       actor,
       snapshot: jobs.data,
       hiddenInterruptedIds: new Set(),
-      ids: new Set(
-        (jobs.data ?? [])
-          .filter(
-            (job) =>
-              (audioJobActive(job) && !localFailures[job.id]) ||
-              job.browser_run_state === "interrupted",
-          )
-          .map(({ id }) => id),
-      ),
+      ids: new Set((jobs.data ?? []).filter(reopenable).map(({ id }) => id)),
     });
-  }, [org, actor, jobs.data, localFailures]);
+  }, [org, actor, jobs.data, reopenable]);
 
   const start = useMutation({
     mutationFn: async ({
@@ -499,7 +565,7 @@ export function useAudioOrganizing(
     setDetecting(`${job.source_name ?? "元音声"}の発話区間を検出中`);
     const { result, waveform } = await browserStep(
       signal,
-      browserPhaseTimeout,
+      vadPhaseTimeout,
       (stepSignal) =>
         detectBrowserSpeech(
           organization,
@@ -514,6 +580,7 @@ export function useAudioOrganizing(
             });
             setDetecting(message);
           },
+          limits,
         ),
     );
     await browserStep(signal, browserRequestTimeout, (stepSignal) =>
@@ -740,6 +807,7 @@ export function useAudioOrganizing(
       .find(
         ({ job, phase }) =>
           phase &&
+          !audioJobFailure(job) &&
           phase !== attempted.current.get(job.id) &&
           !pausing.current.has(job.id) &&
           job.browser_run_state === "active" &&
@@ -880,9 +948,28 @@ export function useAudioOrganizing(
     },
     onSettled: () => void client.invalidateQueries({ queryKey: key }),
   });
-  const retry = useMutation({
+  const cancelQuotaWait = useMutation({
     mutationFn: async (job: AudioJob) => {
       if (!org || !scope.current) return;
+      await cancelAudioQuotaWait(org, job.id);
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: key }),
+  });
+  const retry = useMutation({
+    mutationFn: async (job: AudioJob) => {
+      if (
+        !org ||
+        !scope.current ||
+        !(
+          job.quota_wait_cancelled ||
+          audioJobFailure(job, localFailures[job.id])?.retryable
+        )
+      )
+        return;
+      if (job.transcription_retryable) {
+        await retryAudioTranscription(org, job.id);
+        return;
+      }
       if (job.collection_review?.state === "failed") {
         await retryAudioCollection(org, job.id);
         return;
@@ -897,10 +984,13 @@ export function useAudioOrganizing(
         });
         return;
       }
-      const { data } = await fetchDriveAudioAnalyses(org, job.id);
+      if (job.processing_options?.transcription === "none") return;
+      const { data, available } = await fetchDriveAudioAnalyses(org, job.id);
       for (const { id, analysis } of data) {
+        if (!analysis || !canRetryAudioError(analysis.error_code)) continue;
         if (
-          analysis?.transcription_state === "failed" &&
+          available.transcription &&
+          analysis.transcription_state === "failed" &&
           job.processing_options?.transcription === "cloud"
         ) {
           await requestDriveAudioAnalysis(org, job.id, {
@@ -908,11 +998,11 @@ export function useAudioOrganizing(
             operation: "transcription",
           });
         } else if (
-          analysis?.summary_state === "failed" ||
-          analysis?.summary?.correction_status === "not_applied" ||
-          (job.processing_options?.gemini &&
-            analysis?.summary_state === "idle" &&
-            Boolean(analysis?.transcription))
+          available.summary &&
+          job.processing_options?.gemini &&
+          (analysis.summary_state === "failed" ||
+            analysis.summary?.correction_status === "not_applied" ||
+            (analysis.summary_state === "idle" && Boolean(analysis.transcription)))
         ) {
           await requestDriveAudioAnalysis(org, job.id, {
             segment_id: id,
@@ -949,13 +1039,15 @@ export function useAudioOrganizing(
     ]),
     detecting,
     retry: retry.mutate,
+    cancelQuotaWait: cancelQuotaWait.mutate,
+    cancellingQuotaWait: cancelQuotaWait.isPending,
     busy: start.isPending || retry.isPending || advance.isPending,
     changingRun: lifecycle.isPending,
     visibility,
     setVisibility,
     showProgress: beginProgress,
     dismissInactive,
-    hasHiddenInterruptedJobs: progressJobs.hiddenInterruptedIds.size > 0,
+    hasHiddenProgress,
     actor,
     activeSegment,
     localFailures,
