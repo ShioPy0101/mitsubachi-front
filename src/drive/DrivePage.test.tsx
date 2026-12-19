@@ -1839,7 +1839,11 @@ describe("DrivePage drag and drop upload", () => {
       const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
       expect(menu).toHaveStyle({ left: "175px", top: "126px" });
       expect(chevron).toHaveAttribute("aria-expanded", "true");
+      expect(within(menu).getByLabelText("処理モード")).toHaveValue("rename");
       expect(within(menu).getByLabelText("処理範囲")).toHaveValue("full");
+      fireEvent.change(within(menu).getByLabelText("処理モード"), {
+        target: { value: "split" },
+      });
       expect(
         within(menu).queryByRole("option", { name: "サーバー" }),
       ).not.toBeInTheDocument();
