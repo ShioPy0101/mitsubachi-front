@@ -208,7 +208,12 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
             </div>
           </div>
 
-          <p className="field-hint">現在のメールアドレスは表示していません。</p>
+          <dl className="settings-detail-list">
+            <div>
+              <dt>現在のメールアドレス</dt>
+              <dd>{user.email ?? "現在は表示できません"}</dd>
+            </div>
+          </dl>
           {stage ? (
             <div className="pending-email-box" role="status">
               <h3>

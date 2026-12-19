@@ -54,6 +54,16 @@ describe("UserSettingsPage", () => {
     expect(requestEmailChange).not.toHaveBeenCalled();
   });
 
+  it("shows the current address returned by the API", () => {
+    renderPage({ ...currentUser, email: "current@example.com" });
+    expect(screen.getByText("current@example.com")).toBeInTheDocument();
+  });
+
+  it("explains when the current address cannot be shown", () => {
+    renderPage();
+    expect(screen.getByText("現在は表示できません")).toBeInTheDocument();
+  });
+
   it("keeps display name updates working without an email address", async () => {
     vi.mocked(updateCurrentUser).mockResolvedValue({
       ...currentUser,
