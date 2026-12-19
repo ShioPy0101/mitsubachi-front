@@ -11,6 +11,7 @@ import {
   streamUrl,
   type AudioSplitInterval,
 } from "./api";
+import { AudioTranscriptPanel, type TranscriptSpan } from "./AudioTranscriptPanel";
 import { audioPreviewLocation } from "./audioPreviewLocation";
 
 export function AudioFilePreview({
@@ -33,6 +34,7 @@ export function AudioFilePreview({
   const [page, setPage] = useState(1);
   const [runId, setRunId] = useState<number>();
   const [segmentId, setSegmentId] = useState<number>();
+  const [transcriptSpan, setTranscriptSpan] = useState<TranscriptSpan>();
   const [showSegments, setShowSegments] = useState(true);
   const relations = useQuery({
     queryKey: [
@@ -126,7 +128,16 @@ export function AudioFilePreview({
             waveform={waveform.data}
             durationMs={duration * 1000}
             cursorMs={time * 1000}
-            intervals={time > 0 ? [{ start: 0, end: time * 1000, state: "done" }] : []}
+            intervals={[
+              ...(time > 0
+                ? [{ start: 0, end: time * 1000, state: "done" as const }]
+                : []),
+              ...(transcriptSpan?.source_ranges.map(([start, end]) => ({
+                start,
+                end,
+                state: "running" as const,
+              })) ?? []),
+            ]}
           />
           <input
             type="range"
@@ -178,6 +189,17 @@ export function AudioFilePreview({
         onDurationChange={(event) => updateDuration(event.currentTarget)}
         onTimeUpdate={(event) => updateTime(event.currentTarget)}
         onSeeked={(event) => setTime(event.currentTarget.currentTime)}
+      />
+      <AudioTranscriptPanel
+        key={`${organizationId}:${item.id}`}
+        organizationId={organizationId}
+        itemId={item.id}
+        actor={actor}
+        timeMs={time * 1000}
+        onSelect={(span) => {
+          setTranscriptSpan(span);
+          if (span) seek(span.start_ms / 1000);
+        }}
       />
       {relations.data?.source && (
         <Link
