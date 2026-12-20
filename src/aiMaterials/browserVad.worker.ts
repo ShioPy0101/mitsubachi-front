@@ -3,7 +3,7 @@ import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny"
 import * as ort from "onnxruntime-web/wasm";
 import type { BrowserVadResult, VadRequest } from "./browserVad";
 import { formatAudioDuration } from "./audioLimits";
-import { SpeechRanges, VadFrames } from "./vadFrames";
+import { SpeechRanges, VadFrames, VoicedFrames } from "./vadFrames";
 import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
 
 const modelURL = new URL(
@@ -34,6 +34,7 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
       throw new VadError("この端末ではこの音声形式をデコードできません。");
     }
     const ranges = new SpeechRanges();
+    const voiced = new VoicedFrames();
     const peaks = new WaveformPeaks();
     const sampleRate = await track.getSampleRate();
     if (!Number.isSafeInteger(sampleRate) || sampleRate <= 0) {
@@ -63,7 +64,9 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
       try {
         const { output, hn, cn } = await session.run({ input: tensor, h, c, sr });
         advance();
-        ranges.push(Number(output.data[0]));
+        const probability = Number(output.data[0]);
+        ranges.push(probability);
+        voiced.push(probability);
         output.dispose();
         h.dispose();
         c.dispose();
@@ -129,13 +132,14 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
       }),
     );
     const result: BrowserVadResult = {
-      schema_version: 1,
+      schema_version: 2,
       method: "browser",
       model: "silero-vad-legacy",
       duration_ms: duration,
       speech_ms: segments.reduce((total, [start, end]) => total + end - start, 0),
       segment_count: segments.length,
       segments,
+      voiced_frames: voiced.base64(),
       source_sha256: Array.from(digest.digest(), (byte) =>
         byte.toString(16).padStart(2, "0"),
       ).join(""),
