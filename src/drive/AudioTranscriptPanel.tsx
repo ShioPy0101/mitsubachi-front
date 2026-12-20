@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiRequest, apiUrl } from "../api/client";
+import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 
@@ -13,12 +14,23 @@ export type TranscriptSpan = {
   downloadable: boolean;
 };
 
+type Material = TranscriptSpan & {
+  title?: string;
+  summary?: string;
+  sentences: TranscriptSpan[];
+};
 type TranscriptRun = {
   id: number;
   created_at: string;
   duration_ms: number | null;
   source_verified: boolean;
   needs_retranscription: boolean;
+};
+type MaterialPage = {
+  materials: Material[];
+  next_page: number | null;
+  transcription?: string;
+  summary?: string;
 };
 
 export function AudioTranscriptPanel({
@@ -27,12 +39,14 @@ export function AudioTranscriptPanel({
   actor,
   timeMs,
   onSelect,
+  fallback,
 }: {
   organizationId: number | null;
   itemId: number;
   actor?: number;
   timeMs: number;
   onSelect: (span: TranscriptSpan | undefined) => void;
+  fallback?: React.ReactNode;
 }) {
   const path =
     organizationId === null
@@ -40,9 +54,10 @@ export function AudioTranscriptPanel({
       : `/api/v1/organizations/${organizationId}/drive_items/${itemId}/audio_transcripts`;
   const [runId, setRunId] = useState<number>();
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<number>();
+  const [material, setMaterial] = useState<Material>();
+  const [sentence, setSentence] = useState<TranscriptSpan>();
   const [modal, setModal] = useState(false);
-  const [selectedSpans, setSelectedSpans] = useState<TranscriptSpan[]>([]);
+  const [selectedMaterials, setSelectedMaterials] = useState<Material[]>([]);
   const [before, setBefore] = useState(1);
   const [after, setAfter] = useState(1);
   const [exporting, setExporting] = useState(false);
@@ -53,33 +68,41 @@ export function AudioTranscriptPanel({
     enabled: organizationId !== null,
     retry: false,
   });
-  const run =
-    runs.data?.data?.find((entry) => entry.id === runId) ?? runs.data?.data?.[0];
+  const run = runs.data?.data.find((entry) => entry.id === runId) ?? runs.data?.data[0];
   const rows = useQuery({
-    queryKey: [path, actor, run?.id, page],
+    queryKey: [path, actor, run?.id, page, "materials"],
     queryFn: ({ signal }) =>
-      apiRequest<{ data: { spans: TranscriptSpan[]; next_page: number | null } }>(
-        `${path}/${run?.id}/spans?page=${page}`,
+      apiRequest<{ data: MaterialPage }>(
+        `${path}/${run?.id}/spans?view=materials&page=${page}`,
         { signal },
       ),
     enabled: !!run,
     retry: false,
   });
-  if (!run) return null;
+  if (!run) return runs.isPending ? null : (fallback ?? null);
+  const data = rows.data?.data;
+  const active = sentence ?? material;
+  const select = (next?: Material) => {
+    setMaterial(next);
+    setSentence(undefined);
+    onSelect(next);
+  };
   const download = async (
     spans: TranscriptSpan[],
-    beforeMs: number,
-    afterMs: number,
+    selection: "materials" | "sentences",
+    beforeMs = 0,
+    afterMs = 0,
   ) => {
     setExporting(true);
     setExportError("");
     try {
-      const reply = await apiRequest<{ data: { token: string; duration_ms: number } }>(
+      const reply = await apiRequest<{ data: { token: string } }>(
         `${path}/${run.id}/exports`,
         {
           method: "POST",
           body: {
-            span_ids: spans.map((span) => span.id),
+            span_ids: spans.map(({ id }) => id),
+            selection,
             before_ms: beforeMs,
             after_ms: afterMs,
           },
@@ -102,21 +125,15 @@ export function AudioTranscriptPanel({
       setExporting(false);
     }
   };
-  const paddingValid =
-    Number.isFinite(before) &&
-    Number.isFinite(after) &&
-    before >= 0 &&
-    before <= 30 &&
-    after >= 0 &&
-    after <= 30;
-  const duration = run.duration_ms ?? 0;
-  const combined = selectedSpans
-    .flatMap((span) => span.source_ranges)
+  const paddingValid = [before, after].every(
+    (seconds) => Number.isFinite(seconds) && seconds >= 0 && seconds <= 30,
+  );
+  const combined = selectedMaterials
     .map(
-      ([start, end]) =>
+      ({ start_ms, end_ms }) =>
         [
-          Math.max(0, start - Math.round(before * 1000)),
-          Math.min(duration, end + Math.round(after * 1000)),
+          Math.max(0, start_ms - Math.round(before * 1000)),
+          Math.min(run.duration_ms ?? 0, end_ms + Math.round(after * 1000)),
         ] as [number, number],
     )
     .sort((a, b) => a[0] - b[0]);
@@ -130,44 +147,31 @@ export function AudioTranscriptPanel({
   const pageControls = (
     <div className="audio-file-preview-split-actions">
       {page > 1 && (
-        <button type="button" onClick={() => setPage(page - 1)}>
-          前の100区間
-        </button>
+        <Button type="button" variant="secondary" onClick={() => setPage(page - 1)}>
+          前の区間
+        </Button>
       )}
-      {rows.data?.data.next_page && (
-        <button type="button" onClick={() => setPage(page + 1)}>
-          次の100区間
-        </button>
+      {data?.next_page && (
+        <Button type="button" variant="secondary" onClick={() => setPage(page + 1)}>
+          次の区間
+        </Button>
       )}
     </div>
   );
   return (
-    <section className="audio-file-preview-splits" aria-label="文字起こし区間">
+    <section className="audio-transcript-panel" aria-label="音声解析結果">
       <div className="audio-file-preview-split-actions">
-        <strong>文字起こし区間</strong>
-        {run.source_verified && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedSpans([]);
-              setExportError("");
-              setModal(true);
-            }}
-          >
-            複数区間をダウンロード
-          </button>
-        )}
+        <strong>音声解析結果</strong>
         {runs.data && runs.data.data.length > 1 && (
           <label>
-            認識履歴
+            認識履歴{" "}
             <select
               value={run.id}
               onChange={(event) => {
                 setRunId(Number(event.currentTarget.value));
                 setPage(1);
-                setSelected(undefined);
-                setSelectedSpans([]);
-                onSelect(undefined);
+                select();
+                setSelectedMaterials([]);
               }}
             >
               {runs.data.data.map((entry) => (
@@ -178,76 +182,150 @@ export function AudioTranscriptPanel({
             </select>
           </label>
         )}
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!active?.downloadable || exporting}
+          onClick={() =>
+            active && void download([active], sentence ? "sentences" : "materials")
+          }
+        >
+          選択区間をダウンロード
+        </Button>
+        {run.source_verified && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setSelectedMaterials([]);
+              setExportError("");
+              setModal(true);
+            }}
+          >
+            複数区間をダウンロード
+          </Button>
+        )}
       </div>
       {run.needs_retranscription && (
-        <p role="status">
-          一部の時刻情報または元音声の確認情報がありません。すべての区間を利用するには再認識してください。
-        </p>
+        <p role="status">一部の時刻情報または元音声の確認情報がありません。</p>
       )}
-      {rows.isPending && <p role="status">文字起こしを読み込み中</p>}
-      {rows.isError && <p role="alert">文字起こしを取得できませんでした。</p>}
-      <ul className="audio-transcript-list">
-        {rows.data?.data.spans.map((span) => (
-          <li
-            key={span.id}
-            data-playing={span.source_ranges.some(
-              ([start, end]) => timeMs >= start && timeMs < end,
-            )}
+      {rows.isPending && <p role="status">解析結果を読み込み中</p>}
+      {rows.isError && <p role="alert">解析結果を取得できませんでした。</p>}
+      <div className="audio-transcript-layout">
+        <div className="audio-transcript-sidebar">
+          <Button
+            type="button"
+            variant="ghost"
+            aria-pressed={!material}
+            onClick={() => select()}
           >
-            <button
-              type="button"
-              aria-pressed={selected === span.id}
-              disabled={!run.source_verified}
-              onClick={() => {
-                setSelected(span.id);
-                onSelect(span);
-              }}
-            >
-              <span>
-                {formatAudioTime(span.start_ms, 0)} – {formatAudioTime(span.end_ms, 0)}
-              </span>
-              <span>{span.text}</span>
-            </button>
-            <button
-              type="button"
-              disabled={!span.downloadable || exporting}
-              onClick={() => void download([span], 1000, 1000)}
-            >
-              ダウンロード
-            </button>
-          </li>
-        ))}
-      </ul>
-      {pageControls}
-      {exportError && !modal && <p role="alert">{exportError}</p>}
+            音声全体
+          </Button>
+          <ul className="audio-transcript-list" aria-label="素材区間">
+            {data?.materials.map((entry) => (
+              <li
+                key={entry.id}
+                data-playing={timeMs >= entry.start_ms && timeMs < entry.end_ms}
+              >
+                <button
+                  type="button"
+                  aria-pressed={material?.id === entry.id}
+                  disabled={!run.source_verified}
+                  onClick={() => select(entry)}
+                >
+                  <span className="audio-transcript-time">
+                    {formatAudioTime(entry.start_ms, 1)} –{" "}
+                    {formatAudioTime(entry.end_ms, 1)}
+                  </span>
+                  <span>{entry.title || entry.text.slice(0, 100)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {pageControls}
+        </div>
+        <div className="audio-transcript-content">
+          <h3>
+            {active
+              ? `${formatAudioTime(active.start_ms, 1)} – ${formatAudioTime(active.end_ms, 1)}`
+              : "音声全体"}
+          </h3>
+          <h4>{material ? "素材区間のサマリー" : "全体サマリー"}</h4>
+          <p>
+            {(material ? material.summary : data?.summary) ||
+              "サマリーは保存されていません。"}
+          </p>
+          <h4>文字起こし</h4>
+          <p className="audio-transcript-text">
+            {active?.text || data?.transcription || "文字起こしはありません。"}
+          </p>
+          {material && material.sentences.length > 0 && (
+            <>
+              <h4>文章・発話区間</h4>
+              <ul className="audio-transcript-list audio-transcript-sentences">
+                {material.sentences.map((entry) => (
+                  <li
+                    key={entry.id}
+                    data-playing={entry.source_ranges.some(
+                      ([start, end]) => timeMs >= start && timeMs < end,
+                    )}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={sentence?.id === entry.id}
+                      onClick={() => {
+                        setSentence(entry);
+                        onSelect(entry);
+                      }}
+                    >
+                      <span className="audio-transcript-time">
+                        {formatAudioTime(entry.start_ms, 1)} –{" "}
+                        {formatAudioTime(entry.end_ms, 1)}
+                      </span>
+                      <span>{entry.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <Button type="button" variant="ghost" onClick={() => select(material)}>
+                素材区間全体を選択
+              </Button>
+            </>
+          )}
+          {exportError && !modal && <p role="alert">{exportError}</p>}
+        </div>
+      </div>
       <Modal
         open={modal}
-        title="区間を結合してダウンロード"
+        title="素材区間を結合してダウンロード"
         onClose={() => setModal(false)}
       >
         <ul className="audio-transcript-list">
-          {rows.data?.data.spans.map((span) => (
-            <li key={span.id}>
-              <label>
+          {data?.materials.map((entry) => (
+            <li key={entry.id}>
+              <label className="checkbox-field">
                 <input
                   type="checkbox"
                   disabled={
-                    !span.downloadable ||
-                    (selectedSpans.length >= 1000 &&
-                      !selectedSpans.some((entry) => entry.id === span.id))
+                    !entry.downloadable ||
+                    (selectedMaterials.length >= 1000 &&
+                      !selectedMaterials.some(({ id }) => id === entry.id))
                   }
-                  checked={selectedSpans.some((entry) => entry.id === span.id)}
+                  checked={selectedMaterials.some(
+                    (selected) => selected.id === entry.id,
+                  )}
                   onChange={(event) => {
                     const checked = event.currentTarget.checked;
-                    setSelectedSpans((current) =>
+                    setSelectedMaterials((current) =>
                       checked
-                        ? [...current, span]
-                        : current.filter((entry) => entry.id !== span.id),
+                        ? [...current, entry]
+                        : current.filter(({ id }) => id !== entry.id),
                     );
                   }}
                 />
-                {formatAudioTime(span.start_ms, 0)} – {formatAudioTime(span.end_ms, 0)}{" "}
-                {span.text}
+                {formatAudioTime(entry.start_ms, 1)} –{" "}
+                {formatAudioTime(entry.end_ms, 1)}{" "}
+                {entry.title || entry.text.slice(0, 100)}
               </label>
             </li>
           ))}
@@ -255,7 +333,7 @@ export function AudioTranscriptPanel({
         {pageControls}
         <div className="audio-file-preview-split-actions">
           <label>
-            前の余白（秒）
+            前の余白（秒）{" "}
             <input
               type="number"
               min={0}
@@ -266,7 +344,7 @@ export function AudioTranscriptPanel({
             />
           </label>
           <label>
-            後の余白（秒）
+            後の余白（秒）{" "}
             <input
               type="number"
               min={0}
@@ -278,27 +356,32 @@ export function AudioTranscriptPanel({
           </label>
         </div>
         <p>
-          {selectedSpans.length}区間・合計{" "}
+          {selectedMaterials.length}区間・合計{" "}
           {paddingValid ? formatAudioTime(total, 1) : "—"}
         </p>
         {exportError && <p role="alert">{exportError}</p>}
         <div className="modal-actions">
-          <button type="button" onClick={() => setSelectedSpans([])}>
-            選択解除
-          </button>
-          <button
+          <Button
             type="button"
-            disabled={!selectedSpans.length || !paddingValid || exporting}
+            variant="secondary"
+            onClick={() => setSelectedMaterials([])}
+          >
+            選択解除
+          </Button>
+          <Button
+            type="button"
+            disabled={!selectedMaterials.length || !paddingValid || exporting}
             onClick={() =>
               void download(
-                selectedSpans,
+                selectedMaterials,
+                "materials",
                 Math.round(before * 1000),
                 Math.round(after * 1000),
               )
             }
           >
             結合ダウンロード
-          </button>
+          </Button>
         </div>
       </Modal>
     </section>
