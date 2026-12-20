@@ -78,6 +78,7 @@ export type BrowserTranscription = {
   transcription: string;
   language: BrowserTranscriptionLanguage;
   transcription_segments?: SpeechSegment[];
+  timed_spans_complete?: boolean;
   duration_ms: number;
   source_sha256: string;
 };
@@ -136,6 +137,7 @@ export async function transcribeInBrowser(
     transcription: result.transcription,
     language,
     transcription_segments: result.segments,
+    timed_spans_complete: true,
     duration_ms: durationMs,
     source_sha256: sha256,
   };
