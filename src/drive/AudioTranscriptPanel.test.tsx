@@ -98,3 +98,83 @@ it("46分の全体結果と素材・文章の選択、ダウンロードを保�
     client.clear();
   }
 });
+
+it("素材境界を越える文章を全体表示から選択できる", async () => {
+  const sentence = {
+    id: 101,
+    start_ms: 1100,
+    end_ms: 5650,
+    source_ranges: [[1100, 5650]],
+    text: "次の駅でお降りの方はお知らせください。",
+    downloadable: true,
+  };
+  const materials = [
+    {
+      id: 1,
+      start_ms: 1000,
+      end_ms: 4000,
+      source_ranges: [[1000, 4000]],
+      text: "次の駅でお降りの",
+      downloadable: true,
+      sentences: [sentence],
+    },
+    {
+      id: 2,
+      start_ms: 4250,
+      end_ms: 8000,
+      source_ranges: [[4250, 8000]],
+      text: "方はお知らせください。",
+      downloadable: true,
+      sentences: [sentence],
+    },
+  ];
+  request.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.includes("/spans?")
+        ? {
+            data: {
+              materials,
+              sentences: [sentence],
+              next_page: null,
+              transcription: sentence.text,
+            },
+          }
+        : {
+            data: [
+              {
+                id: 7,
+                created_at: "2026-12-21",
+                duration_ms: 10000,
+                source_verified: true,
+                needs_retranscription: false,
+              },
+            ],
+          },
+    ),
+  );
+  const client = new QueryClient();
+  const onSelect = vi.fn();
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <AudioTranscriptPanel
+          organizationId={9}
+          itemId={1793}
+          timeMs={4300}
+          onSelect={onSelect}
+        />
+      </QueryClientProvider>,
+    );
+    const button = await screen.findByRole("button", {
+      name: /次の駅でお降りの方はお知らせください。/,
+    });
+    fireEvent.click(button);
+    expect(onSelect).toHaveBeenLastCalledWith(sentence);
+    expect(button.closest("li")).toHaveAttribute("data-playing", "true");
+    expect(
+      screen.getByRole("button", { name: "選択区間をダウンロード" }),
+    ).toBeEnabled();
+  } finally {
+    client.clear();
+  }
+});
