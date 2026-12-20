@@ -80,7 +80,8 @@ export function normalizeAudioRunSettings(
 ): AudioRunSettings {
   const scopes = audioScopes(options);
   let scope = saved?.scope ?? scopes[scopes.length - 1];
-  if (!scopes.some((allowed) => allowed === scope)) scope = "split";
+  if (!scopes.some((allowed) => allowed === scope))
+    scope = saved?.output === "rename" ? scopes[scopes.length - 1] : "split";
   // テナント変更で保存済みのブラウザ設定をサーバー実行に切り替えない。
   if (
     saved?.mode &&
@@ -97,9 +98,9 @@ export function normalizeAudioRunSettings(
           ? "standard"
           : "fast";
   }
-  // 命名のみは命名まで行うときだけ選べ、生成先を持たない。
+  // 未保存設定は元ファイル維持。旧保存設定で output がなければ物理分割。
   const output: AudioOutput =
-    scope === "full" && saved?.output === "rename" ? "rename" : "split";
+    scope !== "split" && (!saved || saved.output === "rename") ? "rename" : "split";
   const destination =
     (saved?.destination === "auto" && scope !== "full") || output === "rename"
       ? "current"

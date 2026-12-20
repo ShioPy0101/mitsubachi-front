@@ -16,7 +16,7 @@ const saved: AudioRunSettings = {
   folderName: "整理先",
 };
 
-it("命名のみは命名まで行う実行だけで選べ、生成先を使わない", () => {
+it("元ファイル維持は文字起こしのみでも選べ、生成先を使わない", () => {
   expect(normalizeAudioRunSettings(options, "available", saved)).toMatchObject({
     scope: "full",
     output: "rename",
@@ -26,10 +26,10 @@ it("命名のみは命名まで行う実行だけで選べ、生成先を使わ�
     ...saved,
     scope: "transcription",
   });
-  expect(transcription.output).toBeUndefined();
+  expect(transcription.output).toBe("rename");
   expect(
     normalizeAudioRunSettings({ ...options, gemini: false }, "available", saved).output,
-  ).toBeUndefined();
+  ).toBe("rename");
 });
 
 it("分割・整理は保存済みの生成先を保つ", () => {
@@ -39,4 +39,19 @@ it("分割・整理は保存済みの生成先を保つ", () => {
   });
   expect(settings.output).toBeUndefined();
   expect(settings.destination).toBe("auto");
+});
+
+it("未保存設定は元ファイル維持、旧保存設定は物理分割のまま", () => {
+  expect(normalizeAudioRunSettings(options, "available")).toMatchObject({
+    scope: "full",
+    output: "rename",
+    destination: "current",
+  });
+  expect(
+    normalizeAudioRunSettings({ ...options, gemini: false }, "available"),
+  ).toMatchObject({ scope: "transcription", output: "rename" });
+  expect(
+    normalizeAudioRunSettings(options, "available", { ...saved, output: undefined })
+      .output,
+  ).toBeUndefined();
 });

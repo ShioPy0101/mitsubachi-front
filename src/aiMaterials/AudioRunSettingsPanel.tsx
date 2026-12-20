@@ -17,7 +17,7 @@ import {
 
 const outputLabels = {
   split: "分割・整理",
-  rename: "命名のみ",
+  rename: "元ファイル維持",
 };
 
 const scopeLabels = {
@@ -46,7 +46,7 @@ export function AudioRunSettingsPanel({
   const renaming = settings.output === "rename";
   return (
     <div className="audio-run-settings" role="group" aria-label="AI素材整理の実行設定">
-      {scopes.some((scope) => scope === "full") && (
+      {scopes.some((scope) => scope !== "split") && (
         <label className="field">
           <span>処理モード</span>
           <select
@@ -56,7 +56,15 @@ export function AudioRunSettingsPanel({
               setPicking(null);
               onChange(
                 output === "rename"
-                  ? { ...settings, output, scope: "full", destination: "current" }
+                  ? {
+                      ...settings,
+                      output,
+                      scope:
+                        settings.scope === "split"
+                          ? scopes[scopes.length - 1]
+                          : settings.scope,
+                      destination: "current",
+                    }
                   : { ...settings, output },
               );
             }}
@@ -66,11 +74,10 @@ export function AudioRunSettingsPanel({
           </select>
         </label>
       )}
-      {renaming ? (
-        <small>
-          元のファイルを分割・移動せず、内容からファイル名だけを変更します。
-        </small>
-      ) : scopes.length > 1 ? (
+      {renaming && (
+        <small>元のファイルを分割・移動せず、処理結果を元ファイルに紐付けます。</small>
+      )}
+      {scopes.length > 1 ? (
         <label className="field">
           <span>処理範囲</span>
           <select
