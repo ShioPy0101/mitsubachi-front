@@ -1871,7 +1871,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 >
                   <AudioRunSettingsPanel
                     options={audioOptions}
-                    capability={capability}
                     settings={audioSettings}
                     onChange={(settings) =>
                       saveAudioSettings(

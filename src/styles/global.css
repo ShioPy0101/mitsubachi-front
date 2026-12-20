@@ -1097,10 +1097,6 @@ tr.dragging-row .drive-item-info-action {
   gap: 0;
 }
 
-.audio-run-settings .audio-split-description {
-  margin-inline-start: calc(1.125rem + var(--space-2));
-}
-
 .audio-run-settings > hr {
   width: 100%;
   margin: 0;

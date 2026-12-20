@@ -1935,9 +1935,13 @@ describe("DrivePage drag and drop upload", () => {
       expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
       fireEvent.click(split);
       expect(within(menu).getAllByRole("checkbox")).toHaveLength(2);
-      expect(split).toHaveAccessibleDescription(
-        "分割した素材は、元ファイルごとにフォルダにまとめます。",
-      );
+      expect(split).not.toHaveAccessibleDescription();
+      expect(
+        within(menu).queryByText(
+          "分割した素材は、元ファイルごとにフォルダにまとめます。",
+          { exact: true },
+        ),
+      ).not.toBeInTheDocument();
       expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
       fireEvent.click(box("素材の内容を解析する"));
       expect(box("内容に合わせて名前を変更する")).toBeEnabled();
@@ -1954,9 +1958,13 @@ describe("DrivePage drag and drop upload", () => {
       expect(box("内容に合わせて名前を変更する")).toBeChecked();
       expect(localStorage.getItem(settingsKey)).toContain('"folderMode":"none"');
       fireEvent.click(split);
-      expect(split).toHaveAccessibleDescription(
-        "分割した素材は、元ファイルごとにフォルダにまとめます。",
-      );
+      expect(split).not.toHaveAccessibleDescription();
+      expect(
+        within(menu).queryByText(
+          "分割した素材は、元ファイルごとにフォルダにまとめます。",
+          { exact: true },
+        ),
+      ).not.toBeInTheDocument();
       expect(box("内容に合わせて名前を変更する")).toBeChecked();
       fireEvent.click(box("素材の内容を解析する"));
       expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
@@ -1964,12 +1972,12 @@ describe("DrivePage drag and drop upload", () => {
         "素材解析を無効にしたため、名前の変更も無効にしました。",
       );
       fireEvent.click(box("素材の内容を解析する"));
-      fireEvent.click(within(menu).getByText("詳細設定"));
-      fireEvent.change(within(menu).getByLabelText("文字起こしモデル"), {
-        target: { value: "small" },
-      });
+      expect(
+        within(menu).queryByText("詳細設定", { exact: true }),
+      ).not.toBeInTheDocument();
+      expect(within(menu).queryByRole("combobox")).not.toBeInTheDocument();
       expect(localStorage.getItem(settingsKey)).toContain('"folderMode":"original"');
-      expect(localStorage.getItem(settingsKey)).toContain('"model":"small"');
+      expect(localStorage.getItem(settingsKey)).toContain('"model":"auto"');
       expect(mocks.uploadFile).not.toHaveBeenCalled();
 
       fireEvent.keyDown(menu, { key: "Escape" });
@@ -1994,12 +2002,9 @@ describe("DrivePage drag and drop upload", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "AI素材整理の設定" }));
     const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
-    fireEvent.click(within(menu).getByText("詳細設定"));
     expect(
-      within(within(menu).getByRole("group", { name: "実行方式" })).getByText(
-        "サーバー",
-      ),
-    ).toBeVisible();
+      within(menu).queryByText("詳細設定", { exact: true }),
+    ).not.toBeInTheDocument();
     expect(
       within(menu).getByRole("checkbox", {
         name: "内容に合わせて名前を変更する",
