@@ -66,6 +66,7 @@ const events: Record<string, string> = {
   policy_default_changed: "標準ポリシーを変更",
   policy_assigned: "所属ポリシーを変更",
   system_settings_updated: "共通設定を変更",
+  audio_metrics: "音声長の集計",
 };
 const operations: Record<string, string> = {
   split: "音声分割",
@@ -81,6 +82,59 @@ const operations: Record<string, string> = {
   ai_usage_policy: "AI利用ポリシー",
   ai_system_settings: "AI共通設定",
 };
+
+// 音声処理の各段階の長さ（分割・送信バッチ・区間・ジョブの集計に付く）。
+const audioLengths = z
+  .object({
+    material_kind: z.enum(["files", "comparison"]).optional(),
+    source_duration_ms: z.number().optional(),
+    material_ms: z.number().optional(),
+    recognition_ms: z.number().optional(),
+    logical_input_ms: z.number().optional(),
+    gap_ms: z.number().optional(),
+    sent_audio_ms: z.number().optional(),
+    request_audio_ms: z.number().optional(),
+    send_attempts: z.number().optional(),
+    total_reduction_percent: z.number().optional(),
+    material_to_recognition_reduction_percent: z.number().optional(),
+  })
+  .refine(
+    ({ recognition_ms, logical_input_ms, sent_audio_ms }) =>
+      recognition_ms !== undefined ||
+      logical_input_ms !== undefined ||
+      sent_audio_ms !== undefined,
+  );
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}秒`;
+
+function AudioLengthSummary({ lengths }: { lengths: z.infer<typeof audioLengths> }) {
+  const input = lengths.logical_input_ms ?? lengths.recognition_ms;
+  const reductions = [
+    lengths.material_to_recognition_reduction_percent !== undefined &&
+      `素材から −${lengths.material_to_recognition_reduction_percent}%`,
+    lengths.total_reduction_percent !== undefined &&
+      `元から −${lengths.total_reduction_percent}%`,
+  ].filter(Boolean);
+  const parts = [
+    lengths.source_duration_ms !== undefined &&
+      `元 ${seconds(lengths.source_duration_ms)}`,
+    lengths.material_ms !== undefined &&
+      `${lengths.material_kind === "comparison" ? "比較用区間" : "素材"} ${seconds(lengths.material_ms)}`,
+    input !== undefined &&
+      `AI入力 ${seconds(input)}${reductions.length ? `（${reductions.join("、")}）` : ""}`,
+    !!lengths.gap_ms && `空白 ${seconds(lengths.gap_ms)}`,
+    lengths.sent_audio_ms !== undefined &&
+      `送信 ${seconds(lengths.sent_audio_ms)}${
+        lengths.send_attempts !== undefined ? `（${lengths.send_attempts}回）` : ""
+      }${
+        lengths.request_audio_ms !== undefined &&
+        lengths.request_audio_ms !== lengths.sent_audio_ms
+          ? `（結合した要求全体 ${seconds(lengths.request_audio_ms)}）`
+          : ""
+      }`,
+  ].filter(Boolean);
+  return <div>{parts.join(" / ")}</div>;
+}
 
 const failureSources = {
   mitsubachi: "Mitsubachi",
@@ -488,6 +542,12 @@ export function AiAuditPage() {
                         {!failure.success && typeof row.details.model === "string" && (
                           <div>モデル {row.details.model}</div>
                         )}
+                        {(() => {
+                          const lengths = audioLengths.safeParse(row.details);
+                          return lengths.success ? (
+                            <AudioLengthSummary lengths={lengths.data} />
+                          ) : null;
+                        })()}
                         {failure.success ? (
                           <InferenceFailureDetail
                             failure={failure.data}

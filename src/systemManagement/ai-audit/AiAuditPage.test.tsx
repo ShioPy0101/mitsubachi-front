@@ -278,3 +278,64 @@ it("labels batch transcription failures and keeps provider identifiers intact", 
   expect(screen.getByText(/"provider": "クラウド文字起こし"/)).toBeVisible();
   expect(screen.queryByText(/クラウド補正_transcribe/)).not.toBeInTheDocument();
 });
+
+it("shows the audio kept at each stage and what was actually sent", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: [
+      {
+        id: 1,
+        created_at: "2026-12-20T02:51:09Z",
+        organization_id: 9,
+        actor_user_id: 9,
+        audio_job_id: 55,
+        analysis_id: null,
+        event: "audio_metrics",
+        operation: "transcription",
+        details: {
+          material_kind: "files",
+          source_duration_ms: 10_000,
+          material_ms: 5000,
+          logical_input_ms: 2800,
+          gap_ms: 250,
+          sent_audio_ms: 6100,
+          send_attempts: 2,
+          material_to_recognition_reduction_percent: 44,
+          total_reduction_percent: 72,
+        },
+      },
+      {
+        id: 2,
+        created_at: "2026-12-20T02:51:07Z",
+        organization_id: 9,
+        actor_user_id: 9,
+        audio_job_id: 56,
+        analysis_id: null,
+        event: "completed",
+        operation: "split",
+        details: {
+          material_kind: "comparison",
+          source_duration_ms: 2500,
+          material_ms: 1700,
+          recognition_ms: 1200,
+        },
+      },
+    ],
+    meta: { current_page: 1, per_page: 20, total_count: 2, total_pages: 1 },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AiAuditPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  const summary = await screen.findByRole("row", { name: /音声長の集計/ });
+  expect(summary).toHaveTextContent(
+    "元 10.0秒 / 素材 5.0秒 / AI入力 2.8秒（素材から −44%、元から −72%） / 空白 0.3秒 / 送信 6.1秒（2回）",
+  );
+  // 命名のみの区間は素材を作っていない比較用の長さ。
+  expect(
+    screen.getByText("元 2.5秒 / 比較用区間 1.7秒 / AI入力 1.2秒"),
+  ).toBeInTheDocument();
+});
