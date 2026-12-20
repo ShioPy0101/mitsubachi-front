@@ -4375,3 +4375,18 @@ tr.dragging-row .drive-item-info-action {
   list-style: none;
   font-size: var(--font-size-sm);
 }
+
+.audio-transcript-list {
+  max-height: 20rem;
+  overflow-y: auto;
+}
+.audio-transcript-list li > button {
+  display: grid;
+  gap: 0.2rem;
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.audio-transcript-list li[data-playing="true"] {
+  outline: 1px solid currentColor;
+}
