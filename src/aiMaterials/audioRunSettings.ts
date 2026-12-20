@@ -5,8 +5,14 @@ import type { AudioOrganizingOptions } from "./audioJobs";
 export const audioMode = z.enum(["standard", "fast", "server"]);
 export const audioModel = z.enum(["auto", "small", "medium", "large"]);
 export const audioScope = z.enum(["split", "transcription", "full"]);
+// split：素材を切り出す。rename：元ファイルを分割・移動せずに処理する（保存値の互換のため名前は従来のまま）。
+export const audioOutput = z.enum(["split", "rename"]);
 const storedSettings = z.object({
   scope: audioScope,
+  output: audioOutput.optional(),
+  // 内容に合わせて名前を変更するか。未指定は変更しない。
+  rename: z.boolean().optional(),
+  folderMode: z.enum(["none", "original", "ai"]).optional(),
   mode: audioMode.nullable(),
   model: audioModel.nullable(),
   destination: z.enum(["current", "folder", "auto"]),
@@ -16,6 +22,7 @@ const storedSettings = z.object({
 export type AudioRunSettings = z.infer<typeof storedSettings>;
 export type AudioMode = z.infer<typeof audioMode>;
 export type AudioModel = z.infer<typeof audioModel>;
+export type AudioOutput = z.infer<typeof audioOutput>;
 export type BrowserCapability = "checking" | "available" | "unavailable";
 
 export const modeLabels: Record<AudioMode, string> = {
@@ -75,15 +82,13 @@ export function normalizeAudioRunSettings(
   saved?: AudioRunSettings,
 ): AudioRunSettings {
   const scopes = audioScopes(options);
-  let scope = saved?.scope ?? scopes[scopes.length - 1];
-  if (!scopes.some((allowed) => allowed === scope)) scope = "split";
-  // テナント変更で保存済みのブラウザ設定をサーバー実行に切り替えない。
-  if (
-    saved?.mode &&
-    (saved.mode === "server") !== (options.transcription === "cloud")
-  ) {
+  let scope =
+    saved?.scope === "split" &&
+    !(saved.rename === true && options.gemini && options.transcription !== "none")
+      ? "split"
+      : scopes[scopes.length - 1];
+  if (saved?.mode && (saved.mode === "server") !== (options.transcription === "cloud"))
     scope = "split";
-  }
   let mode: AudioMode | null = null;
   if (scope !== "split") {
     mode =
@@ -93,12 +98,14 @@ export function normalizeAudioRunSettings(
           ? "standard"
           : "fast";
   }
-  const destination =
-    saved?.destination === "auto" && scope !== "full"
-      ? "current"
-      : (saved?.destination ?? "current");
+  const output: AudioOutput = saved ? (saved.output ?? "split") : "rename";
+  const rename = scope === "full" && saved?.rename === true;
+  const folderMode = folderModeFor({ output, rename, scope });
   return {
     scope,
+    output,
+    rename,
+    folderMode,
     mode,
     model:
       mode === null
@@ -106,7 +113,7 @@ export function normalizeAudioRunSettings(
         : mode === "server" || (mode !== "fast" && saved?.model === "large")
           ? "auto"
           : (saved?.model ?? "auto"),
-    destination,
+    destination: "current",
     folderId: saved?.folderId ?? null,
     folderName: saved?.folderName ?? "",
   };
@@ -140,4 +147,12 @@ export function useStoredAudioRunSettings(org: number | null, actor?: number) {
       }
     },
   };
+}
+
+// リクエストの保存先は表示中の保存形式と命名設定から決める。
+export function folderModeFor(
+  settings: Pick<AudioRunSettings, "output" | "rename" | "scope">,
+): "none" | "original" | "ai" {
+  if (settings.output === "rename") return "none";
+  return settings.scope === "full" && settings.rename ? "ai" : "original";
 }

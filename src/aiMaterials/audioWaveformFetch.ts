@@ -10,6 +10,7 @@ export function boundedAudioRangeFetch(
       throw new Error("Audio preview range limit exceeded");
     }
     const response = await fetchRange(...args);
+    if (response.status === 416) return response;
     if (response.status !== 206 || !response.body) {
       await response.body?.cancel();
       throw new Error("Audio source does not support range requests");

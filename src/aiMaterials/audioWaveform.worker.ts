@@ -22,10 +22,7 @@ type WaveformRequest = {
 
 self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest>) => {
   const useSparse =
-    preview !== undefined &&
-    (preview.durationMs > 600_000 ||
-      preview.size == null ||
-      preview.size > 64 * 1024 * 1024);
+    preview !== undefined && (preview.size == null || preview.size > 64 * 1024 * 1024);
   const input = new Input({
     formats: [MP3, WAVE, FLAC, MP4, QTFF, WEBM, MATROSKA, OGG, ADTS],
     source: new UrlSource(url, {
