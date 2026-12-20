@@ -2439,13 +2439,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 actor={auth?.user?.id}
                 item={previewItem}
                 startMs={previewStartMs}
+                showAnalysis={audioPreferences?.enabled && isAudioItem(previewItem)}
               />
             ) : (
               <Preview organizationId={organizationId} item={previewItem} />
             )}
             {organizationId !== null &&
             audioPreferences?.enabled &&
-            isAudioItem(previewItem) ? (
+            isAudioItem(previewItem) &&
+            !previewItem.content_type?.startsWith("audio/") ? (
               <AudioAnalysisDetails
                 organizationId={organizationId}
                 itemId={previewItem.id}

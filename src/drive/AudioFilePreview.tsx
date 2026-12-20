@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import "../aiMaterials/audioOrganizing.css";
+import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { AudioWaveformTrack } from "../aiMaterials/AudioWaveformTrack";
 import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform";
 import type { DriveItem } from "../api/schemas";
@@ -19,11 +21,13 @@ export function AudioFilePreview({
   actor,
   item,
   startMs,
+  showAnalysis,
 }: {
   organizationId: number | null;
   actor?: number;
   item: DriveItem;
   startMs?: number;
+  showAnalysis?: boolean;
 }) {
   const player = useRef<HTMLAudioElement>(null);
   const sourceUrl = streamUrl(organizationId, item.id);
@@ -198,6 +202,11 @@ export function AudioFilePreview({
         itemId={item.id}
         actor={actor}
         timeMs={time * 1000}
+        fallback={
+          showAnalysis && organizationId !== null ? (
+            <AudioAnalysisDetails organizationId={organizationId} itemId={item.id} />
+          ) : null
+        }
         onSelect={(span) => {
           setTranscriptSpan(span);
           if (span) seek(span.start_ms / 1000);
