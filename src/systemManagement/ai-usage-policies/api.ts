@@ -50,6 +50,27 @@ const limitsSchema = z.object({
 });
 export type Limits = z.infer<typeof limitsSchema>;
 
+export const detectionMethods = {
+  silence: "FFmpeg 無音検出",
+  browser_vad: "ブラウザ発話検出（Silero VAD）",
+} as const;
+
+const audioSplitSettingsSchema = z.object({
+  detection: z.enum(["silence", "browser_vad"]),
+  bitrate_kbps: z.number(),
+  minimum_silence_ms: z.number(),
+  noise_db: z.number(),
+  padding_ms: z.number(),
+});
+export type AudioSplitSettings = z.infer<typeof audioSplitSettingsSchema>;
+export const defaultAudioSplitSettings: AudioSplitSettings = {
+  detection: "silence",
+  bitrate_kbps: 96,
+  minimum_silence_ms: 500,
+  noise_db: -35,
+  padding_ms: 150,
+};
+
 export const policySchema = z.object({
   id: z.number(),
   name: z.string(),
@@ -58,6 +79,7 @@ export const policySchema = z.object({
   cloud_correction: z.boolean(),
   usage_limits_enabled: z.boolean(),
   limits: limitsSchema,
+  audio_split_settings: audioSplitSettingsSchema,
   default_policy: z.boolean(),
   lock_version: z.number(),
   organization_count: z.number().optional(),

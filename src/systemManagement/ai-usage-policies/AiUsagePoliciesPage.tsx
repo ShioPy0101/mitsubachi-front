@@ -6,9 +6,12 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { AdminFrame, QueryState, errorMessage } from "../components/AdminScaffold";
+import { invalidateAllAudioPreferences } from "../../aiMaterials/audioPreferences";
 import { AiSystemSettingsPanel } from "./AiSystemSettingsPanel";
 import {
   assignPolicy,
+  defaultAudioSplitSettings,
+  detectionMethods,
   fetchPolicies,
   formatLimit,
   limitFields,
@@ -17,6 +20,7 @@ import {
   policyKeys,
   policySummary,
   transcriptionMethods,
+  type AudioSplitSettings,
   type Limits,
   type Policy,
   type PolicyList,
@@ -30,11 +34,28 @@ type Draft = {
   cloud_correction: boolean;
   usage_limits_enabled: boolean;
   limits: Record<keyof Limits, string>;
+  audio_split_settings: {
+    detection: AudioSplitSettings["detection"];
+    bitrate_kbps: string;
+    noise_db: string;
+    minimum_silence_ms: string;
+    padding_ms: string;
+  };
 };
 
 const emptyLimits = Object.fromEntries(
   limitNames.map((name) => [name, ""]),
 ) as Draft["limits"];
+
+function splitDraft(settings: AudioSplitSettings): Draft["audio_split_settings"] {
+  return {
+    detection: settings.detection,
+    bitrate_kbps: String(settings.bitrate_kbps),
+    noise_db: String(settings.noise_db),
+    minimum_silence_ms: String(settings.minimum_silence_ms),
+    padding_ms: String(settings.padding_ms),
+  };
+}
 
 function draftFrom(policy?: Policy): Draft {
   if (!policy) {
@@ -45,6 +66,7 @@ function draftFrom(policy?: Policy): Draft {
       cloud_correction: true,
       usage_limits_enabled: false,
       limits: emptyLimits,
+      audio_split_settings: splitDraft(defaultAudioSplitSettings),
     };
   }
   return {
@@ -53,6 +75,7 @@ function draftFrom(policy?: Policy): Draft {
     transcription_method: policy.transcription_method,
     cloud_correction: policy.cloud_correction,
     usage_limits_enabled: policy.usage_limits_enabled,
+    audio_split_settings: splitDraft(policy.audio_split_settings),
     limits: Object.fromEntries(
       limitNames.map((name) => {
         const value = policy.limits[name];
@@ -84,6 +107,13 @@ function PolicyForm({
         transcription_method: draft.transcription_method,
         cloud_correction: correction,
         usage_limits_enabled: draft.usage_limits_enabled,
+        audio_split_settings: {
+          detection: draft.audio_split_settings.detection,
+          bitrate_kbps: Number(draft.audio_split_settings.bitrate_kbps),
+          noise_db: Number(draft.audio_split_settings.noise_db),
+          minimum_silence_ms: Number(draft.audio_split_settings.minimum_silence_ms),
+          padding_ms: Number(draft.audio_split_settings.padding_ms),
+        },
         // 使わない項目の上限も値は保持する（方式を戻したときに再び使う）。
         limits: Object.fromEntries(
           limitNames.map((name) => {
@@ -107,6 +137,7 @@ function PolicyForm({
       await client.invalidateQueries({
         queryKey: ["system-management", "organizations"],
       });
+      await invalidateAllAudioPreferences(client);
       onDone();
     },
   });
@@ -176,6 +207,79 @@ function PolicyForm({
         />
         <span>クラウドで文字起こしを補正し、分割済みMP3を自動命名する</span>
       </label>
+      <fieldset className="form-group">
+        <legend>音声分割の調整</legend>
+        <div className="form-grid">
+          <label className="field">
+            <span>区間の検出方式</span>
+            <select
+              value={draft.audio_split_settings.detection}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  audio_split_settings: {
+                    ...draft.audio_split_settings,
+                    detection: event.target.value as AudioSplitSettings["detection"],
+                  },
+                })
+              }
+            >
+              {Object.entries(detectionMethods).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>MP3ビットレート（kbps）</span>
+            <select
+              value={draft.audio_split_settings.bitrate_kbps}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  audio_split_settings: {
+                    ...draft.audio_split_settings,
+                    bitrate_kbps: event.target.value,
+                  },
+                })
+              }
+            >
+              {[64, 96, 128, 192].map((rate) => (
+                <option key={rate}>{rate}</option>
+              ))}
+            </select>
+          </label>
+          {(
+            [
+              ["noise_db", "無音閾値（dB）", -80, -10],
+              ["minimum_silence_ms", "最小無音時間（ms）", 100, 5000],
+              ["padding_ms", "各区間の余白（ms）", 0, 1000],
+            ] as const
+          ).map(([field, label, min, max]) => (
+            <label className="field" key={field}>
+              <span>{label}</span>
+              <input
+                type="number"
+                required
+                min={min}
+                max={max}
+                value={draft.audio_split_settings[field]}
+                disabled={draft.audio_split_settings.detection === "browser_vad"}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    audio_split_settings: {
+                      ...draft.audio_split_settings,
+                      [field]: event.target.value,
+                    },
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <fieldset className="form-group">
         <legend>利用量制限</legend>
         <label className="checkbox-field">
@@ -290,7 +394,10 @@ function PolicyTable({
                   {policy.name}
                   {policy.default_policy && <div>標準（新しい組織に適用）</div>}
                 </th>
-                <td>{policySummary(policy)}</td>
+                <td>
+                  {policySummary(policy)}
+                  <div>{detectionMethods[policy.audio_split_settings.detection]}</div>
+                </td>
                 <td>
                   {policy.usage_limits_enabled
                     ? limitNames.map((name) => (
