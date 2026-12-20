@@ -1805,10 +1805,8 @@ describe("DrivePage drag and drop upload", () => {
     expect(create.parentElement?.nextElementSibling).toBe(upload.parentElement);
     expect(upload.parentElement?.nextElementSibling).toBe(refresh);
     expect(
-      within(
-        screen.getByRole("group", { name: "AI素材アップロードの実行内容" }),
-      ).getByText("素材分割"),
-    ).toBeVisible();
+      screen.queryByRole("group", { name: "AI素材アップロードの実行内容" }),
+    ).not.toBeInTheDocument();
     const settings = toolbar.getByRole("button", { name: "AI素材整理の設定" });
     expect(upload).toHaveClass("button-secondary");
     expect(settings).toHaveClass("button-secondary");
@@ -1919,34 +1917,50 @@ describe("DrivePage drag and drop upload", () => {
       const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
       expect(menu).toHaveStyle({ left: "175px", top: "126px" });
       expect(chevron).toHaveAttribute("aria-expanded", "true");
-      const status = screen.getByRole("group", {
-        name: "AI素材アップロードの実行内容",
-      });
-      const statusLabels = () =>
-        Array.from(status.children, (chip) => chip.textContent);
-      expect(statusLabels()).toEqual(["素材解析"]);
+      expect(
+        screen.queryByRole("group", { name: "AI素材アップロードの実行内容" }),
+      ).not.toBeInTheDocument();
       const box = (name: string) => within(menu).getByRole("checkbox", { name });
-      expect(within(menu).getByRole("group", { name: "素材解析" })).toBeVisible();
+      const original = within(menu).getByRole("radio", {
+        name: "元ファイルのまま保存する",
+      });
+      const split = within(menu).getByRole("radio", {
+        name: "個別の素材ファイルに分割する",
+      });
+      expect(original).toBeChecked();
       expect(
-        within(menu).getByRole("radio", { name: "元ファイルのまま保存する" }),
-      ).toBeChecked();
-      expect(box("AIでファイル名を変更する")).not.toBeChecked();
+        within(menu).queryByRole("checkbox", { name: "新規フォルダにまとめる" }),
+      ).not.toBeInTheDocument();
+      expect(box("素材の内容を解析する")).toBeChecked();
+      expect(box("内容に合わせてファイル名を変更する")).not.toBeChecked();
+      fireEvent.click(split);
+      expect(box("新規フォルダにまとめる")).toBeChecked();
+      expect(box("内容に合わせてファイル・フォルダ名を変更する")).not.toBeChecked();
+      fireEvent.click(box("素材の内容を解析する"));
+      expect(box("内容に合わせてファイル・フォルダ名を変更する")).toBeEnabled();
+      fireEvent.click(box("内容に合わせてファイル・フォルダ名を変更する"));
+      expect(box("素材の内容を解析する")).toBeChecked();
+      expect(within(menu).getByRole("status")).toHaveTextContent(
+        "名前の変更に必要な素材解析を有効にしました。",
+      );
+      expect(localStorage.getItem(settingsKey)).toContain('"folderMode":"ai"');
+      fireEvent.click(original);
+      expect(
+        within(menu).queryByRole("checkbox", { name: "新規フォルダにまとめる" }),
+      ).not.toBeInTheDocument();
+      expect(box("内容に合わせてファイル名を変更する")).toBeChecked();
+      expect(localStorage.getItem(settingsKey)).toContain('"folderMode":"none"');
+      fireEvent.click(split);
+      expect(box("新規フォルダにまとめる")).toBeChecked();
       fireEvent.click(box("新規フォルダにまとめる"));
-      fireEvent.click(
-        within(menu).getByRole("radio", { name: "AIでフォルダ名を決める" }),
+      expect(box("内容に合わせてファイル名を変更する")).toBeChecked();
+      fireEvent.click(box("素材の内容を解析する"));
+      expect(box("内容に合わせてファイル名を変更する")).not.toBeChecked();
+      expect(within(menu).getByRole("status")).toHaveTextContent(
+        "素材解析を無効にしたため、名前の変更も無効にしました。",
       );
-      expect(box("AIでファイル名を変更する")).not.toBeChecked();
-      fireEvent.click(box("AIでファイル名を変更する"));
-      expect(statusLabels()).toEqual(["素材解析", "AI命名", "新規フォルダ"]);
-      fireEvent.click(box("AIで素材の内容を解析する"));
-      expect(box("AIでファイル名を変更する")).toBeDisabled();
-      expect(
-        within(menu).getByRole("radio", { name: "元ファイル名を使用する" }),
-      ).toBeChecked();
-      fireEvent.click(box("AIで素材の内容を解析する"));
-      fireEvent.click(
-        within(menu).getByRole("radio", { name: "個別の素材ファイルに分割する" }),
-      );
+      fireEvent.click(box("素材の内容を解析する"));
+      fireEvent.click(box("新規フォルダにまとめる"));
       fireEvent.click(within(menu).getByText("詳細設定"));
       fireEvent.change(within(menu).getByLabelText("文字起こしモデル"), {
         target: { value: "small" },
@@ -1985,10 +1999,12 @@ describe("DrivePage drag and drop upload", () => {
     ).toBeVisible();
     expect(
       within(menu).getByRole("checkbox", {
-        name: "AIでファイル名を変更する",
+        name: "内容に合わせてファイル名を変更する",
       }),
     ).toBeDisabled();
-    expect(within(menu).getByText("組織の設定で利用できません。")).toBeVisible();
+    expect(
+      within(menu).getByText("名前の変更は組織の設定で利用できません。"),
+    ).toBeVisible();
     expect(within(menu).queryByLabelText("文字起こしモデル")).not.toBeInTheDocument();
     await act(() =>
       queryClient.setQueryData(key, {
@@ -2077,6 +2093,86 @@ describe("DrivePage drag and drop upload", () => {
       localStorage.removeItem(key);
     }
   });
+
+  it.each([
+    {
+      output: "rename",
+      grouping: true,
+      rename: true,
+      folderMode: "none",
+      namingOnly: true,
+    },
+    {
+      output: "split",
+      grouping: true,
+      rename: true,
+      folderMode: "ai",
+      namingOnly: false,
+    },
+    {
+      output: "split",
+      grouping: false,
+      rename: true,
+      folderMode: "none",
+      namingOnly: false,
+    },
+    {
+      output: "split",
+      grouping: true,
+      rename: false,
+      folderMode: "original",
+      namingOnly: false,
+    },
+  ] as const)(
+    "設定をAPIに変換する $output / $grouping / $rename",
+    async ({ output, grouping, rename, folderMode, namingOnly }) => {
+      localStorage.setItem(
+        "drive-audio-settings:13:undefined",
+        JSON.stringify({
+          scope: "full",
+          output,
+          rename,
+          groupSplitFiles: grouping,
+          folderMode: "ai",
+          mode: "server",
+          model: "auto",
+          destination: "current",
+          folderId: null,
+          folderName: "",
+        }),
+      );
+      mocks.uploadFile.mockResolvedValue({
+        id: 99,
+        name: "録音",
+        item_type: "file",
+        extension: "wav",
+      });
+      mocks.queueAudioJobs.mockResolvedValue([]);
+      mocks.fetchAudioJobs.mockResolvedValue([]);
+      const { queryClient } = renderDrivePage("/organizations/13/drive");
+      queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+        enabled: true,
+        audio_organizing: {
+          detection: "silence",
+          transcription: "cloud",
+          gemini: true,
+        },
+      });
+      fireEvent.change(await screen.findByLabelText("AI素材を選択"), {
+        target: { files: [new File(["wav"], "録音.wav", { type: "audio/wav" })] },
+      });
+      await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(1));
+      expect(mocks.queueAudioJobs.mock.calls[0]?.[6]).toEqual({
+        scope: "full",
+        mode: "server",
+        model: "auto",
+        routing: false,
+        folder_mode: folderMode,
+        ...(namingOnly ? { naming_only: true } : {}),
+        ...(rename ? {} : { keep_names: true }),
+      });
+    },
+  );
 
   it("命名のみは保存先を送らず、元ファイルの命名だけを依頼する", async () => {
     const key = "drive-audio-settings:13:undefined";

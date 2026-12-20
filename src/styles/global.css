@@ -1093,18 +1093,12 @@ tr.dragging-row .drive-item-info-action {
   overflow-wrap: anywhere;
 }
 
-.audio-run-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  /* 表示切替を次の行へ押し出さず、空いた幅の中でチップを折り返す。 */
-  flex: 1 1 0;
-  min-width: 160px;
-}
-
 .audio-run-settings .form-group {
   gap: 0;
+}
+
+.audio-run-settings .audio-group-split-files {
+  margin-inline-start: calc(1.125rem + var(--space-2));
 }
 
 .audio-run-settings > hr {
@@ -2838,10 +2832,6 @@ tr.dragging-row .drive-item-info-action {
 
   .audio-upload-split > .button:first-child {
     flex: 1;
-  }
-
-  .drive-toolbar .audio-run-status {
-    grid-column: 1 / -1;
   }
 
   .drive-toolbar .view-mode-switch {

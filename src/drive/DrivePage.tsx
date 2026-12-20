@@ -42,10 +42,7 @@ import {
 
 import { ApiError, type DuplicateContentFile } from "../api/errors";
 import type { DriveItem } from "../api/schemas";
-import {
-  AudioRunSettingsPanel,
-  AudioRunStatus,
-} from "../aiMaterials/AudioRunSettingsPanel";
+import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
 import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
 import { audioJobFailure } from "../aiMaterials/audioJobFailure";
 import {
@@ -1873,8 +1870,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   onClose={() => setAudioMenu(null)}
                 >
                   <AudioRunSettingsPanel
-                    organizationId={organizationId}
-                    folderId={folderId}
                     options={audioOptions}
                     capability={capability}
                     settings={audioSettings}
@@ -1897,7 +1892,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             更新
           </Button>
         </div>
-        {canOrganize && audioSettings && <AudioRunStatus settings={audioSettings} />}
         {mode === "drive" ? (
           <div className="view-mode-switch" role="group" aria-label="表示形式">
             <Button

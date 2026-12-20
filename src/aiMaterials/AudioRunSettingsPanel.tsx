@@ -1,29 +1,14 @@
-import { StatusBadge } from "../components/StatusBadge";
+import { useState } from "react";
 import type { AudioOrganizingOptions } from "./audioJobs";
 import {
   audioScopes,
   audioMode,
   audioModel,
-  audioRunSummary,
   modeLabels,
   modelLabels,
   type AudioRunSettings,
   type BrowserCapability,
 } from "./audioRunSettings";
-
-export function AudioRunStatus({ settings }: { settings: AudioRunSettings }) {
-  return (
-    <div
-      className="audio-run-status"
-      role="group"
-      aria-label="AI素材アップロードの実行内容"
-    >
-      {audioRunSummary(settings).map((label) => (
-        <StatusBadge key={label}>{label}</StatusBadge>
-      ))}
-    </div>
-  );
-}
 
 export function AudioRunSettingsPanel({
   options,
@@ -31,8 +16,6 @@ export function AudioRunSettingsPanel({
   settings,
   onChange,
 }: {
-  organizationId: number;
-  folderId: number | null;
   options: AudioOrganizingOptions;
   capability: BrowserCapability;
   settings: AudioRunSettings;
@@ -41,36 +24,16 @@ export function AudioRunSettingsPanel({
   const analysis = settings.scope !== "split";
   const scopes = audioScopes(options);
   const canAnalyze = options.transcription !== "none";
-  const canName = settings.scope === "full";
-  const folderMode = settings.folderMode ?? "none";
+  const canName = canAnalyze && options.gemini;
+  const splitting = settings.output === "split";
+  const grouping = splitting && settings.groupSplitFiles === true;
+  const [notice, setNotice] = useState("");
   return (
     <div
       className="audio-run-settings"
       role="group"
       aria-label="AI素材アップロードの設定"
     >
-      <fieldset className="form-group">
-        <legend>素材解析</legend>
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={analysis}
-            disabled={!canAnalyze}
-            onChange={(event) =>
-              onChange({
-                ...settings,
-                scope: event.target.checked ? scopes[scopes.length - 1] : "split",
-                rename: false,
-                folderMode: folderMode === "ai" ? "original" : folderMode,
-              })
-            }
-          />
-          AIで素材の内容を解析する
-        </label>
-        <small>文字起こしと素材の区間情報を登録します。</small>
-        {!canAnalyze && <small>組織の設定で利用できません。</small>}
-      </fieldset>
-      <hr />
       <fieldset className="form-group">
         <legend>保存形式</legend>
         {(
@@ -83,77 +46,79 @@ export function AudioRunSettingsPanel({
             <input
               type="radio"
               name="audio-output"
-              checked={(settings.output ?? "split") === value}
-              onChange={() => onChange({ ...settings, output: value })}
+              checked={settings.output === value}
+              onChange={() => {
+                setNotice("");
+                onChange({ ...settings, output: value });
+              }}
             />
             {label}
           </label>
         ))}
-      </fieldset>
-      <hr />
-      <fieldset className="form-group">
-        <legend>ファイル名</legend>
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={canName && settings.rename === true}
-            disabled={!canName}
-            onChange={(event) =>
-              onChange({ ...settings, rename: event.target.checked })
-            }
-          />
-          AIでファイル名を変更する
-        </label>
-        {!canName && (
-          <small>
-            {analysis ? "組織の設定で利用できません。" : "素材解析が必要です。"}
-          </small>
+        {splitting && (
+          <label className="checkbox-field audio-group-split-files">
+            <input
+              type="checkbox"
+              checked={grouping}
+              onChange={(event) => {
+                setNotice("");
+                onChange({ ...settings, groupSplitFiles: event.target.checked });
+              }}
+            />
+            新規フォルダにまとめる
+          </label>
         )}
       </fieldset>
       <hr />
       <fieldset className="form-group">
-        <legend>フォルダ</legend>
+        <legend>AI処理</legend>
         <label className="checkbox-field">
           <input
             type="checkbox"
-            checked={folderMode !== "none"}
-            onChange={(event) =>
+            checked={analysis}
+            disabled={!canAnalyze}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setNotice(
+                !checked && settings.rename
+                  ? "素材解析を無効にしたため、名前の変更も無効にしました。"
+                  : "",
+              );
               onChange({
                 ...settings,
-                folderMode: event.target.checked ? "original" : "none",
-              })
-            }
+                scope: checked ? scopes[scopes.length - 1] : "split",
+                rename: checked && settings.rename === true,
+              });
+            }}
           />
-          新規フォルダにまとめる
+          素材の内容を解析する
         </label>
-        {folderMode !== "none" && (
-          <>
-            <label className="checkbox-field">
-              <input
-                type="radio"
-                name="audio-folder-name"
-                checked={folderMode === "original"}
-                onChange={() => onChange({ ...settings, folderMode: "original" })}
-              />
-              元ファイル名を使用する
-            </label>
-            <label className="checkbox-field">
-              <input
-                type="radio"
-                name="audio-folder-name"
-                checked={folderMode === "ai"}
-                disabled={!canName}
-                onChange={() => onChange({ ...settings, folderMode: "ai" })}
-              />
-              AIでフォルダ名を決める
-            </label>
-            {!canName && (
-              <small>
-                {analysis ? "組織の設定で利用できません。" : "素材解析が必要です。"}
-              </small>
-            )}
-          </>
-        )}
+        {!canAnalyze && <small>素材解析は組織の設定で利用できません。</small>}
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={settings.rename === true}
+            disabled={!canName}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setNotice(
+                checked && !analysis
+                  ? "名前の変更に必要な素材解析を有効にしました。"
+                  : "",
+              );
+              onChange({
+                ...settings,
+                scope: checked ? "full" : settings.scope,
+                rename: checked,
+              });
+            }}
+          />
+          {grouping
+            ? "内容に合わせてファイル・フォルダ名を変更する"
+            : "内容に合わせてファイル名を変更する"}
+        </label>
+        {!canName && <small>名前の変更は組織の設定で利用できません。</small>}
+        <small role="status">{notice}</small>
       </fieldset>
       {settings.scope !== "split" && (
         <details>

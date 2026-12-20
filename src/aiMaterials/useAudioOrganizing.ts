@@ -22,7 +22,12 @@ import {
   fetchDriveAudioAnalyses,
   requestDriveAudioAnalysis,
 } from "./driveAudioAnalysisApi";
-import type { AudioMode, AudioModel, AudioRunSettings } from "./audioRunSettings";
+import {
+  folderModeFor,
+  type AudioMode,
+  type AudioModel,
+  type AudioRunSettings,
+} from "./audioRunSettings";
 import {
   BrowserTranscriptionError,
   BrowserTranscriptionSession,
@@ -412,10 +417,9 @@ export function useAudioOrganizing(
           mode: run.mode,
           model: run.model,
           routing: false,
-          folder_mode: run.folderMode ?? "none",
+          folder_mode: folderModeFor(run),
           ...(namingOnly ? { naming_only: true as const } : {}),
-          // 旧保存設定（rename 未指定）は従来どおり改名する。
-          ...(run.scope === "full" && run.rename === false
+          ...(run.scope === "full" && run.rename !== true
             ? { keep_names: true as const }
             : {}),
         };
@@ -427,7 +431,6 @@ export function useAudioOrganizing(
             queueAudioJobs(
               org,
               items.map(({ id }) => id),
-              // 命名のみは元ファイルをその場で改名するので、保存先を送らない。
               destination,
               submission,
               undefined,
