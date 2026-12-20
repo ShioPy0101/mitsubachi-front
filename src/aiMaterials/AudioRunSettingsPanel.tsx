@@ -6,6 +6,7 @@ import type { AudioOrganizingOptions } from "./audioJobs";
 import {
   audioMode,
   audioModel,
+  audioOutput,
   audioScope,
   audioScopes,
   modeLabels,
@@ -13,6 +14,11 @@ import {
   type AudioRunSettings,
   type BrowserCapability,
 } from "./audioRunSettings";
+
+const outputLabels = {
+  split: "分割・整理",
+  rename: "命名のみ",
+};
 
 const scopeLabels = {
   split: "発話検出・素材分割のみ",
@@ -37,9 +43,34 @@ export function AudioRunSettingsPanel({
 }) {
   const scopes = audioScopes(options);
   const [picking, setPicking] = useState<"folder" | "auto" | null>(null);
+  const renaming = settings.output === "rename";
   return (
     <div className="audio-run-settings" role="group" aria-label="AI素材整理の実行設定">
-      {scopes.length > 1 ? (
+      {scopes.some((scope) => scope === "full") && (
+        <label className="field">
+          <span>処理モード</span>
+          <select
+            value={renaming ? "rename" : "split"}
+            onChange={(event) => {
+              const output = audioOutput.parse(event.target.value);
+              setPicking(null);
+              onChange(
+                output === "rename"
+                  ? { ...settings, output, scope: "full", destination: "current" }
+                  : { ...settings, output },
+              );
+            }}
+          >
+            <option value="split">{outputLabels.split}</option>
+            <option value="rename">{outputLabels.rename}</option>
+          </select>
+        </label>
+      )}
+      {renaming ? (
+        <small>
+          元のファイルを分割・移動せず、内容からファイル名だけを変更します。
+        </small>
+      ) : scopes.length > 1 ? (
         <label className="field">
           <span>処理範囲</span>
           <select
@@ -104,28 +135,30 @@ export function AudioRunSettingsPanel({
       {settings.scope !== "split" && settings.mode === "server" && (
         <span>実行方式 {modeLabels.server}</span>
       )}
-      <label className="field">
-        <span>生成先</span>
-        <select
-          value={picking ?? settings.destination}
-          onChange={(event) => {
-            const value = event.target.value;
-            if (value === "current") {
-              setPicking(null);
-              onChange({ ...settings, destination: "current" });
-            } else if (value === "folder" || value === "auto") {
-              setPicking(value);
-            }
-          }}
-        >
-          <option value="current">現在のフォルダ</option>
-          <option value="folder">指定したフォルダ</option>
-          {settings.scope === "full" && (
-            <option value="auto">AIによる自動振り分け</option>
-          )}
-        </select>
-      </label>
-      {picking ? (
+      {!renaming && (
+        <label className="field">
+          <span>生成先</span>
+          <select
+            value={picking ?? settings.destination}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "current") {
+                setPicking(null);
+                onChange({ ...settings, destination: "current" });
+              } else if (value === "folder" || value === "auto") {
+                setPicking(value);
+              }
+            }}
+          >
+            <option value="current">現在のフォルダ</option>
+            <option value="folder">指定したフォルダ</option>
+            {settings.scope === "full" && (
+              <option value="auto">AIによる自動振り分け</option>
+            )}
+          </select>
+        </label>
+      )}
+      {renaming ? null : picking ? (
         <AudioDestinationPicker
           key={picking}
           organizationId={organizationId}

@@ -1966,6 +1966,65 @@ describe("DrivePage drag and drop upload", () => {
     }
   });
 
+  it("命名のみは保存先を送らず、元ファイルの命名だけを依頼する", async () => {
+    const key = "drive-audio-settings:13:undefined";
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        scope: "full",
+        output: "rename",
+        mode: "server",
+        model: "auto",
+        destination: "folder",
+        folderId: 55,
+        folderName: "保存先",
+      }),
+    );
+    try {
+      mocks.uploadFile.mockResolvedValue({
+        id: 91,
+        name: "first.wav",
+        item_type: "file",
+        extension: "wav",
+      });
+      mocks.queueAudioJobs.mockResolvedValue([]);
+      mocks.fetchAudioJobs.mockResolvedValue([]);
+      const { queryClient } = renderDrivePage("/organizations/13/drive");
+      queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+        enabled: true,
+        audio_organizing: {
+          detection: "silence",
+          transcription: "cloud",
+          gemini: true,
+        },
+      });
+      fireEvent.change(await screen.findByLabelText("AI素材を選択"), {
+        target: { files: [new File(["wav"], "first.wav", { type: "audio/wav" })] },
+      });
+      await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalledTimes(1));
+      expect(mocks.queueAudioJobs).toHaveBeenCalledWith(
+        13,
+        [91],
+        null,
+        expect.any(String),
+        undefined,
+        true,
+        {
+          scope: "full",
+          mode: "server",
+          model: "auto",
+          routing: false,
+          naming_only: true,
+        },
+        undefined,
+        false,
+        expect.any(AbortSignal),
+      );
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
   it("recovers interrupted jobs without restarting them before confirmation", async () => {
     const job = {
       id: 124,
