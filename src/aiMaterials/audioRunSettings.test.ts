@@ -5,14 +5,13 @@ const options = { transcription: "cloud", gemini: true } as Parameters<
   typeof normalizeAudioRunSettings
 >[0];
 
-it("既定は元ファイル保存と解析、物理分割のフォルダ作成は初期値ON", () => {
+it("既定は元ファイル保存と解析、物理分割ではフォルダを作成する", () => {
   const settings = normalizeAudioRunSettings(options, "available");
   expect(settings).toMatchObject({
     scope: "full",
     output: "rename",
     rename: false,
     folderMode: "none",
-    groupSplitFiles: true,
     destination: "current",
   });
   expect(
@@ -20,7 +19,7 @@ it("既定は元ファイル保存と解析、物理分割のフォルダ作成�
   ).toMatchObject({ folderMode: "original" });
 });
 
-it("元ファイル保存に戻すとフォルダを作らず、分割に戻したとき選択を維持する", () => {
+it("元ファイル保存に戻すとフォルダを作らず、分割に戻すとフォルダを作る", () => {
   const initial = normalizeAudioRunSettings(options, "available");
   const split = normalizeAudioRunSettings(options, "available", {
     ...initial,
@@ -34,7 +33,6 @@ it("元ファイル保存に戻すとフォルダを作らず、分割に戻し�
   });
   expect(original).toMatchObject({
     folderMode: "none",
-    groupSplitFiles: true,
     rename: true,
   });
   expect(folderModeFor({ ...split, output: "rename" })).toBe("none");
@@ -42,14 +40,6 @@ it("元ファイル保存に戻すとフォルダを作らず、分割に戻し�
     normalizeAudioRunSettings(options, "available", { ...original, output: "split" })
       .folderMode,
   ).toBe("ai");
-  const ungrouped = normalizeAudioRunSettings(options, "available", {
-    ...split,
-    groupSplitFiles: false,
-  });
-  expect(ungrouped.folderMode).toBe("none");
-  expect(
-    normalizeAudioRunSettings(options, "available", { ...ungrouped, output: "rename" }),
-  ).toMatchObject({ folderMode: "none", groupSplitFiles: false });
 });
 
 it("解析なしの分割とフォルダ作成は可能で、AI命名は行わない", () => {
@@ -103,7 +93,7 @@ it("旧設定を安全に移行する", () => {
   const initial = normalizeAudioRunSettings(options, "available");
   const legacy = {
     ...initial,
-    groupSplitFiles: undefined,
+    groupSplitFiles: false,
     output: undefined,
     folderMode: undefined,
     rename: true,
@@ -121,7 +111,7 @@ it("旧設定を安全に移行する", () => {
       output: "split",
       folderMode: "none",
     }),
-  ).toMatchObject({ folderMode: "none", groupSplitFiles: false });
+  ).toMatchObject({ folderMode: "ai" });
   expect(
     normalizeAudioRunSettings(options, "available", {
       ...legacy,

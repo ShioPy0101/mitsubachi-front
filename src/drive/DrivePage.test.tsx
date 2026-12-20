@@ -1753,7 +1753,7 @@ describe("DrivePage drag and drop upload", () => {
             mode: null,
             model: null,
             routing: false,
-            folder_mode: "none",
+            folder_mode: "original",
           },
           undefined,
           false,
@@ -1833,7 +1833,7 @@ describe("DrivePage drag and drop upload", () => {
           mode: null,
           model: null,
           routing: false,
-          folder_mode: "none",
+          folder_mode: "original",
         },
         undefined,
         false,
@@ -1932,13 +1932,16 @@ describe("DrivePage drag and drop upload", () => {
         within(menu).queryByRole("checkbox", { name: "新規フォルダにまとめる" }),
       ).not.toBeInTheDocument();
       expect(box("素材の内容を解析する")).toBeChecked();
-      expect(box("内容に合わせてファイル名を変更する")).not.toBeChecked();
+      expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
       fireEvent.click(split);
-      expect(box("新規フォルダにまとめる")).toBeChecked();
-      expect(box("内容に合わせてファイル・フォルダ名を変更する")).not.toBeChecked();
+      expect(within(menu).getAllByRole("checkbox")).toHaveLength(2);
+      expect(split).toHaveAccessibleDescription(
+        "分割した素材は、元ファイルごとにフォルダにまとめます。",
+      );
+      expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
       fireEvent.click(box("素材の内容を解析する"));
-      expect(box("内容に合わせてファイル・フォルダ名を変更する")).toBeEnabled();
-      fireEvent.click(box("内容に合わせてファイル・フォルダ名を変更する"));
+      expect(box("内容に合わせて名前を変更する")).toBeEnabled();
+      fireEvent.click(box("内容に合わせて名前を変更する"));
       expect(box("素材の内容を解析する")).toBeChecked();
       expect(within(menu).getByRole("status")).toHaveTextContent(
         "名前の変更に必要な素材解析を有効にしました。",
@@ -1948,19 +1951,19 @@ describe("DrivePage drag and drop upload", () => {
       expect(
         within(menu).queryByRole("checkbox", { name: "新規フォルダにまとめる" }),
       ).not.toBeInTheDocument();
-      expect(box("内容に合わせてファイル名を変更する")).toBeChecked();
+      expect(box("内容に合わせて名前を変更する")).toBeChecked();
       expect(localStorage.getItem(settingsKey)).toContain('"folderMode":"none"');
       fireEvent.click(split);
-      expect(box("新規フォルダにまとめる")).toBeChecked();
-      fireEvent.click(box("新規フォルダにまとめる"));
-      expect(box("内容に合わせてファイル名を変更する")).toBeChecked();
+      expect(split).toHaveAccessibleDescription(
+        "分割した素材は、元ファイルごとにフォルダにまとめます。",
+      );
+      expect(box("内容に合わせて名前を変更する")).toBeChecked();
       fireEvent.click(box("素材の内容を解析する"));
-      expect(box("内容に合わせてファイル名を変更する")).not.toBeChecked();
+      expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
       expect(within(menu).getByRole("status")).toHaveTextContent(
         "素材解析を無効にしたため、名前の変更も無効にしました。",
       );
       fireEvent.click(box("素材の内容を解析する"));
-      fireEvent.click(box("新規フォルダにまとめる"));
       fireEvent.click(within(menu).getByText("詳細設定"));
       fireEvent.change(within(menu).getByLabelText("文字起こしモデル"), {
         target: { value: "small" },
@@ -1999,7 +2002,7 @@ describe("DrivePage drag and drop upload", () => {
     ).toBeVisible();
     expect(
       within(menu).getByRole("checkbox", {
-        name: "内容に合わせてファイル名を変更する",
+        name: "内容に合わせて名前を変更する",
       }),
     ).toBeDisabled();
     expect(
@@ -2113,7 +2116,7 @@ describe("DrivePage drag and drop upload", () => {
       output: "split",
       grouping: false,
       rename: true,
-      folderMode: "none",
+      folderMode: "ai",
       namingOnly: false,
     },
     {
@@ -2568,7 +2571,7 @@ describe("DrivePage drag and drop upload", () => {
           mode: null,
           model: null,
           routing: false,
-          folder_mode: "none",
+          folder_mode: "original",
         },
         expect.any(String),
         false,

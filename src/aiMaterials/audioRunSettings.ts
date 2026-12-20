@@ -13,7 +13,6 @@ const storedSettings = z.object({
   // 内容に合わせて名前を変更するか。未指定は変更しない。
   rename: z.boolean().optional(),
   folderMode: z.enum(["none", "original", "ai"]).optional(),
-  groupSplitFiles: z.boolean().optional(),
   mode: audioMode.nullable(),
   model: audioModel.nullable(),
   destination: z.enum(["current", "folder", "auto"]),
@@ -101,20 +100,12 @@ export function normalizeAudioRunSettings(
   }
   const output: AudioOutput = saved ? (saved.output ?? "split") : "rename";
   const rename = scope === "full" && saved?.rename === true;
-  // 旧設定の分割時のフォルダ指定は維持する。元ファイル保存時には
-  // フォルダ作成の指定を無効にし、分割へ戻したときの選択だけ覚えておく。
-  const groupSplitFiles =
-    saved?.groupSplitFiles ??
-    (output === "split" && saved?.folderMode !== undefined
-      ? saved.folderMode !== "none"
-      : true);
-  const folderMode = folderModeFor({ output, rename, groupSplitFiles, scope });
+  const folderMode = folderModeFor({ output, rename, scope });
   return {
     scope,
     output,
     rename,
     folderMode,
-    groupSplitFiles,
     mode,
     model:
       mode === null
@@ -160,8 +151,8 @@ export function useStoredAudioRunSettings(org: number | null, actor?: number) {
 
 // リクエストの保存先は表示中の保存形式と命名設定から決める。
 export function folderModeFor(
-  settings: Pick<AudioRunSettings, "output" | "rename" | "groupSplitFiles" | "scope">,
+  settings: Pick<AudioRunSettings, "output" | "rename" | "scope">,
 ): "none" | "original" | "ai" {
-  if (settings.output !== "split" || settings.groupSplitFiles !== true) return "none";
+  if (settings.output === "rename") return "none";
   return settings.scope === "full" && settings.rename ? "ai" : "original";
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { AudioOrganizingOptions } from "./audioJobs";
 import {
   audioScopes,
@@ -25,8 +25,7 @@ export function AudioRunSettingsPanel({
   const scopes = audioScopes(options);
   const canAnalyze = options.transcription !== "none";
   const canName = canAnalyze && options.gemini;
-  const splitting = settings.output === "split";
-  const grouping = splitting && settings.groupSplitFiles === true;
+  const splitDescriptionId = useId();
   const [notice, setNotice] = useState("");
   return (
     <div
@@ -47,6 +46,7 @@ export function AudioRunSettingsPanel({
               type="radio"
               name="audio-output"
               checked={settings.output === value}
+              aria-describedby={value === "split" ? splitDescriptionId : undefined}
               onChange={() => {
                 setNotice("");
                 onChange({ ...settings, output: value });
@@ -55,19 +55,9 @@ export function AudioRunSettingsPanel({
             {label}
           </label>
         ))}
-        {splitting && (
-          <label className="checkbox-field audio-group-split-files">
-            <input
-              type="checkbox"
-              checked={grouping}
-              onChange={(event) => {
-                setNotice("");
-                onChange({ ...settings, groupSplitFiles: event.target.checked });
-              }}
-            />
-            新規フォルダにまとめる
-          </label>
-        )}
+        <small className="audio-split-description" id={splitDescriptionId}>
+          分割した素材は、元ファイルごとにフォルダにまとめます。
+        </small>
       </fieldset>
       <hr />
       <fieldset className="form-group">
@@ -113,9 +103,7 @@ export function AudioRunSettingsPanel({
               });
             }}
           />
-          {grouping
-            ? "内容に合わせてファイル・フォルダ名を変更する"
-            : "内容に合わせてファイル名を変更する"}
+          内容に合わせて名前を変更する
         </label>
         {!canName && <small>名前の変更は組織の設定で利用できません。</small>}
         <small role="status">{notice}</small>
