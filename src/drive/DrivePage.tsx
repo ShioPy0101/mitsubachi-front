@@ -248,7 +248,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const startOrganizing = organizing.start;
   const organizeSelection = useCallback(
     (items: DriveItem[]) => {
-      if (!audioSettings) return;
+      if (
+        !audioSettings ||
+        (audioSettings.scope === "split" &&
+          audioSettings.output === "rename" &&
+          audioSettings.folderMode === "none")
+      )
+        return;
       startOrganizing(
         items,
         true,
@@ -1155,6 +1161,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const uploadFiles = useCallback(
     async (files: File[], existingBatchId?: string, organizeAfterUpload = false) => {
       if (mode !== "drive" || files.length === 0) return;
+      if (
+        audioSettings?.scope === "split" &&
+        audioSettings.output === "rename" &&
+        audioSettings.folderMode === "none"
+      )
+        organizeAfterUpload = false;
       if (organizeAfterUpload && files.length > audioLimits.max_sources) {
         toast.show({
           tone: "info",

@@ -12,6 +12,7 @@ const storedSettings = z.object({
   output: audioOutput.optional(),
   // 全体補正の結果でファイル名を変えるか。旧保存設定（未指定）は従来どおり変える。
   rename: z.boolean().optional(),
+  folderMode: z.enum(["none", "original", "ai"]).optional(),
   mode: audioMode.nullable(),
   model: audioModel.nullable(),
   destination: z.enum(["current", "folder", "auto"]),
@@ -81,16 +82,9 @@ export function normalizeAudioRunSettings(
   saved?: AudioRunSettings,
 ): AudioRunSettings {
   const scopes = audioScopes(options);
-  let scope = saved?.scope ?? scopes[scopes.length - 1];
-  if (!scopes.some((allowed) => allowed === scope))
-    scope = saved?.output === "rename" ? scopes[scopes.length - 1] : "split";
-  // テナント変更で保存済みのブラウザ設定をサーバー実行に切り替えない。
-  if (
-    saved?.mode &&
-    (saved.mode === "server") !== (options.transcription === "cloud")
-  ) {
+  let scope = saved?.scope === "split" ? "split" : scopes[scopes.length - 1];
+  if (saved?.mode && (saved.mode === "server") !== (options.transcription === "cloud"))
     scope = "split";
-  }
   let mode: AudioMode | null = null;
   if (scope !== "split") {
     mode =
@@ -100,19 +94,17 @@ export function normalizeAudioRunSettings(
           ? "standard"
           : "fast";
   }
-  // 未保存設定は元ファイル維持。旧保存設定で output がなければ物理分割。
-  const output: AudioOutput =
-    scope !== "split" && (!saved || saved.output === "rename") ? "rename" : "split";
-  const destination =
-    (saved?.destination === "auto" && scope !== "full") || output === "rename"
-      ? "current"
-      : (saved?.destination ?? "current");
-  // 未保存設定はファイル名を変えない。
-  const rename = scope === "full" && (saved ? (saved.rename ?? true) : false);
+  const output: AudioOutput = saved ? (saved.output ?? "split") : "rename";
+  const rename = scope === "full" && saved?.rename === true;
+  const folderMode =
+    saved?.folderMode === "ai" && scope !== "full"
+      ? "original"
+      : (saved?.folderMode ?? "none");
   return {
     scope,
-    ...(output === "rename" ? { output } : {}),
-    ...(scope === "full" ? { rename } : {}),
+    output,
+    rename,
+    folderMode,
     mode,
     model:
       mode === null
@@ -120,7 +112,7 @@ export function normalizeAudioRunSettings(
         : mode === "server" || (mode !== "fast" && saved?.model === "large")
           ? "auto"
           : (saved?.model ?? "auto"),
-    destination,
+    destination: "current",
     folderId: saved?.folderId ?? null,
     folderName: saved?.folderName ?? "",
   };
@@ -156,97 +148,12 @@ export function useStoredAudioRunSettings(org: number | null, actor?: number) {
   };
 }
 
-export type AudioCheck = "transcription" | "organizing" | "split" | "rename";
-export type AudioChoice = {
-  checked: boolean;
-  disabled: boolean;
-  // 選べない理由。組織の設定によるものは画面に表示する。
-  reason?: string;
-  byPolicy?: boolean;
-};
-
-export const audioCheckLabels: Record<AudioCheck, string> = {
-  transcription: "文字起こし",
-  organizing: "内容整理",
-  split: "素材を分割する",
-  rename: "AIでファイル名を変更する",
-};
-const summaryLabels: Record<AudioCheck, string> = {
-  transcription: "文字起こし",
-  organizing: "内容整理",
-  split: "素材分割",
-  rename: "AI命名",
-};
-const policyReason = "組織の設定で利用できません";
-
-// 素材分割もファイル名変更もしなければ、元のファイルと名前をそのまま保つ。
-// 文字起こしも素材分割もしない組み合わせは処理がないため選べない。
-export function audioChecks(
-  options: AudioOrganizingOptions,
-  settings: AudioRunSettings,
-): Record<AudioCheck, AudioChoice> {
-  const scopes: readonly string[] = audioScopes(options);
-  const transcribing = settings.scope !== "split";
-  const organizing = settings.scope === "full";
-  const splitting = settings.output !== "rename";
-  const policy = (allowed: boolean, choice: AudioChoice): AudioChoice =>
-    allowed
-      ? choice
-      : { checked: false, disabled: true, reason: policyReason, byPolicy: true };
-  return {
-    transcription: policy(
-      scopes.includes("transcription"),
-      transcribing && !splitting
-        ? { checked: true, disabled: true, reason: "素材を分割しない場合は必要です" }
-        : { checked: transcribing, disabled: false },
-    ),
-    organizing: policy(
-      scopes.includes("full"),
-      transcribing
-        ? { checked: organizing, disabled: false }
-        : { checked: false, disabled: true, reason: "文字起こしが必要です" },
-    ),
-    split: !transcribing
-      ? { checked: true, disabled: true, reason: "文字起こししない場合は必要です" }
-      : { checked: splitting, disabled: false },
-    rename: policy(
-      scopes.includes("full"),
-      organizing
-        ? { checked: settings.rename === true, disabled: false }
-        : { checked: false, disabled: true, reason: "内容整理が必要です" },
-    ),
-  };
-}
-
-export function withAudioCheck(
-  settings: AudioRunSettings,
-  check: AudioCheck,
-  checked: boolean,
-): AudioRunSettings {
-  const next: AudioRunSettings = { ...settings };
-  if (check === "transcription") next.scope = checked ? "transcription" : "split";
-  if (check === "organizing") next.scope = checked ? "full" : "transcription";
-  if (check === "split") {
-    next.output = checked ? "split" : "rename";
-    if (!checked) next.destination = "current";
-  }
-  if (check === "rename") next.rename = checked;
-  if (next.scope === "split") next.output = "split";
-  // 内容整理を入れ直してもファイル名の変更は明示した場合だけ。
-  if (next.scope === "full") next.rename = next.rename === true;
-  if (next.scope !== "full") {
-    next.rename = false;
-    if (next.destination === "auto") next.destination = "current";
-  }
-  return next;
-}
-
-// 通常時のステータスチップ。実行するAI処理とファイル操作を並べる。
 export function audioRunSummary(settings: AudioRunSettings): string[] {
-  const checks: AudioCheck[] = [];
-  if (settings.scope !== "split") checks.push("transcription");
-  if (settings.scope === "full") checks.push("organizing");
-  if (settings.output !== "rename") checks.push("split");
-  if (settings.scope === "full" && settings.rename) checks.push("rename");
-  return checks.map((check) => summaryLabels[check]);
+  const labels: string[] = [];
+  if (settings.scope !== "split") labels.push("素材解析");
+  if (settings.output !== "rename") labels.push("素材分割");
+  if (settings.scope === "full" && settings.rename) labels.push("AI命名");
+  if (settings.folderMode && settings.folderMode !== "none")
+    labels.push("新規フォルダ");
+  return labels;
 }

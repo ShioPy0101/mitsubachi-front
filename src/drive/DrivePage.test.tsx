@@ -135,6 +135,7 @@ vi.mock("../aiMaterials/driveAudioAnalysisApi", async (original) => ({
 describe("DrivePage drag and drop upload", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.removeItem("drive-audio-settings:13:undefined");
     for (const key of Object.keys(localStorage))
       if (key.startsWith("drive-audio-dismissed-failures:"))
         localStorage.removeItem(key);
@@ -1703,6 +1704,19 @@ describe("DrivePage drag and drop upload", () => {
         mocks.fetchAudioJobs.mockResolvedValue([job]);
         return Promise.resolve([job]);
       });
+      localStorage.setItem(
+        "drive-audio-settings:13:undefined",
+        JSON.stringify({
+          scope: "split",
+          output: "split",
+          mode: null,
+          model: null,
+          destination: "current",
+          folderId: null,
+          folderName: "",
+          folderMode: "none",
+        }),
+      );
       const { queryClient } = renderDrivePage("/organizations/13/drive/folder/42");
       queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
         audio_organizing: {
@@ -1734,7 +1748,13 @@ describe("DrivePage drag and drop upload", () => {
           expect.any(String),
           undefined,
           true,
-          { scope: "split", mode: null, model: null, routing: false },
+          {
+            scope: "split",
+            mode: null,
+            model: null,
+            routing: false,
+            folder_mode: "none",
+          },
           undefined,
           false,
           expect.any(AbortSignal),
@@ -1758,6 +1778,19 @@ describe("DrivePage drag and drop upload", () => {
       item_type: "file",
       extension: "wav",
     });
+    localStorage.setItem(
+      "drive-audio-settings:13:undefined",
+      JSON.stringify({
+        scope: "split",
+        output: "split",
+        mode: null,
+        model: null,
+        destination: "current",
+        folderId: null,
+        folderName: "",
+        folderMode: "none",
+      }),
+    );
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
       enabled: true,
@@ -1797,7 +1830,13 @@ describe("DrivePage drag and drop upload", () => {
         expect.any(String),
         undefined,
         true,
-        { scope: "split", mode: null, model: null, routing: false },
+        {
+          scope: "split",
+          mode: null,
+          model: null,
+          routing: false,
+          folder_mode: "none",
+        },
         undefined,
         false,
         expect.any(AbortSignal),
@@ -1806,6 +1845,42 @@ describe("DrivePage drag and drop upload", () => {
     expect(mocks.uploadFile).toHaveBeenCalledWith(
       expect.objectContaining({ organizeAfterUpload: true }),
     );
+  });
+
+  it("解析もファイル操作も選ばない場合は通常アップロードだけを行う", async () => {
+    localStorage.setItem(
+      "drive-audio-settings:13:undefined",
+      JSON.stringify({
+        scope: "split",
+        output: "rename",
+        mode: null,
+        model: null,
+        destination: "current",
+        folderId: null,
+        folderName: "",
+        folderMode: "none",
+      }),
+    );
+    mocks.uploadFile.mockResolvedValue({
+      id: 99,
+      name: "録音",
+      item_type: "file",
+      extension: "wav",
+    });
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      enabled: true,
+      audio_organizing: { detection: "silence", transcription: "cloud", gemini: true },
+    });
+    fireEvent.change(await screen.findByLabelText("AI素材を選択"), {
+      target: { files: [new File(["wav"], "録音.wav", { type: "audio/wav" })] },
+    });
+    await waitFor(() =>
+      expect(mocks.uploadFile).toHaveBeenCalledWith(
+        expect.objectContaining({ organizeAfterUpload: false }),
+      ),
+    );
+    expect(mocks.queueAudioJobs).not.toHaveBeenCalled();
   });
 
   it("opens the toolbar settings under the full AI upload button and applies a destination", async () => {
@@ -1849,42 +1924,34 @@ describe("DrivePage drag and drop upload", () => {
       });
       const statusLabels = () =>
         Array.from(status.children, (chip) => chip.textContent);
-      expect(statusLabels()).toEqual(["文字起こし", "内容整理"]);
+      expect(statusLabels()).toEqual(["素材解析"]);
       const box = (name: string) => within(menu).getByRole("checkbox", { name });
-      expect(within(menu).getByRole("group", { name: "AI処理" })).toBeVisible();
-      expect(within(menu).getByRole("group", { name: "ファイル操作" })).toBeVisible();
-      expect(box("素材を分割する")).not.toBeChecked();
-      expect(box("AIでファイル名を変更する")).not.toBeChecked();
-      expect(box("文字起こし（素材を分割しない場合は必要です）")).toBeDisabled();
-      expect(within(menu).queryByLabelText("生成先")).not.toBeInTheDocument();
-      fireEvent.click(box("AIでファイル名を変更する"));
-      expect(statusLabels()).toEqual(["文字起こし", "内容整理", "AI命名"]);
-      fireEvent.click(box("内容整理"));
-      expect(box("AIでファイル名を変更する（内容整理が必要です）")).toBeDisabled();
-      expect(statusLabels()).toEqual(["文字起こし"]);
-      fireEvent.click(box("内容整理"));
-      fireEvent.click(box("素材を分割する"));
-      expect(statusLabels()).toEqual(["文字起こし", "内容整理", "素材分割"]);
-      expect(box("文字起こし")).toBeEnabled();
+      expect(within(menu).getByRole("group", { name: "素材解析" })).toBeVisible();
       expect(
-        within(menu).queryByRole("option", { name: "サーバー" }),
-      ).not.toBeInTheDocument();
+        within(menu).getByRole("radio", { name: "元ファイルのまま保存する" }),
+      ).toBeChecked();
+      expect(box("AIでファイル名を変更する")).not.toBeChecked();
+      fireEvent.click(box("新規フォルダにまとめる"));
+      fireEvent.click(
+        within(menu).getByRole("radio", { name: "AIでフォルダ名を決める" }),
+      );
+      expect(box("AIでファイル名を変更する")).not.toBeChecked();
+      fireEvent.click(box("AIでファイル名を変更する"));
+      expect(statusLabels()).toEqual(["素材解析", "AI命名", "新規フォルダ"]);
+      fireEvent.click(box("AIで素材の内容を解析する"));
+      expect(box("AIでファイル名を変更する")).toBeDisabled();
+      expect(
+        within(menu).getByRole("radio", { name: "元ファイル名を使用する" }),
+      ).toBeChecked();
+      fireEvent.click(box("AIで素材の内容を解析する"));
+      fireEvent.click(
+        within(menu).getByRole("radio", { name: "個別の素材ファイルに分割する" }),
+      );
+      fireEvent.click(within(menu).getByText("詳細設定"));
       fireEvent.change(within(menu).getByLabelText("文字起こしモデル"), {
         target: { value: "small" },
       });
-      fireEvent.change(within(menu).getByLabelText("生成先"), {
-        target: { value: "auto" },
-      });
-      const picker = within(menu).getByRole("group", { name: "振り分けの起点" });
-      await within(picker).findByRole("option", { name: "整理先" });
-      fireEvent.change(within(picker).getByLabelText("下の階層へ移動"), {
-        target: { value: "55" },
-      });
-      const select = within(picker).getByRole("button", { name: "このフォルダを選択" });
-      await waitFor(() => expect(select).toBeEnabled());
-      fireEvent.click(select);
-      expect(within(menu).getByRole("button", { name: "整理先" })).toBeVisible();
-      expect(localStorage.getItem(settingsKey)).toContain('"folderId":55');
+      expect(localStorage.getItem(settingsKey)).toContain('"folderMode":"original"');
       expect(localStorage.getItem(settingsKey)).toContain('"model":"small"');
       expect(mocks.uploadFile).not.toHaveBeenCalled();
 
@@ -1910,6 +1977,7 @@ describe("DrivePage drag and drop upload", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "AI素材整理の設定" }));
     const menu = screen.getByRole("group", { name: "AI素材整理の設定" });
+    fireEvent.click(within(menu).getByText("詳細設定"));
     expect(
       within(within(menu).getByRole("group", { name: "実行方式" })).getByText(
         "サーバー",
@@ -1917,14 +1985,10 @@ describe("DrivePage drag and drop upload", () => {
     ).toBeVisible();
     expect(
       within(menu).getByRole("checkbox", {
-        name: "内容整理（組織の設定で利用できません）",
+        name: "AIでファイル名を変更する",
       }),
     ).toBeDisabled();
-    expect(
-      within(menu).getByText(
-        "内容整理・AIでファイル名を変更するは組織の設定で利用できません。",
-      ),
-    ).toBeVisible();
+    expect(within(menu).getByText("組織の設定で利用できません。")).toBeVisible();
     expect(within(menu).queryByLabelText("文字起こしモデル")).not.toBeInTheDocument();
     await act(() =>
       queryClient.setQueryData(key, {
@@ -1954,6 +2018,7 @@ describe("DrivePage drag and drop upload", () => {
         destination: "folder",
         folderId: 55,
         folderName: "保存先",
+        folderMode: "original",
       }),
     );
     try {
@@ -1991,11 +2056,18 @@ describe("DrivePage drag and drop upload", () => {
         expect(mocks.queueAudioJobs).toHaveBeenCalledWith(
           13,
           [id],
-          55,
+          null,
           expect.any(String),
           undefined,
           true,
-          { scope: "transcription", mode: "standard", model: "small", routing: false },
+          {
+            scope: "full",
+            mode: "standard",
+            model: "small",
+            routing: false,
+            folder_mode: "original",
+            keep_names: true,
+          },
           expect.any(String),
           false,
           expect.any(AbortSignal),
@@ -2054,7 +2126,9 @@ describe("DrivePage drag and drop upload", () => {
           mode: "server",
           model: "auto",
           routing: false,
+          folder_mode: "none",
           naming_only: true,
+          keep_names: true,
         },
         undefined,
         false,
@@ -2089,6 +2163,7 @@ describe("DrivePage drag and drop upload", () => {
       mode: "server",
       model: "auto",
       routing: false,
+      folder_mode: "none",
       naming_only: true,
       keep_names: true,
     });
@@ -2358,6 +2433,19 @@ describe("DrivePage drag and drop upload", () => {
       mocks.fetchAudioJobs.mockResolvedValue([updated]);
       return Promise.resolve(updated);
     });
+    localStorage.setItem(
+      "drive-audio-settings:13:undefined",
+      JSON.stringify({
+        scope: "split",
+        output: "split",
+        mode: null,
+        model: null,
+        destination: "current",
+        folderId: null,
+        folderName: "",
+        folderMode: "none",
+      }),
+    );
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
       audio_organizing: {
@@ -2379,7 +2467,13 @@ describe("DrivePage drag and drop upload", () => {
         expect.any(String),
         undefined,
         true,
-        { scope: "split", mode: null, model: null, routing: false },
+        {
+          scope: "split",
+          mode: null,
+          model: null,
+          routing: false,
+          folder_mode: "none",
+        },
         expect.any(String),
         false,
         expect.any(AbortSignal),
@@ -2439,6 +2533,19 @@ describe("DrivePage drag and drop upload", () => {
         ]);
         return Promise.resolve([makeJob(92)]);
       });
+    localStorage.setItem(
+      "drive-audio-settings:13:undefined",
+      JSON.stringify({
+        scope: "split",
+        output: "split",
+        mode: null,
+        model: null,
+        destination: "current",
+        folderId: null,
+        folderName: "",
+        folderMode: "none",
+      }),
+    );
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
       enabled: true,
@@ -2869,6 +2976,19 @@ describe("DrivePage drag and drop upload", () => {
     };
     const empty = { ...running, id: 50, source_id: 40, source_name: "環境音" };
     mocks.fetchAudioJobs.mockResolvedValue([running, empty]);
+    localStorage.setItem(
+      "drive-audio-settings:13:undefined",
+      JSON.stringify({
+        scope: "split",
+        output: "split",
+        mode: null,
+        model: null,
+        destination: "current",
+        folderId: null,
+        folderName: "",
+        folderMode: "none",
+      }),
+    );
     const { queryClient } = renderDrivePage("/organizations/13/drive");
     queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
       audio_organizing: { detection: "silence", transcription: "none", gemini: false },

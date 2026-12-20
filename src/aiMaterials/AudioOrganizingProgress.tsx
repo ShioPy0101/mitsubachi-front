@@ -33,6 +33,11 @@ function audioStepStates(
   running: boolean,
   actual?: ReturnType<typeof useAudioOrganizing>["actualModes"][number],
 ): StepState[] {
+  if (
+    job.processing_options?.naming_only &&
+    job.processing_options.transcription === "none"
+  )
+    return [];
   const total = job.generated_count ?? 0;
   const transcribed = job.transcribed_count ?? 0;
   const transcribes = job.processing_options?.transcription !== "none";
@@ -380,7 +385,11 @@ export function AudioOrganizingProgress({
         ? "構文補正"
         : "内容整理・命名"
       : "全体補正";
-    const empty = job.state === "completed" && (job.generated_count ?? 0) === 0;
+    const folderOnly =
+      job.processing_options?.naming_only &&
+      job.processing_options.transcription === "none";
+    const empty =
+      !folderOnly && job.state === "completed" && (job.generated_count ?? 0) === 0;
     const hasTimeline =
       (job.state === "completed" &&
         !!job.generated_count &&
@@ -411,25 +420,28 @@ export function AudioOrganizingProgress({
                       ? ["処理中", "running"]
                       : ["完了", "done"];
     const reviewMessage =
-      job.processing_options?.transcription === "none"
-        ? undefined
-        : job.collection_review?.state === "waiting" &&
-            (job.collection_review.error_code === "retry_scheduled" ||
-              job.collection_review.error_code === "provider_rpm_limit")
-          ? `しばらく待ってから${reviewLabel}を自動で再試行します。`
-          : job.collection_review?.state === "applying"
-            ? "素材群の補正結果を反映しています。"
-            : job.collection_review?.state === "running"
-              ? grouped
-                ? (job.collection_review.syntax_count ?? 0) < (job.generated_count ?? 0)
-                  ? "素材群全体の文脈を参照して構文を補正しています。"
+      job.processing_options?.keep_names && job.collection_review?.state === "running"
+        ? "素材の内容を解析しています。"
+        : job.processing_options?.transcription === "none"
+          ? undefined
+          : job.collection_review?.state === "waiting" &&
+              (job.collection_review.error_code === "retry_scheduled" ||
+                job.collection_review.error_code === "provider_rpm_limit")
+            ? `しばらく待ってから${reviewLabel}を自動で再試行します。`
+            : job.collection_review?.state === "applying"
+              ? "素材群の補正結果を反映しています。"
+              : job.collection_review?.state === "running"
+                ? grouped
+                  ? (job.collection_review.syntax_count ?? 0) <
+                    (job.generated_count ?? 0)
+                    ? "素材群全体の文脈を参照して構文を補正しています。"
+                    : job.processing_options?.naming_only
+                      ? "録音全体の内容を整理し、元のファイルを命名しています。"
+                      : "素材群の内容を整理し、フォルダと素材を命名しています。"
                   : job.processing_options?.naming_only
-                    ? "録音全体の内容を整理し、元のファイルを命名しています。"
-                    : "素材群の内容を整理し、フォルダと素材を命名しています。"
-                : job.processing_options?.naming_only
-                  ? "録音全体の表記と命名を補正しています。"
-                  : "素材群全体の表記と命名を補正しています。"
-              : undefined;
+                    ? "録音全体の表記と命名を補正しています。"
+                    : "素材群全体の表記と命名を補正しています。"
+                : undefined;
     const quotaMessage = `AIの利用枠が上限に達したため待機しています。${
       job.quota_wait
         ? `${quotaResumeLabel(job.quota_wait.resumes_at)}ごろに`
@@ -438,6 +450,7 @@ export function AudioOrganizingProgress({
     const naming =
       job.processing_options?.transcription !== "none" &&
       job.processing_options?.gemini &&
+      !job.processing_options.keep_names &&
       !!job.generated_count
         ? `自動命名 ${job.naming_count ?? 0} / ${job.generated_count} 件`
         : undefined;

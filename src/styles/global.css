@@ -1348,7 +1348,7 @@ tr.dragging-row .drive-item-info-action {
   cursor: pointer;
 }
 
-.checkbox-field input[type="checkbox"] {
+.checkbox-field input:is([type="checkbox"], [type="radio"]) {
   flex: 0 0 auto;
   inline-size: 1.125rem;
   block-size: 1.125rem;

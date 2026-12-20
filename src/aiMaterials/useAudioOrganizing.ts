@@ -411,7 +411,8 @@ export function useAudioOrganizing(
           scope: run.scope,
           mode: run.mode,
           model: run.model,
-          routing: !namingOnly && run.destination === "auto",
+          routing: false,
+          folder_mode: run.folderMode ?? "none",
           ...(namingOnly ? { naming_only: true as const } : {}),
           // 旧保存設定（rename 未指定）は従来どおり改名する。
           ...(run.scope === "full" && run.rename === false
@@ -427,7 +428,7 @@ export function useAudioOrganizing(
               org,
               items.map(({ id }) => id),
               // 命名のみは元ファイルをその場で改名するので、保存先を送らない。
-              namingOnly ? null : destination,
+              destination,
               submission,
               undefined,
               true,
@@ -857,7 +858,7 @@ export function useAudioOrganizing(
         void pauseBrowser(org, job.id, token);
       }
       const state = `${job.output_folder_id ?? ""}:${job.generated_count ?? 0}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}:${job.collection_review?.state ?? ""}`;
-      if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
+      if (refreshed.current.get(job.id) !== state) {
         refreshed.current.set(job.id, state);
         void client.invalidateQueries({ queryKey: driveKeys.all(org) });
       }

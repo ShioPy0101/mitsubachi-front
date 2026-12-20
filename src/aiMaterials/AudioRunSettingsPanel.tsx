@@ -1,19 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { driveKeys, fetchDriveItem, fetchDriveItems } from "../drive/api";
-import { Button } from "../components/Button";
 import { StatusBadge } from "../components/StatusBadge";
 import type { AudioOrganizingOptions } from "./audioJobs";
 import {
-  audioCheckLabels,
-  audioChecks,
+  audioScopes,
   audioMode,
   audioModel,
   audioRunSummary,
   modeLabels,
   modelLabels,
-  withAudioCheck,
-  type AudioCheck,
   type AudioRunSettings,
   type BrowserCapability,
 } from "./audioRunSettings";
@@ -33,8 +26,6 @@ export function AudioRunStatus({ settings }: { settings: AudioRunSettings }) {
 }
 
 export function AudioRunSettingsPanel({
-  organizationId,
-  folderId,
   options,
   capability,
   settings,
@@ -47,98 +38,126 @@ export function AudioRunSettingsPanel({
   settings: AudioRunSettings;
   onChange: (settings: AudioRunSettings) => void;
 }) {
-  const [picking, setPicking] = useState<"folder" | "auto" | null>(null);
-  const splitting = settings.output !== "rename";
-  const checks = audioChecks(options, settings);
-  const blocked = (Object.keys(checks) as AudioCheck[])
-    .filter((check) => checks[check].byPolicy)
-    .map((check) => audioCheckLabels[check]);
-  const checkbox = (check: AudioCheck) => (
-    <label className="checkbox-field" title={checks[check].reason}>
-      <input
-        type="checkbox"
-        checked={checks[check].checked}
-        disabled={checks[check].disabled}
-        onChange={(event) => {
-          const next = withAudioCheck(settings, check, event.target.checked);
-          if (
-            (next.output === "rename" && picking) ||
-            (next.scope !== "full" && picking === "auto")
-          )
-            setPicking(null);
-          onChange(next);
-        }}
-      />
-      <span>
-        {audioCheckLabels[check]}
-        {checks[check].reason && (
-          <span className="visually-hidden">（{checks[check].reason}）</span>
-        )}
-      </span>
-    </label>
-  );
+  const analysis = settings.scope !== "split";
+  const scopes = audioScopes(options);
+  const canAnalyze = options.transcription !== "none";
+  const canName = settings.scope === "full";
+  const folderMode = settings.folderMode ?? "none";
   return (
-    <div className="audio-run-settings" role="group" aria-label="AI素材整理の実行設定">
+    <div
+      className="audio-run-settings"
+      role="group"
+      aria-label="AI素材アップロードの設定"
+    >
       <fieldset className="form-group">
-        <legend>AI処理</legend>
-        {checkbox("transcription")}
-        {checkbox("organizing")}
+        <legend>素材解析</legend>
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={analysis}
+            disabled={!canAnalyze}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                scope: event.target.checked ? scopes[scopes.length - 1] : "split",
+                rename: false,
+                folderMode: folderMode === "ai" ? "original" : folderMode,
+              })
+            }
+          />
+          AIで素材の内容を解析する
+        </label>
+        <small>文字起こしと素材の区間情報を登録します。</small>
+        {!canAnalyze && <small>組織の設定で利用できません。</small>}
       </fieldset>
       <hr />
       <fieldset className="form-group">
-        <legend>ファイル操作</legend>
-        {checkbox("split")}
-        {checkbox("rename")}
-        {splitting && (
-          <label className="field">
-            <span>生成先</span>
-            <select
-              value={picking ?? settings.destination}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "current") {
-                  setPicking(null);
-                  onChange({ ...settings, destination: "current" });
-                } else if (value === "folder" || value === "auto") {
-                  setPicking(value);
-                }
-              }}
-            >
-              <option value="current">現在のフォルダ</option>
-              <option value="folder">指定したフォルダ</option>
-              {settings.scope === "full" && (
-                <option value="auto">AIによる自動振り分け</option>
-              )}
-            </select>
+        <legend>保存形式</legend>
+        {(
+          [
+            ["rename", "元ファイルのまま保存する"],
+            ["split", "個別の素材ファイルに分割する"],
+          ] as const
+        ).map(([value, label]) => (
+          <label className="checkbox-field" key={value}>
+            <input
+              type="radio"
+              name="audio-output"
+              checked={(settings.output ?? "split") === value}
+              onChange={() => onChange({ ...settings, output: value })}
+            />
+            {label}
           </label>
-        )}
-        {!splitting ? null : picking ? (
-          <AudioDestinationPicker
-            key={picking}
-            organizationId={organizationId}
-            initialId={settings.destination === picking ? settings.folderId : folderId}
-            requireFolder={picking === "auto"}
-            onCancel={() => setPicking(null)}
-            onSelect={(folderId, folderName) => {
-              onChange({ ...settings, destination: picking, folderId, folderName });
-              setPicking(null);
-            }}
-          />
-        ) : settings.destination !== "current" ? (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              setPicking(settings.destination === "auto" ? "auto" : "folder")
+        ))}
+      </fieldset>
+      <hr />
+      <fieldset className="form-group">
+        <legend>ファイル名</legend>
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={canName && settings.rename === true}
+            disabled={!canName}
+            onChange={(event) =>
+              onChange({ ...settings, rename: event.target.checked })
             }
-          >
-            {settings.folderName || "フォルダを選択"}
-          </Button>
-        ) : null}
+          />
+          AIでファイル名を変更する
+        </label>
+        {!canName && (
+          <small>
+            {analysis ? "組織の設定で利用できません。" : "素材解析が必要です。"}
+          </small>
+        )}
+      </fieldset>
+      <hr />
+      <fieldset className="form-group">
+        <legend>フォルダ</legend>
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={folderMode !== "none"}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                folderMode: event.target.checked ? "original" : "none",
+              })
+            }
+          />
+          新規フォルダにまとめる
+        </label>
+        {folderMode !== "none" && (
+          <>
+            <label className="checkbox-field">
+              <input
+                type="radio"
+                name="audio-folder-name"
+                checked={folderMode === "original"}
+                onChange={() => onChange({ ...settings, folderMode: "original" })}
+              />
+              元ファイル名を使用する
+            </label>
+            <label className="checkbox-field">
+              <input
+                type="radio"
+                name="audio-folder-name"
+                checked={folderMode === "ai"}
+                disabled={!canName}
+                onChange={() => onChange({ ...settings, folderMode: "ai" })}
+              />
+              AIでフォルダ名を決める
+            </label>
+            {!canName && (
+              <small>
+                {analysis ? "組織の設定で利用できません。" : "素材解析が必要です。"}
+              </small>
+            )}
+          </>
+        )}
       </fieldset>
       {settings.scope !== "split" && (
-        <>
-          <hr />
+        <details>
+          <summary>詳細設定</summary>
           <fieldset className="form-group">
             <legend>実行方式</legend>
             {settings.mode !== "server" && (
@@ -190,111 +209,8 @@ export function AudioRunSettingsPanel({
             )}
             {settings.mode === "server" && <span>{modeLabels.server}</span>}
           </fieldset>
-        </>
+        </details>
       )}
-      {blocked.length > 0 && (
-        <small>{blocked.join("・")}は組織の設定で利用できません。</small>
-      )}
-    </div>
-  );
-}
-
-function AudioDestinationPicker({
-  organizationId,
-  initialId,
-  requireFolder,
-  onCancel,
-  onSelect,
-}: {
-  organizationId: number;
-  initialId: number | null;
-  requireFolder: boolean;
-  onCancel: () => void;
-  onSelect: (id: number | null, name: string) => void;
-}) {
-  const [folderId, setFolderId] = useState(initialId);
-  const folder = useQuery({
-    queryKey:
-      folderId === null
-        ? ["drive-items", organizationId, "audio-destination-root"]
-        : driveKeys.detail(organizationId, folderId),
-    queryFn: () =>
-      folderId === null ? null : fetchDriveItem(organizationId, folderId),
-    enabled: folderId !== null,
-  });
-  const children = useQuery({
-    queryKey: driveKeys.list(organizationId, folderId),
-    queryFn: () => fetchDriveItems(organizationId, folderId),
-  });
-  const folders =
-    children.data?.filter(
-      ({ item_type, deleted_at }) => item_type === "directory" && !deleted_at,
-    ) ?? [];
-  const name = folderId === null ? "共有ドライブ" : folder.data?.name;
-  const title = requireFolder ? "振り分けの起点" : "生成先フォルダ";
-
-  return (
-    <div className="sidebar-audio-destination" role="group" aria-label={title}>
-      <strong>
-        {name ?? (folder.isError ? "フォルダを表示できません" : "フォルダを確認中")}
-      </strong>
-      {folderId !== null && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => setFolderId(folder.data?.parent_id ?? null)}
-        >
-          {folder.data ? "一つ上へ" : "共有ドライブへ"}
-        </Button>
-      )}
-      {children.isError ? (
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => void children.refetch()}
-        >
-          一覧の再読み込み
-        </Button>
-      ) : (
-        <label className="field">
-          <span>下の階層へ移動</span>
-          <select
-            value=""
-            disabled={!folders.length}
-            onChange={(event) => setFolderId(Number(event.target.value))}
-          >
-            <option value="">
-              {children.isPending
-                ? "読み込み中"
-                : folders.length
-                  ? "フォルダを開く"
-                  : "下の階層なし"}
-            </option>
-            {folders.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <Button
-        type="button"
-        variant="secondary"
-        disabled={
-          !name ||
-          (requireFolder && folderId === null) ||
-          (folderId !== null && folder.data?.item_type !== "directory")
-        }
-        onClick={() => {
-          if (name) onSelect(folderId, name);
-        }}
-      >
-        このフォルダを選択
-      </Button>
-      <Button type="button" variant="ghost" onClick={onCancel}>
-        キャンセル
-      </Button>
     </div>
   );
 }
