@@ -5,11 +5,11 @@ import { z } from "zod";
 import { QueryState } from "../components/ManagementScaffold";
 import { apiRequest } from "../api/client";
 import { errorMessage } from "../api/errors";
-import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { adminKeys } from "../systemManagement/api";
 import {
   assignPolicy,
+  detectionMethods,
   fetchPolicies,
   formatLimit,
   limitFields,
@@ -25,13 +25,6 @@ import { invalidateAudioPreferences } from "./audioPreferences";
 const reply = z.object({
   data: z.object({
     ai_usage_policy: policySchema,
-    processing_options: z.object({
-      detection: z.enum(["silence", "browser_vad"]),
-      bitrate_kbps: z.number(),
-      minimum_silence_ms: z.number(),
-      noise_db: z.number(),
-      padding_ms: z.number(),
-    }),
     // 古い API は返さない。上限と同じ名前・同じ数え方の、今の期間（UTC の日・月）の実績。
     usage: z.record(z.enum(limitNames), z.number()).nullish(),
   }),
@@ -67,6 +60,15 @@ function effectiveRows(
   return [
     ...rows,
     ["文字起こし方式", transcriptionMethods[policy.transcription_method]],
+    ["区間の検出方式", detectionMethods[policy.audio_split_settings.detection]],
+    ["MP3ビットレート", `${policy.audio_split_settings.bitrate_kbps} kbps`],
+    ...(policy.audio_split_settings.detection === "silence"
+      ? ([
+          ["無音閾値", `${policy.audio_split_settings.noise_db} dB`],
+          ["最小無音時間", `${policy.audio_split_settings.minimum_silence_ms} ms`],
+          ["各区間の余白", `${policy.audio_split_settings.padding_ms} ms`],
+        ] as [string, React.ReactNode][])
+      : []),
     ["クラウド補正・自動命名", policy.cloud_correction ? "使う" : "使わない"],
     [
       "利用量制限",
@@ -84,7 +86,7 @@ function effectiveRows(
 }
 
 // 組織詳細では、適用中のポリシーと実際に効いている値を示す。
-// 利用許可・文字起こし方式・利用量の上限はポリシーで管理し、ここで変えられるのは所属と音声処理の調整値だけ。
+// 音声処理を含む全設定はポリシーで管理し、ここでは所属ポリシーだけを変える。
 export function AudioOrganizationSettings({
   organizationId,
 }: {
@@ -111,14 +113,6 @@ export function AudioOrganizationSettings({
       await refresh();
     },
   });
-  const save = useMutation({
-    mutationFn: async (body: object) =>
-      reply.parse(await apiRequest(path, { method: "PATCH", body })).data,
-    onSuccess: async (data) => {
-      client.setQueryData(key, data);
-      await invalidateAudioPreferences(client, organizationId);
-    },
-  });
   return (
     <section
       className="settings-section"
@@ -126,7 +120,7 @@ export function AudioOrganizationSettings({
     >
       <h3 id="audio-organization-settings-title">AI素材整理</h3>
       <QueryState query={query}>
-        {({ ai_usage_policy: policy, processing_options: options, usage }) => (
+        {({ ai_usage_policy: policy, usage }) => (
           <div className="form-stack">
             <dl className="detail-list">
               {effectiveRows(policy, usage).map(([label, value]) => (
@@ -164,90 +158,6 @@ export function AudioOrganizationSettings({
               onConfirm={() => nextPolicy !== null && assign.mutate(nextPolicy)}
               onClose={() => setNextPolicy(null)}
             />
-            <form
-              className="form-stack admin-form"
-              key={JSON.stringify(options)}
-              onSubmit={(event) => {
-                event.preventDefault();
-                const data = new FormData(event.currentTarget);
-                save.mutate({
-                  processing_options: {
-                    detection: data.get("detection"),
-                    bitrate_kbps: Number(data.get("bitrate_kbps")),
-                    minimum_silence_ms: Number(data.get("minimum_silence_ms")),
-                    noise_db: Number(data.get("noise_db")),
-                    padding_ms: Number(data.get("padding_ms")),
-                  },
-                });
-              }}
-            >
-              <details className="settings-details">
-                <summary>音声分割の調整（この組織だけ）</summary>
-                <div className="form-grid">
-                  <label className="field">
-                    <span>区間の検出方式</span>
-                    <select name="detection" defaultValue={options.detection}>
-                      <option value="silence">FFmpeg 無音検出</option>
-                      <option value="browser_vad">
-                        ブラウザ発話検出（Silero VAD）
-                      </option>
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span>MP3ビットレート（kbps）</span>
-                    <select name="bitrate_kbps" defaultValue={options.bitrate_kbps}>
-                      {[64, 96, 128, 192].map((rate) => (
-                        <option key={rate}>{rate}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span>無音閾値（dB）</span>
-                    <input
-                      name="noise_db"
-                      type="number"
-                      min={-80}
-                      max={-10}
-                      required
-                      defaultValue={options.noise_db}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>最小無音時間（ms）</span>
-                    <input
-                      name="minimum_silence_ms"
-                      type="number"
-                      min={100}
-                      max={5000}
-                      required
-                      defaultValue={options.minimum_silence_ms}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>各区間の余白（ms）</span>
-                    <input
-                      name="padding_ms"
-                      type="number"
-                      min={0}
-                      max={1000}
-                      required
-                      defaultValue={options.padding_ms}
-                    />
-                  </label>
-                </div>
-                <div className="settings-actions">
-                  <Button type="submit" loading={save.isPending}>
-                    音声分割の設定を保存
-                  </Button>
-                </div>
-              </details>
-              {save.isSuccess && (
-                <p className="field-hint" role="status">
-                  音声分割の設定を保存しました。
-                </p>
-              )}
-              {save.isError && <p role="alert">{errorMessage(save.error)}</p>}
-            </form>
           </div>
         )}
       </QueryState>

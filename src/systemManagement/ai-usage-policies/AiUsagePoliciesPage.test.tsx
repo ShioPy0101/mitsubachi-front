@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { apiRequest } from "../../api/client";
+import { defaultAudioSplitSettings } from "./api";
 import { AiUsagePoliciesPage } from "./AiUsagePoliciesPage";
 
 vi.mock("../../api/client");
@@ -22,6 +23,7 @@ const browser = {
   cloud_correction: true,
   usage_limits_enabled: false,
   limits: noLimits,
+  audio_split_settings: defaultAudioSplitSettings,
   default_policy: true,
   lock_version: 0,
   organization_count: 1,
@@ -153,6 +155,18 @@ it("creates a policy with limits that stay saved", async () => {
   fireEvent.change(within(dialog).getByRole("combobox", { name: "文字起こし方式" }), {
     target: { value: "whisper" },
   });
+  fireEvent.change(within(dialog).getByRole("combobox", { name: "区間の検出方式" }), {
+    target: { value: "browser_vad" },
+  });
+  fireEvent.change(
+    within(dialog).getByRole("combobox", { name: "MP3ビットレート（kbps）" }),
+    {
+      target: { value: "128" },
+    },
+  );
+  expect(
+    within(dialog).getByRole("spinbutton", { name: "無音閾値（dB）" }),
+  ).toBeDisabled();
   fireEvent.click(
     within(dialog).getByRole("checkbox", { name: "利用量制限を有効にする" }),
   );
@@ -181,6 +195,11 @@ it("creates a policy with limits that stay saved", async () => {
         transcription_method: "whisper",
         cloud_correction: true,
         usage_limits_enabled: true,
+        audio_split_settings: {
+          ...defaultAudioSplitSettings,
+          detection: "browser_vad",
+          bitrate_kbps: 128,
+        },
         limits: {
           ...noLimits,
           cloud_audio_daily_ms: 3_600_000,
@@ -215,6 +234,7 @@ it("asks before an edit that changes organizations and sends the lock version", 
           transcription_method: "whisper",
           cloud_correction: true,
           usage_limits_enabled: false,
+          audio_split_settings: defaultAudioSplitSettings,
           limits: noLimits,
           lock_version: 3,
         },

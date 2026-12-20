@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { apiRequest } from "../api/client";
+import { defaultAudioSplitSettings } from "../systemManagement/ai-usage-policies/api";
 import { AudioOrganizationSettings } from "./AudioOrganizationSettings";
 
 vi.mock("../api/client");
@@ -22,6 +23,7 @@ const whisper = {
   cloud_correction: true,
   usage_limits_enabled: true,
   limits,
+  audio_split_settings: defaultAudioSplitSettings,
   default_policy: false,
   lock_version: 0,
 };
@@ -131,43 +133,16 @@ it("moves the organization to another policy after confirmation", async () => {
   );
 });
 
-it("saves only the audio splitting values", async () => {
+it("shows audio splitting values without editing them for this organization", async () => {
   setup({
     [`GET ${settingsPath}`]: [
       { data: { ai_usage_policy: whisper, processing_options: options } },
     ],
     [`GET ${policiesPath}`]: [{ data: [whisper], organizations: [], maximums: {} }],
-    [`PATCH ${settingsPath}`]: [
-      {
-        data: {
-          ai_usage_policy: whisper,
-          processing_options: { ...options, bitrate_kbps: 128 },
-        },
-      },
-    ],
   });
-
-  fireEvent.click(await screen.findByText("音声分割の調整（この組織だけ）"));
-  fireEvent.change(screen.getByRole("combobox", { name: "MP3ビットレート（kbps）" }), {
-    target: { value: "128" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "音声分割の設定を保存" }));
-
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "音声分割の設定を保存しました。",
-  );
-  expect(apiRequest).toHaveBeenCalledWith(settingsPath, {
-    method: "PATCH",
-    body: {
-      processing_options: {
-        detection: "silence",
-        bitrate_kbps: 128,
-        minimum_silence_ms: 500,
-        noise_db: -35,
-        padding_ms: 150,
-      },
-    },
-  });
+  expect(await screen.findByText("FFmpeg 無音検出")).toBeInTheDocument();
+  expect(screen.getByText("96 kbps")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "音声分割の設定を保存" })).toBeNull();
 });
 
 it("shows this period's usage against the policy limits, and usage alone when unlimited", async () => {
