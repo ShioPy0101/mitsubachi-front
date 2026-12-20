@@ -22,7 +22,12 @@ import {
   fetchDriveAudioAnalyses,
   requestDriveAudioAnalysis,
 } from "./driveAudioAnalysisApi";
-import type { AudioMode, AudioModel, AudioRunSettings } from "./audioRunSettings";
+import {
+  folderModeFor,
+  type AudioMode,
+  type AudioModel,
+  type AudioRunSettings,
+} from "./audioRunSettings";
 import {
   BrowserTranscriptionError,
   BrowserTranscriptionSession,
@@ -411,8 +416,12 @@ export function useAudioOrganizing(
           scope: run.scope,
           mode: run.mode,
           model: run.model,
-          routing: !namingOnly && run.destination === "auto",
+          routing: false,
+          folder_mode: folderModeFor(run),
           ...(namingOnly ? { naming_only: true as const } : {}),
+          ...(run.scope === "full" && run.rename !== true
+            ? { keep_names: true as const }
+            : {}),
         };
         const submission = crypto.randomUUID();
         const submitted = await browserStep(
@@ -422,8 +431,7 @@ export function useAudioOrganizing(
             queueAudioJobs(
               org,
               items.map(({ id }) => id),
-              // 命名のみは元ファイルをその場で改名するので、保存先を送らない。
-              namingOnly ? null : destination,
+              destination,
               submission,
               undefined,
               true,
@@ -853,7 +861,7 @@ export function useAudioOrganizing(
         void pauseBrowser(org, job.id, token);
       }
       const state = `${job.output_folder_id ?? ""}:${job.generated_count ?? 0}:${job.analyzed_count ?? 0}:${job.naming_count ?? 0}:${job.collection_review?.state ?? ""}`;
-      if (job.output_folder_id && refreshed.current.get(job.id) !== state) {
+      if (refreshed.current.get(job.id) !== state) {
         refreshed.current.set(job.id, state);
         void client.invalidateQueries({ queryKey: driveKeys.all(org) });
       }
