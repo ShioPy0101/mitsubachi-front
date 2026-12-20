@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { loadAudioWaveform } from "../aiMaterials/audioWaveform";
@@ -19,16 +20,18 @@ const pauseAudio = vi.fn();
 function openPreview(startMs?: number) {
   const client = new QueryClient();
   render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <AudioFilePreview
-          organizationId={13}
-          actor={7}
-          item={{ id: 53, item_type: "file", name: "案内", file_size: 10_000 }}
-          startMs={startMs}
-        />
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <StrictMode>
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AudioFilePreview
+            organizationId={13}
+            actor={7}
+            item={{ id: 53, item_type: "file", name: "案内", file_size: 10_000 }}
+            startMs={startMs}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </StrictMode>,
   );
   const audio = screen.getByLabelText<HTMLAudioElement>("音声プレイヤー");
   Object.defineProperty(audio, "duration", { value: 120 });

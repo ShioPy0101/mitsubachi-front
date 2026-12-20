@@ -165,16 +165,20 @@ self.onmessage = async ({
       }
     }
     const duration = samples.length / 16000;
-    let bytes = 0;
-    const encoder = new TextEncoder();
     for (const chunk of output.chunks ?? []) {
       const [start, end] = chunk.timestamp;
       const text = normalizeBrowserTranscript(chunk.text);
-      if (!text || !Number.isFinite(start) || start < 0 || start >= duration) continue;
-      const segment = { start, end: Math.min(end ?? duration, duration), text };
+      if (
+        !text ||
+        !Number.isFinite(start) ||
+        start < 0 ||
+        start >= duration ||
+        end === null ||
+        end === undefined
+      )
+        continue;
+      const segment = { start, end: Math.min(end, duration), text };
       if (!Number.isFinite(segment.end) || segment.end < start) continue;
-      bytes += encoder.encode(JSON.stringify(segment)).length + 1;
-      if (segments.length === 256 || bytes > 30 * 1024) break;
       segments.push(segment);
     }
     self.postMessage({

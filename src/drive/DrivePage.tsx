@@ -245,7 +245,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const startOrganizing = organizing.start;
   const organizeSelection = useCallback(
     (items: DriveItem[]) => {
-      if (!audioSettings) return;
+      if (
+        !audioSettings ||
+        (audioSettings.scope === "split" &&
+          audioSettings.output === "rename" &&
+          audioSettings.folderMode === "none")
+      )
+        return;
       startOrganizing(
         items,
         true,
@@ -1152,6 +1158,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const uploadFiles = useCallback(
     async (files: File[], existingBatchId?: string, organizeAfterUpload = false) => {
       if (mode !== "drive" || files.length === 0) return;
+      if (
+        audioSettings?.scope === "split" &&
+        audioSettings.output === "rename" &&
+        audioSettings.folderMode === "none"
+      )
+        organizeAfterUpload = false;
       if (organizeAfterUpload && files.length > audioLimits.max_sources) {
         toast.show({
           tone: "info",
@@ -1858,10 +1870,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   onClose={() => setAudioMenu(null)}
                 >
                   <AudioRunSettingsPanel
-                    organizationId={organizationId}
-                    folderId={folderId}
                     options={audioOptions}
-                    capability={capability}
                     settings={audioSettings}
                     onChange={(settings) =>
                       saveAudioSettings(
@@ -2430,13 +2439,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 actor={auth?.user?.id}
                 item={previewItem}
                 startMs={previewStartMs}
+                showAnalysis={audioPreferences?.enabled && isAudioItem(previewItem)}
               />
             ) : (
               <Preview organizationId={organizationId} item={previewItem} />
             )}
             {organizationId !== null &&
             audioPreferences?.enabled &&
-            isAudioItem(previewItem) ? (
+            isAudioItem(previewItem) &&
+            !previewItem.content_type?.startsWith("audio/") ? (
               <AudioAnalysisDetails
                 organizationId={organizationId}
                 itemId={previewItem.id}
