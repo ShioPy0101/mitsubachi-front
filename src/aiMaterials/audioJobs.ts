@@ -5,6 +5,7 @@ import type { BrowserVadResult } from "./browserVad";
 import type { BrowserRunFailure } from "./browserTranscription";
 
 import { audioMode, audioModel } from "./audioRunSettings";
+import { limitsSchema } from "./audioLimits";
 
 export const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
 const audioExtensions = /^(mp3|wav|flac)$/i;
@@ -43,6 +44,9 @@ const jobSchema = z.object({
   split_stage: z.enum(["detecting", "generating"]).nullish(),
   browser_run_state: z.enum(["active", "interrupted", "ended", "handed_off"]).nullish(),
   browser_vad_pending: z.boolean().optional(),
+  split_limits: limitsSchema
+    .pick({ max_source_duration_ms: true, max_segments: true })
+    .nullish(),
   generated_count: z.number().optional(),
   analyzed_count: z.number().optional(),
   transcribed_count: z.number().optional(),
