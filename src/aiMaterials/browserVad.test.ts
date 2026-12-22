@@ -46,34 +46,3 @@ it("rejects when origin storage never returns the source-audio directory", async
     vi.useRealTimers();
   }
 });
-
-it("音量を揃える録音であることを発話検出 Worker に伝える", async () => {
-  const requests: unknown[] = [];
-  vi.stubGlobal(
-    "Worker",
-    class {
-      onmessage?: (event: MessageEvent) => void;
-      postMessage = vi.fn((request: unknown) => {
-        requests.push(request);
-        queueMicrotask(() =>
-          this.onmessage?.({ data: { error: "stop" } } as MessageEvent),
-        );
-      });
-      terminate = vi.fn();
-    },
-  );
-  for (const normalize of [true, false]) {
-    await detectBrowserSpeech(
-      1,
-      { file: new File(["audio"], "source.wav") },
-      new AbortController().signal,
-      undefined,
-      undefined,
-      normalize,
-    ).catch(() => undefined);
-  }
-  expect(requests).toMatchObject([
-    { normalizeVolume: true },
-    { normalizeVolume: false },
-  ]);
-});

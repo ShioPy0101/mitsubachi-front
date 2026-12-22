@@ -3,7 +3,6 @@ import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny"
 import * as ort from "onnxruntime-web/wasm";
 import type { BrowserVadResult, VadRequest } from "./browserVad";
 import { formatAudioDuration } from "./audioLimits";
-import { applyGain, LoudnessMeter, normalizationGain } from "./loudness";
 import { SpeechRanges, VadFrames, VoicedFrames } from "./vadFrames";
 import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
 
@@ -22,63 +21,7 @@ const mjs = new URL(
 
 class VadError extends Error {}
 
-type Track = NonNullable<Awaited<ReturnType<Input["getPrimaryAudioTrack"]>>>;
-
-// 音声を先頭から順にモノラルで読む。gap は前の標本との間の無音（標本数）、at は先頭の時刻（ms）、
-// end はこの標本までで読み終えた標本数。読む側は for await で回し、途中で抜けても標本を閉じる。
-async function* monoSamples(track: Track, sampleRate: number, maxDurationMs: number) {
-  let cursor = 0;
-  for await (const sample of new AudioSampleSink(track).samples(0)) {
-    try {
-      const start = Math.round(sample.timestamp * sampleRate);
-      const end = start + sample.numberOfFrames;
-      if (!Number.isSafeInteger(end))
-        throw new VadError("音声の時刻を取得できませんでした。");
-      if (end > (maxDurationMs / 1000) * sampleRate)
-        throw new VadError(
-          `端末での発話区間検出は${formatAudioDuration(maxDurationMs)}までです。`,
-        );
-      if (sample.sampleRate !== sampleRate)
-        throw new VadError(
-          "途中でサンプリングレートが変わる音声には対応していません。",
-        );
-      if (end <= cursor) continue;
-
-      const frameOffset = Math.max(0, cursor - start);
-      const gap = Math.max(0, start - cursor);
-      const at = (Math.max(cursor, start) * 1000) / sampleRate;
-      cursor = end;
-      yield { mono: readMonoSample(sample, frameOffset), gap, at, end };
-    } finally {
-      sample.close();
-    }
-  }
-}
-
-// 録音全体を発話検出と同じ 16 kHz モノラルで読み、音量を揃える利得を決める。
-async function measureGain(
-  track: Track,
-  sampleRate: number,
-  maxDurationMs: number,
-  advance: () => void,
-) {
-  const meter = new LoudnessMeter();
-  const resampler = new VadFrames(sampleRate);
-  for await (const { mono, gap } of monoSamples(track, sampleRate, maxDurationMs)) {
-    for (const frame of resampler.push(mono, gap)) meter.write(frame);
-    advance();
-  }
-  const last = resampler.last();
-  if (last) meter.write(last);
-  return normalizationGain(meter.loudness());
-}
-
-async function detect({
-  file,
-  maxDurationMs,
-  maxSegments,
-  normalizeVolume,
-}: VadRequest) {
+async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
   const tooMany = `検出した区間は1ファイルにつき${maxSegments}件まで登録できます。`;
   self.postMessage({ progress: "音声の形式を確認しています。" });
   const input = new Input({
@@ -109,19 +52,13 @@ async function detect({
     const sr = new ort.Tensor("int64", BigInt64Array.of(16000n), [1]);
     let cursor = 0;
     let lastProgress = performance.now();
+    self.postMessage({ progress: "発話を検出しています。" });
     const advance = () => {
       const now = performance.now();
       if (now - lastProgress < 1000) return;
       lastProgress = now;
       self.postMessage({ advanced: true });
     };
-    // 音量を揃える録音は、検出の前に録音全体を一度読んで利得を決め、検出にはその利得を掛けた音声を使う。
-    let gainDb: number | undefined;
-    if (normalizeVolume) {
-      self.postMessage({ progress: "音量を確認しています。" });
-      gainDb = await measureGain(track, sampleRate, maxDurationMs, advance);
-    }
-    self.postMessage({ progress: "発話を検出しています。" });
     async function classify(frame: Float32Array) {
       const tensor = new ort.Tensor("float32", frame, [1, frame.length]);
       try {
@@ -141,16 +78,31 @@ async function detect({
       }
     }
     try {
-      for await (const { mono, gap, at, end } of monoSamples(
-        track,
-        sampleRate,
-        maxDurationMs,
-      )) {
-        cursor = end;
-        // 波形は元ファイルのまま表示する。
-        peaks.add(mono, at, sampleRate);
-        if (gainDb) applyGain(mono, gainDb);
-        for (const frame of resampler.push(mono, gap)) await classify(frame);
+      for await (const sample of new AudioSampleSink(track).samples(0)) {
+        try {
+          const start = Math.round(sample.timestamp * sampleRate);
+          const end = start + sample.numberOfFrames;
+          if (!Number.isSafeInteger(end))
+            throw new VadError("音声の時刻を取得できませんでした。");
+          if (end > (maxDurationMs / 1000) * sampleRate)
+            throw new VadError(
+              `端末での発話区間検出は${formatAudioDuration(maxDurationMs)}までです。`,
+            );
+          if (sample.sampleRate !== sampleRate)
+            throw new VadError(
+              "途中でサンプリングレートが変わる音声には対応していません。",
+            );
+          if (end <= cursor) continue;
+
+          const frameOffset = Math.max(0, cursor - start);
+          const mono = readMonoSample(sample, frameOffset);
+          peaks.add(mono, (Math.max(cursor, start) * 1000) / sampleRate, sampleRate);
+          for (const frame of resampler.push(mono, Math.max(0, start - cursor)))
+            await classify(frame);
+          cursor = end;
+        } finally {
+          sample.close();
+        }
       }
       const finalFrame = resampler.last();
       if (finalFrame) await classify(finalFrame);
@@ -191,7 +143,6 @@ async function detect({
       source_sha256: Array.from(digest.digest(), (byte) =>
         byte.toString(16).padStart(2, "0"),
       ).join(""),
-      ...(gainDb === undefined ? {} : { volume_gain_db: gainDb }),
     };
     return { result, waveform: peaks.finish(duration) };
   } finally {

@@ -412,23 +412,3 @@ it("命名のみの区間は端末に保存した元ファイルの範囲だけ�
   );
   expect(result).toMatchObject({ duration_ms: 500, source_sha256: "ab".repeat(32) });
 });
-
-it("音量を揃えた録音の元ファイルの範囲は、録音の利得を掛けて読む", async () => {
-  await installWorker(undefined);
-  const recognize = vi.fn((samples: Float32Array) => {
-    // 0.5 に +6.02 dB（2倍）。浮動小数のまま切り詰めない。
-    expect(samples[0]).toBeCloseTo(1, 3);
-    return Promise.resolve(output);
-  });
-  pipeline.mockResolvedValue(Object.assign(recognize, { dispose: vi.fn() }));
-  await transcribeInBrowser(1, 2, "ja", new AbortController().signal, vi.fn(), {
-    range: {
-      file: new Blob(["source"]),
-      sha256: "ab".repeat(32),
-      startMs: 0,
-      endMs: 500,
-      gainDb: 6.0206,
-    },
-  });
-  expect(recognize).toHaveBeenCalledOnce();
-});

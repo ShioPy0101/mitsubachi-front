@@ -46,20 +46,6 @@ export function AudioRunSettingsPanel({
       </fieldset>
       <hr />
       <fieldset className="form-group">
-        <legend>音声処理</legend>
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={settings.normalizeVolume !== false}
-            onChange={(event) =>
-              onChange({ ...settings, normalizeVolume: event.target.checked })
-            }
-          />
-          音量を自動調整する
-        </label>
-      </fieldset>
-      <hr />
-      <fieldset className="form-group">
         <legend>AI処理</legend>
         <label className="checkbox-field">
           <input

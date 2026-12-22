@@ -42,11 +42,8 @@ const jobSchema = z.object({
       naming_only: z.boolean().optional(),
       keep_names: z.boolean().optional(),
       folder_mode: z.enum(["none", "original", "ai"]).optional(),
-      normalize_volume: z.boolean().optional(),
     })
     .nullish(),
-  // 音量を揃えた録音の利得（dB）。元ファイルの範囲をブラウザで読むときに同じ値を掛ける。
-  volume_gain_db: z.number().nullish(),
   split_stage: z.enum(["detecting", "generating"]).nullish(),
   browser_run_state: z.enum(["active", "interrupted", "ended", "handed_off"]).nullish(),
   browser_vad_pending: z.boolean().optional(),
@@ -205,7 +202,6 @@ export type AudioRunRequest = {
   naming_only?: true;
   keep_names?: true;
   folder_mode?: "none" | "original" | "ai";
-  normalize_volume?: boolean;
 };
 
 export async function transitionBrowserRun(

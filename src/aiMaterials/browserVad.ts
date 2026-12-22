@@ -19,17 +19,10 @@ export type BrowserVadResult = {
   segments: [number, number][];
   voiced_frames: string;
   source_sha256: string;
-  // 音量を揃える録音で、録音全体を測って決めた利得（dB）。発話検出はこの利得を掛けた音声で行う。
-  volume_gain_db?: number;
 };
 
 type VadOutput = { result: BrowserVadResult; waveform: AudioWaveform };
-export type VadRequest = {
-  file: File;
-  maxDurationMs: number;
-  maxSegments: number;
-  normalizeVolume: boolean;
-};
+export type VadRequest = { file: File; maxDurationMs: number; maxSegments: number };
 type WorkerReply =
   VadOutput | { error: string } | { progress: string } | { advanced: true };
 
@@ -39,13 +32,9 @@ export async function detectBrowserSpeech(
   signal: AbortSignal,
   onProgress?: (message: string) => void,
   limits: VadLimits = fallbackAudioLimits,
-  // 録音全体の音量を揃えてから検出する。結果に利得（volume_gain_db）が付く。
-  normalizeVolume = false,
 ): Promise<VadOutput> {
   const tooLarge = `音声素材は${formatAudioBytes(limits.max_source_bytes)}までです。`;
-  const run = (file: File) =>
-    runWorker(file, signal, limits, tooLarge, normalizeVolume, onProgress);
-  if (source.file) return run(source.file);
+  if (source.file) return runWorker(source.file, signal, limits, tooLarge, onProgress);
   if (source.itemId === undefined) throw new Error("音声素材がありません。");
   const local = await stageDriveItem(
     organizationId,
@@ -61,7 +50,7 @@ export async function detectBrowserSpeech(
     onProgress,
   );
   try {
-    return await run(local.file);
+    return await runWorker(local.file, signal, limits, tooLarge, onProgress);
   } finally {
     // OPFS の削除完了は、検出結果をサーバーに保存する条件にしない。
     local.remove();
@@ -73,7 +62,6 @@ function runWorker(
   signal: AbortSignal,
   limits: VadLimits,
   tooLarge: string,
-  normalizeVolume: boolean,
   onProgress?: (message: string) => void,
 ): Promise<VadOutput> {
   signal.throwIfAborted();
@@ -161,7 +149,6 @@ function runWorker(
         file,
         maxDurationMs: limits.max_source_duration_ms,
         maxSegments: limits.max_segments,
-        normalizeVolume,
       };
       worker.postMessage(request);
     } catch {

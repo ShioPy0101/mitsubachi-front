@@ -1753,7 +1753,6 @@ describe("DrivePage drag and drop upload", () => {
             mode: null,
             model: null,
             routing: false,
-            normalize_volume: true,
             folder_mode: "original",
           },
           undefined,
@@ -1834,7 +1833,6 @@ describe("DrivePage drag and drop upload", () => {
           mode: null,
           model: null,
           routing: false,
-          normalize_volume: true,
           folder_mode: "original",
         },
         undefined,
@@ -1936,21 +1934,7 @@ describe("DrivePage drag and drop upload", () => {
       expect(box("素材の内容を解析する")).toBeChecked();
       expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
       fireEvent.click(split);
-      expect(within(menu).getAllByRole("checkbox")).toHaveLength(3);
-      // 音声処理は保存形式とAI処理の間にあり、既定で有効。どちらの選択にもよらず変えられ、保存される。
-      expect(
-        Array.from(menu.querySelectorAll("legend"), (legend) => legend.textContent),
-      ).toEqual(["保存形式", "音声処理", "AI処理"]);
-      const volume = box("音量を自動調整する");
-      expect(volume).toBeChecked();
-      expect(volume).not.toHaveAccessibleDescription();
-      fireEvent.click(volume);
-      expect(localStorage.getItem(settingsKey)).toContain('"normalizeVolume":false');
-      fireEvent.click(box("素材の内容を解析する"));
-      expect(box("音量を自動調整する")).toBeEnabled();
-      fireEvent.click(box("素材の内容を解析する"));
-      fireEvent.click(box("音量を自動調整する"));
-      expect(localStorage.getItem(settingsKey)).toContain('"normalizeVolume":true');
+      expect(within(menu).getAllByRole("checkbox")).toHaveLength(2);
       expect(split).not.toHaveAccessibleDescription();
       expect(
         within(menu).queryByText(
@@ -2105,7 +2089,6 @@ describe("DrivePage drag and drop upload", () => {
             mode: "standard",
             model: "small",
             routing: false,
-            normalize_volume: true,
             folder_mode: "original",
             keep_names: true,
           },
@@ -2192,7 +2175,6 @@ describe("DrivePage drag and drop upload", () => {
         mode: "server",
         model: "auto",
         routing: false,
-        normalize_volume: true,
         folder_mode: folderMode,
         ...(namingOnly ? { naming_only: true } : {}),
         ...(rename ? {} : { keep_names: true }),
@@ -2248,7 +2230,6 @@ describe("DrivePage drag and drop upload", () => {
           mode: "server",
           model: "auto",
           routing: false,
-          normalize_volume: true,
           folder_mode: "none",
           naming_only: true,
           keep_names: true,
@@ -2286,7 +2267,6 @@ describe("DrivePage drag and drop upload", () => {
       mode: "server",
       model: "auto",
       routing: false,
-      normalize_volume: true,
       folder_mode: "none",
       naming_only: true,
       keep_names: true,
@@ -2596,7 +2576,6 @@ describe("DrivePage drag and drop upload", () => {
           mode: null,
           model: null,
           routing: false,
-          normalize_volume: true,
           folder_mode: "original",
         },
         expect.any(String),
@@ -2621,7 +2600,6 @@ describe("DrivePage drag and drop upload", () => {
       expect.any(AbortSignal),
       expect.any(Function),
       expect.objectContaining({ max_source_bytes: expect.any(Number) as unknown }),
-      false,
     );
     expect(screen.getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
       "href",
