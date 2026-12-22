@@ -338,11 +338,12 @@ export function AudioTranscriptPanel({
           )}
           {visibleSentences.length > 0 && (
             <>
-              <h4>文章区間</h4>
+              <h4 className="audio-transcript-sticky">文章区間</h4>
               <ul className="audio-transcript-list audio-transcript-sentences">
                 {visibleSentences.map((entry) => (
                   <li
                     key={entry.id}
+                    data-selected={sentence?.id === entry.id}
                     data-playing={entry.source_ranges.some(
                       ([start, end]) => timeMs >= start && timeMs < end,
                     )}

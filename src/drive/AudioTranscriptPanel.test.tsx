@@ -351,7 +351,15 @@ it("文章区間の本文をその場で直し、履歴の差分からAIの出�
       </QueryClientProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: /次は新得です。/ }));
-    fireEvent.click(screen.getByRole("button", { name: "本文を修正" }));
+    const editMode = screen.getByRole("button", { name: "本文を修正" });
+    fireEvent.click(editMode);
+    // 選んだ文章区間の枠の中で、本文の修正と修正履歴を切り替える。
+    expect(editMode).toHaveAttribute("aria-pressed", "true");
+    expect(editMode.closest("li")).toHaveAttribute("data-selected", "true");
+    expect(screen.getByRole("button", { name: "修正履歴" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     const editor = screen.getByRole("textbox", { name: "文章区間の本文" });
     fireEvent.change(editor, { target: { value: "次は新得に停まります。" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
@@ -383,6 +391,12 @@ it("文章区間の本文をその場で直し、履歴の差分からAIの出�
     expect(without("DEL")).toBe("次は新得に停まります。");
     expect(without("INS")).toBe("次は新得です。");
     expect(within(list).getByText(/山田/)).toBeVisible();
+    // 現在の版には戻すボタンを出さず、AI の初期出力は人の修正と分けて示す。
+    const [latest, original] = within(list).getAllByRole("listitem");
+    expect(within(latest).getByText("現在の版")).toBeVisible();
+    expect(within(latest).queryByRole("button", { name: "この版に戻す" })).toBeNull();
+    expect(original).toHaveAttribute("data-origin", "ai");
+    expect(within(original).getByText("AIの初期出力")).toBeVisible();
     fireEvent.click(within(list).getByRole("button", { name: "この版に戻す" }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(

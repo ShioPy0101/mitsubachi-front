@@ -53,17 +53,61 @@ export function SentenceRevisions({
     }
   };
 
+  const restoreButton = (number: number, head: number) =>
+    number !== head && (
+      <div className="audio-transcript-history-actions">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={saving}
+          onClick={() => void save({ restore: number }, head)}
+        >
+          この版に戻す
+        </Button>
+      </div>
+    );
+
   return (
     <div className="audio-transcript-revisions">
-      {mode === "edit" ? (
-        <>
+      <div
+        className="audio-transcript-revision-modes"
+        role="group"
+        aria-label="本文の修正"
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={mode === "edit"}
+          onClick={() => {
+            if (mode === "edit") return setMode(undefined);
+            setDraft(text);
+            setError("");
+            setMode("edit");
+          }}
+        >
+          本文を修正
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={mode === "history"}
+          onClick={() => setMode(mode === "history" ? undefined : "history")}
+        >
+          修正履歴
+        </Button>
+      </div>
+      {mode === "edit" && (
+        <div className="audio-transcript-revision-editor">
           <textarea
             aria-label="文章区間の本文"
             value={draft}
-            rows={Math.min(8, Math.max(2, Math.ceil(draft.length / 40)))}
+            rows={Math.min(8, Math.max(3, Math.ceil(draft.length / 40)))}
             onChange={(event) => setDraft(event.currentTarget.value)}
           />
-          <div className="audio-file-preview-split-actions">
+          <div className="modal-actions">
+            <Button type="button" variant="ghost" onClick={() => setMode(undefined)}>
+              キャンセル
+            </Button>
             <Button
               type="button"
               loading={saving}
@@ -72,32 +116,7 @@ export function SentenceRevisions({
             >
               保存
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setMode(undefined)}>
-              キャンセル
-            </Button>
           </div>
-        </>
-      ) : (
-        <div className="audio-file-preview-split-actions">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              setDraft(text);
-              setError("");
-              setMode("edit");
-            }}
-          >
-            本文を修正
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            aria-expanded={mode === "history"}
-            onClick={() => setMode(mode === "history" ? undefined : "history")}
-          >
-            修正履歴
-          </Button>
         </div>
       )}
       {error && <p role="alert">{error}</p>}
@@ -109,13 +128,31 @@ export function SentenceRevisions({
             <ol className="audio-transcript-history" aria-label="修正履歴">
               {[...history.data.revisions].reverse().map((entry) => (
                 <li key={entry.number}>
-                  <span className="audio-transcript-time">
-                    {entry.number}. {entry.user?.name ?? "削除されたユーザー"}・
-                    {new Date(entry.created_at).toLocaleString("ja-JP")}
-                    {entry.restored_from !== null &&
-                      `（${entry.restored_from === 0 ? "AIの出力" : entry.restored_from}に戻す）`}
-                  </span>
-                  <p>
+                  <div className="audio-transcript-history-meta">
+                    <span className="audio-transcript-history-badge">
+                      第{entry.number}版
+                    </span>
+                    {entry.number === history.data.head && (
+                      <span
+                        className="audio-transcript-history-badge"
+                        data-current="true"
+                      >
+                        現在の版
+                      </span>
+                    )}
+                    <span>{entry.user?.name ?? "削除されたユーザー"}</span>
+                    <time dateTime={entry.created_at}>
+                      {new Date(entry.created_at).toLocaleString("ja-JP")}
+                    </time>
+                    {entry.restored_from !== null && (
+                      <span>
+                        {entry.restored_from === 0
+                          ? "AIの初期出力に戻した"
+                          : `第${entry.restored_from}版に戻した`}
+                      </span>
+                    )}
+                  </div>
+                  <p className="audio-transcript-diff">
                     {textDiff(revisionText(history.data, entry.parent), entry.text).map(
                       (part, index) =>
                         part.kind === "added" ? (
@@ -127,37 +164,25 @@ export function SentenceRevisions({
                         ),
                     )}
                   </p>
-                  {entry.number !== history.data.head && (
-                    <div className="audio-file-preview-split-actions">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={saving}
-                        onClick={() =>
-                          void save({ restore: entry.number }, history.data.head)
-                        }
-                      >
-                        この版に戻す
-                      </Button>
-                    </div>
-                  )}
+                  {restoreButton(entry.number, history.data.head)}
                 </li>
               ))}
-              <li>
-                <span className="audio-transcript-time">AIの出力</span>
-                <p>{history.data.original.text}</p>
-                {history.data.head !== 0 && (
-                  <div className="audio-file-preview-split-actions">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={saving}
-                      onClick={() => void save({ restore: 0 }, history.data.head)}
+              <li data-origin="ai">
+                <div className="audio-transcript-history-meta">
+                  <span className="audio-transcript-history-badge" data-origin="ai">
+                    AIの初期出力
+                  </span>
+                  {history.data.head === 0 && (
+                    <span
+                      className="audio-transcript-history-badge"
+                      data-current="true"
                     >
-                      この版に戻す
-                    </Button>
-                  </div>
-                )}
+                      現在の版
+                    </span>
+                  )}
+                </div>
+                <p className="audio-transcript-diff">{history.data.original.text}</p>
+                {restoreButton(0, history.data.head)}
               </li>
             </ol>
           )}
