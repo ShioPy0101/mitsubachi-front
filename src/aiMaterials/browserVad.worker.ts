@@ -24,7 +24,8 @@ class VadError extends Error {}
 
 type Track = NonNullable<Awaited<ReturnType<Input["getPrimaryAudioTrack"]>>>;
 
-// 音声を先頭から順にモノラルで読む。gap は前の標本との間の無音（標本数）、at は先頭の時刻（ms）。
+// 音声を先頭から順にモノラルで読む。gap は前の標本との間の無音（標本数）、at は先頭の時刻（ms）、
+// end はこの標本までで読み終えた標本数。読む側は for await で回し、途中で抜けても標本を閉じる。
 async function* monoSamples(track: Track, sampleRate: number, maxDurationMs: number) {
   let cursor = 0;
   for await (const sample of new AudioSampleSink(track).samples(0)) {
@@ -44,17 +45,14 @@ async function* monoSamples(track: Track, sampleRate: number, maxDurationMs: num
       if (end <= cursor) continue;
 
       const frameOffset = Math.max(0, cursor - start);
-      yield {
-        mono: readMonoSample(sample, frameOffset),
-        gap: Math.max(0, start - cursor),
-        at: (Math.max(cursor, start) * 1000) / sampleRate,
-      };
+      const gap = Math.max(0, start - cursor);
+      const at = (Math.max(cursor, start) * 1000) / sampleRate;
       cursor = end;
+      yield { mono: readMonoSample(sample, frameOffset), gap, at, end };
     } finally {
       sample.close();
     }
   }
-  return cursor;
 }
 
 // 録音全体を発話検出と同じ 16 kHz モノラルで読み、音量を揃える利得を決める。
@@ -143,14 +141,12 @@ async function detect({
       }
     }
     try {
-      const samples = monoSamples(track, sampleRate, maxDurationMs);
-      for (;;) {
-        const next = await samples.next();
-        if (next.done) {
-          cursor = next.value;
-          break;
-        }
-        const { mono, gap, at } = next.value;
+      for await (const { mono, gap, at, end } of monoSamples(
+        track,
+        sampleRate,
+        maxDurationMs,
+      )) {
+        cursor = end;
         // 波形は元ファイルのまま表示する。
         peaks.add(mono, at, sampleRate);
         if (gainDb) applyGain(mono, gainDb);
