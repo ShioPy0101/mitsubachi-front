@@ -5,7 +5,7 @@ import {
   BrowserTranscriptionSession,
   transcribeInBrowser,
 } from "./browserTranscription";
-import { RecognitionCompressor } from "./recognitionCompressor";
+import { prepareRecognitionAudio } from "./recognitionAudio";
 
 const pipeline = vi.hoisted(() =>
   vi.fn<
@@ -188,8 +188,9 @@ it.each([
   const terminated = await installWorker(() => Promise.resolve({}));
   const failures = [turboFailure, baseFailure, null];
   const disposals: ReturnType<typeof vi.fn>[] = [];
-  const compressed = new RecognitionCompressor(16_000).process(
+  const compressed = prepareRecognitionAudio(
     new Float32Array(16_000).fill(0.25),
+    16_000,
   );
   pipeline.mockImplementation(() => {
     const failure = failures.shift();
@@ -199,7 +200,7 @@ it.each([
     return Promise.resolve(
       Object.assign(
         (samples: Float32Array) => {
-          // 再試行でも、一度だけ圧縮した同じ音声を受け取る。
+          // 再試行でも、一度だけ前処理した同じ音声を受け取る。
           expect(samples).toEqual(compressed);
           if (failure === "run") return Promise.reject(new Error("device lost"));
           if (failure === "corrupt") {
@@ -391,11 +392,11 @@ it("rejects an unreadable worker message without waiting for the watchdog", asyn
 it("命名のみの区間は端末に保存した元ファイルの範囲だけを読み、元ファイルの版を返す", async () => {
   await installWorker(undefined);
   const recognize = vi.fn((samples: Float32Array) => {
-    // 元ファイルの範囲を圧縮して文字起こしする（-6 dBFS の音は落ち着くと -12 dBFS）。
+    // 元ファイルの範囲を前処理して文字起こしする（-6 dBFS の一定の音は圧縮で -3 dBFS、ピークをそろえて -1 dBFS）。
     expect(samples).toEqual(
-      new RecognitionCompressor(16_000).process(new Float32Array(8_000).fill(0.5)),
+      prepareRecognitionAudio(new Float32Array(8_000).fill(0.5), 16_000),
     );
-    expect(samples[7_999]).toBeCloseTo(0.2506, 3);
+    expect(samples[7_999]).toBeCloseTo(0.8913, 3);
     return Promise.resolve(output);
   });
   pipeline.mockResolvedValue(Object.assign(recognize, { dispose: vi.fn() }));
@@ -421,11 +422,11 @@ it("命名のみの区間は端末に保存した元ファイルの範囲だけ�
   expect(result).toMatchObject({ duration_ms: 500, source_sha256: "ab".repeat(32) });
 });
 
-it("分割済み音声も圧縮した音声で文字起こしする（ファイルは変えない）", async () => {
+it("分割済み音声も前処理した音声で文字起こしする（ファイルは変えない）", async () => {
   await installWorker(undefined);
   const recognize = vi.fn((samples: Float32Array) => {
     expect(samples).toEqual(
-      new RecognitionCompressor(16_000).process(new Float32Array(16_000).fill(0.25)),
+      prepareRecognitionAudio(new Float32Array(16_000).fill(0.25), 16_000),
     );
     return Promise.resolve(output);
   });

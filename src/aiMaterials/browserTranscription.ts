@@ -1,6 +1,6 @@
 import type { AudioMode, AudioModel } from "./audioRunSettings";
 import { browserSampleRate, decodeBrowserAudio } from "./browserAudio";
-import { RecognitionCompressor } from "./recognitionCompressor";
+import { prepareRecognitionAudio } from "./recognitionAudio";
 import { decodeSourceRange } from "./sourceRange";
 
 // 素材ファイルの上限（5分）と同じ長さまでを端末で文字起こしする。
@@ -131,8 +131,8 @@ export async function transcribeInBrowser(
       failure,
     );
   });
-  // 文字起こしは圧縮した音声で行う（素材ファイル・元ファイルは変えない）。
-  new RecognitionCompressor(browserSampleRate).process(samples);
+  // 文字起こしは認識用に前処理した音声で行う（素材ファイル・元ファイルは変えない）。
+  prepareRecognitionAudio(samples, browserSampleRate);
   const result = await recognize(samples, language, signal, progress, trace, settings);
   return {
     schema_version: 1,
