@@ -4874,3 +4874,10 @@ tr.dragging-row .drive-item-info-action {
 .audio-download-form .modal-actions {
   margin-top: 0;
 }
+/* 波形の表示倍率・文章のアイコンは、使えないときも枠や背景を付けず薄くするだけにする */
+.audio-file-preview-zoom .icon-button:disabled,
+.audio-transcript-sentence-tools .icon-button:disabled {
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.45;
+}
