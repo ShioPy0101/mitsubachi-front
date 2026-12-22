@@ -366,7 +366,8 @@ export function AudioTranscriptPanel({
                     </button>
                     {sentence?.id === entry.id && (
                       <SentenceRevisions
-                        key={`${entry.id}:${entry.revision ?? 0}`}
+                        // 保存後に一覧を読み直しても、開いている修正履歴を閉じない。
+                        key={entry.id}
                         path={revisionsPath(path, run.id, entry.id)}
                         text={entry.text}
                         revision={entry.revision ?? 0}
