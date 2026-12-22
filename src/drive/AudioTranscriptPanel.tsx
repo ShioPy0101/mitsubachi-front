@@ -1,14 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiRequest, apiUrl } from "../api/client";
+import { Download } from "lucide-react";
 import { Button } from "../components/Button";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
+import { AudioDownloadDialog, type DownloadRequest } from "./AudioDownloadDialog";
 import {
   paddedDuration,
   transcriptPath,
   type MaterialSelection,
 } from "./materialSelection";
-import { SentenceRevisions } from "./SentenceRevisions";
+import { SentenceRow } from "./SentenceRevisions";
 import { revisionsPath } from "./transcriptRevisions";
 
 export type TranscriptSpan = {
@@ -71,6 +73,8 @@ export function AudioTranscriptPanel({
   const [page, setPage] = useState(1);
   const [material, setMaterial] = useState<Material>();
   const [sentence, setSentence] = useState<TranscriptSpan>();
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  // ダウンロードの前後の余白（秒）。設定はダイアログで変え、合計時間はボタンの横にも出す。
   const [before, setBefore] = useState(1);
   const [after, setAfter] = useState(1);
   const [exporting, setExporting] = useState(false);
@@ -139,6 +143,7 @@ export function AudioTranscriptPanel({
       document.body.append(link);
       link.click();
       link.remove();
+      setDownloadOpen(false);
     } catch (err) {
       setExportError(
         err instanceof Error ? err.message : "ダウンロードを準備できませんでした。",
@@ -147,6 +152,8 @@ export function AudioTranscriptPanel({
       setExporting(false);
     }
   };
+  // 素材の一覧から選べるとき（元音声の確認情報がある）だけ、チェックした素材をダウンロードできる。
+  const materialsAvailable = run.source_verified && !!ranges && ranges.length > 0;
   const paddingValid = [before, after].every(
     (seconds) => Number.isFinite(seconds) && seconds >= 0 && seconds <= 30,
   );
@@ -156,24 +163,34 @@ export function AudioTranscriptPanel({
     Math.round(after * 1000),
     run.duration_ms ?? 0,
   );
-  const pageControls = (
-    <div className="audio-file-preview-split-actions">
+  const startDownload = (request: DownloadRequest) => {
+    if (request.target === "materials")
+      void download(
+        chosen,
+        "materials",
+        Math.round(before * 1000),
+        Math.round(after * 1000),
+      );
+    else if (active) void download([active], sentence ? "sentences" : "materials");
+  };
+  const pageControls = (data?.next_page || page > 1) && (
+    <div className="audio-transcript-pages">
       {page > 1 && (
         <Button type="button" variant="secondary" onClick={() => setPage(page - 1)}>
-          前の区間
+          前の素材を表示
         </Button>
       )}
       {data?.next_page && (
         <Button type="button" variant="secondary" onClick={() => setPage(page + 1)}>
-          次の区間
+          続きの素材を表示
         </Button>
       )}
     </div>
   );
   return (
-    <section className="audio-transcript-panel" aria-label="音声解析結果">
-      <div className="audio-file-preview-split-actions">
-        <strong>音声解析結果</strong>
+    <section className="audio-transcript-panel" aria-label="解析結果">
+      <div className="audio-transcript-header">
+        <h3>解析結果</h3>
         {runs.data && runs.data.data.length > 1 && (
           <label>
             認識履歴{" "}
@@ -193,84 +210,26 @@ export function AudioTranscriptPanel({
             </select>
           </label>
         )}
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!active?.downloadable || exporting}
-          onClick={() =>
-            active && void download([active], sentence ? "sentences" : "materials")
-          }
-        >
-          選択区間をダウンロード
-        </Button>
-        {run.source_verified && ranges && ranges.length > 0 && (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() =>
-                selection?.setSelected(
-                  ranges.map(({ id }) => id),
-                  true,
-                )
-              }
-            >
-              全選択
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() =>
-                selection?.setSelected(
-                  ranges.map(({ id }) => id),
-                  false,
-                )
-              }
-            >
-              全解除
-            </Button>
-            <label>
-              前の余白（秒）{" "}
-              <input
-                type="number"
-                min={0}
-                max={30}
-                step={0.1}
-                value={before}
-                onChange={(event) => setBefore(event.currentTarget.valueAsNumber)}
-              />
-            </label>
-            <label>
-              後の余白（秒）{" "}
-              <input
-                type="number"
-                min={0}
-                max={30}
-                step={0.1}
-                value={after}
-                onChange={(event) => setAfter(event.currentTarget.valueAsNumber)}
-              />
-            </label>
-            <Button
-              type="button"
-              disabled={!chosen.length || !paddingValid || exporting}
-              onClick={() =>
-                void download(
-                  chosen,
-                  "materials",
-                  Math.round(before * 1000),
-                  Math.round(after * 1000),
-                )
-              }
-            >
-              素材区間をダウンロード
-            </Button>
-            <span>
-              {chosen.length}/{ranges.length}区間・合計{" "}
+        <div className="audio-transcript-download">
+          {materialsAvailable && (
+            <span className="audio-transcript-download-summary" aria-live="polite">
+              {chosen.length}/{ranges.length}件・合計{" "}
               {paddingValid ? formatAudioTime(total, 1) : "—"}
             </span>
-          </>
-        )}
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!(materialsAvailable && chosen.length) && !active?.downloadable}
+            onClick={() => {
+              setExportError("");
+              setDownloadOpen(true);
+            }}
+          >
+            <Download size={16} aria-hidden="true" />
+            ダウンロード
+          </Button>
+        </div>
       </div>
       {run.needs_retranscription && (
         <p role="status">一部の時刻情報または元音声の確認情報がありません。</p>
@@ -279,15 +238,50 @@ export function AudioTranscriptPanel({
       {rows.isError && <p role="alert">解析結果を取得できませんでした。</p>}
       <div className="audio-transcript-layout">
         <div className="audio-transcript-sidebar">
-          <Button
-            type="button"
-            variant="ghost"
-            aria-pressed={!material && !sentence}
-            onClick={() => select()}
-          >
-            音声全体
-          </Button>
-          <ul className="audio-transcript-list" aria-label="素材区間">
+          <div className="audio-transcript-sidebar-header">
+            <Button
+              type="button"
+              variant="ghost"
+              aria-pressed={!material && !sentence}
+              title="録音全体のサマリーと文字起こしを表示"
+              onClick={() => select()}
+            >
+              素材一覧
+            </Button>
+            {materialsAvailable && (
+              <div
+                className="audio-transcript-bulk"
+                role="group"
+                aria-label="素材の選択"
+              >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    selection?.setSelected(
+                      ranges.map(({ id }) => id),
+                      true,
+                    )
+                  }
+                >
+                  全選択
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    selection?.setSelected(
+                      ranges.map(({ id }) => id),
+                      false,
+                    )
+                  }
+                >
+                  全解除
+                </Button>
+              </div>
+            )}
+          </div>
+          <ul className="audio-transcript-list" aria-label="素材">
             {data?.materials.map((entry) => (
               <li
                 key={entry.id}
@@ -296,7 +290,7 @@ export function AudioTranscriptPanel({
                 {selection?.ranges && (
                   <input
                     type="checkbox"
-                    aria-label={`${formatAudioTime(entry.start_ms, 1)}からの素材区間をダウンロードする`}
+                    aria-label={`${formatAudioTime(entry.start_ms, 1)}からの素材をダウンロードする`}
                     checked={entry.downloadable && selection.isSelected(entry.id)}
                     disabled={!entry.downloadable}
                     onChange={(event) =>
@@ -322,75 +316,72 @@ export function AudioTranscriptPanel({
           {pageControls}
         </div>
         <div className="audio-transcript-content">
-          <h4>{material ? "素材区間のサマリー" : "全体サマリー"}</h4>
-          <p>
-            {(material ? material.summary : data?.summary) ||
-              "サマリーは保存されていません。"}
-          </p>
-          {visibleSentences.length === 0 && (
-            // 文章区間の無い結果（語の時刻を持たない以前の解析）だけ、本文をここに出す。
-            <>
-              <h4>文字起こし</h4>
-              <p className="audio-transcript-text">
-                {material?.text || data?.transcription || "文字起こしはありません。"}
-              </p>
-            </>
+          <section className="audio-transcript-summary" aria-label="サマリー">
+            <h4>{material ? "素材のサマリー" : "全体サマリー"}</h4>
+            <p>
+              {(material ? material.summary : data?.summary) ||
+                "サマリーは保存されていません。"}
+            </p>
+          </section>
+          <h4 className="audio-transcript-sticky">文字起こし</h4>
+          {visibleSentences.length === 0 ? (
+            // 文章の区切りが無い結果（語の時刻を持たない以前の解析）は、本文をそのまま出す。
+            <p className="audio-transcript-text">
+              {material?.text || data?.transcription || "文字起こしはありません。"}
+            </p>
+          ) : (
+            <ul className="audio-transcript-sentences" aria-label="文字起こし">
+              {visibleSentences.map((entry) => (
+                <SentenceRow
+                  // 保存後に一覧を読み直しても、開いている編集・編集履歴を閉じない。
+                  key={entry.id}
+                  entry={entry}
+                  path={revisionsPath(path, run.id, entry.id)}
+                  selected={sentence?.id === entry.id}
+                  playing={entry.source_ranges.some(
+                    ([start, end]) => timeMs >= start && timeMs < end,
+                  )}
+                  selectable={run.source_verified}
+                  onSelect={() => {
+                    setSentence(entry);
+                    onSelect(entry);
+                  }}
+                  onSaved={() => {
+                    void client.invalidateQueries({ queryKey: [path, actor, run.id] });
+                  }}
+                />
+              ))}
+            </ul>
           )}
-          {visibleSentences.length > 0 && (
-            <>
-              <h4 className="audio-transcript-sticky">文章区間</h4>
-              <ul className="audio-transcript-list audio-transcript-sentences">
-                {visibleSentences.map((entry) => (
-                  <li
-                    key={entry.id}
-                    data-selected={sentence?.id === entry.id}
-                    data-playing={entry.source_ranges.some(
-                      ([start, end]) => timeMs >= start && timeMs < end,
-                    )}
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={sentence?.id === entry.id}
-                      disabled={!run.source_verified}
-                      onClick={() => {
-                        setSentence(entry);
-                        onSelect(entry);
-                      }}
-                    >
-                      <span className="audio-transcript-time">
-                        {formatAudioTime(entry.start_ms, 1)} –{" "}
-                        {formatAudioTime(entry.end_ms, 1)}
-                        {!!entry.revision && "・修正済み"}
-                      </span>
-                      <span>{entry.text}</span>
-                    </button>
-                    {sentence?.id === entry.id && (
-                      <SentenceRevisions
-                        // 保存後に一覧を読み直しても、開いている修正履歴を閉じない。
-                        key={entry.id}
-                        path={revisionsPath(path, run.id, entry.id)}
-                        text={entry.text}
-                        revision={entry.revision ?? 0}
-                        onSaved={() => {
-                          void client.invalidateQueries({
-                            queryKey: [path, actor, run.id],
-                          });
-                        }}
-                      />
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {material && (
-                <Button type="button" variant="ghost" onClick={() => select(material)}>
-                  素材区間全体を選択
-                </Button>
-              )}
-            </>
+          {material && visibleSentences.length > 0 && (
+            <Button type="button" variant="ghost" onClick={() => select(material)}>
+              素材全体を選択
+            </Button>
           )}
-          {exportError && <p role="alert">{exportError}</p>}
         </div>
       </div>
+      <AudioDownloadDialog
+        open={downloadOpen}
+        chosen={materialsAvailable ? chosen : undefined}
+        total={paddingValid ? formatAudioTime(total, 1) : "—"}
+        before={before}
+        after={after}
+        paddingValid={paddingValid}
+        onPaddingChange={(nextBefore, nextAfter) => {
+          setBefore(nextBefore);
+          setAfter(nextAfter);
+        }}
+        active={
+          active?.downloadable
+            ? { ...active, label: sentence ? "文章" : "素材" }
+            : undefined
+        }
+        autoVolume={gainDb !== 0}
+        exporting={exporting}
+        error={exportError}
+        onClose={() => setDownloadOpen(false)}
+        onDownload={startDownload}
+      />
     </section>
   );
 }

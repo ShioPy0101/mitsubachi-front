@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import "../aiMaterials/audioOrganizing.css";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { AudioWaveformTrack } from "../aiMaterials/AudioWaveformTrack";
 import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform";
-import type { AudioWaveform } from "../aiMaterials/waveformPeaks";
+import { waveformDisplayGain, type AudioWaveform } from "../aiMaterials/waveformPeaks";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
+import { IconButton } from "../components/IconButton";
 import {
   driveKeys,
   fetchAudioSplitRelations,
@@ -193,6 +195,10 @@ export function AudioFilePreview({
   // ダウンロードにも同じ倍率を掛ける（音声全体の最大振幅から求めた 1 つの値。最大振幅が目標より大きければ負）。
   const exportGainDb = gain !== 1 ? Math.round(2000 * Math.log10(gain)) / 100 : 0;
   const connectPlaybackGain = usePlaybackGain(player, gain);
+  const displayGain = useMemo(
+    () => waveformDisplayGain(shownWaveform),
+    [shownWaveform],
+  );
   const toggleAutoVolume = (enabled: boolean) => {
     // ユーザー操作の中で Web Audio につなぐ（自動再生の制限で無音にならないように）。
     if (enabled && !connectPlaybackGain()) {
@@ -268,7 +274,8 @@ export function AudioFilePreview({
             viewStartMs={viewStart}
             viewEndMs={viewEnd}
             cursorMs={time * 1000}
-            gain={gain}
+            // 表示用の正規化（再生音量の自動調整とは別。再生・ダウンロードの音は変えない）。
+            gain={displayGain}
             intervals={[
               ...(time > 0
                 ? [{ start: 0, end: time * 1000, state: "done" as const }]
@@ -368,8 +375,8 @@ export function AudioFilePreview({
         onTimeUpdate={(event) => updateTime(event.currentTarget)}
         onSeeked={(event) => setTime(event.currentTarget.currentTime)}
       />
-      <div className="audio-file-preview-volume">
-        <label>
+      <div className="audio-file-preview-toolbar">
+        <label className="audio-file-preview-switch">
           <input
             type="checkbox"
             role="switch"
@@ -379,41 +386,38 @@ export function AudioFilePreview({
           />
           音量を自動調整
         </label>
+        {autoVolumeFailed && (
+          <span role="status">このブラウザでは音量を自動調整できません。</span>
+        )}
         {duration > 0 && (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={!view}
-              onClick={() => setView(zoomView(view, fullMs, 2))}
-            >
-              縮小
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={viewEnd - viewStart <= Math.min(minimumViewMs, fullMs)}
-              onClick={() => setView(zoomView(view, fullMs, 0.5, time * 1000))}
-            >
-              拡大
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={!view}
-              onClick={() => setView(undefined)}
-            >
-              全体を表示
-            </Button>
+          <div className="audio-file-preview-zoom" role="group" aria-label="波形の表示">
             {view && (
               <span>
                 {formatAudioTime(view.start, 0)}–{formatAudioTime(view.end, 0)} を表示中
               </span>
             )}
-          </>
-        )}
-        {autoVolumeFailed && (
-          <span role="status">このブラウザでは音量を自動調整できません。</span>
+            <IconButton
+              label="縮小"
+              disabled={!view}
+              onClick={() => setView(zoomView(view, fullMs, 2))}
+            >
+              <ZoomOut size={18} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              label="拡大"
+              disabled={viewEnd - viewStart <= Math.min(minimumViewMs, fullMs)}
+              onClick={() => setView(zoomView(view, fullMs, 0.5, time * 1000))}
+            >
+              <ZoomIn size={18} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              label="全体を表示"
+              disabled={!view}
+              onClick={() => setView(undefined)}
+            >
+              <Maximize2 size={18} aria-hidden="true" />
+            </IconButton>
+          </div>
         )}
       </div>
       <AudioTranscriptPanel

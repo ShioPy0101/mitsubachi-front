@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -57,6 +57,15 @@ beforeEach(() => {
   pauseAudio.mockClear();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(pauseAudio);
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  HTMLDialogElement.prototype.showModal = vi.fn(function showModal(
+    this: HTMLDialogElement,
+  ) {
+    this.open = true;
+  });
+  HTMLDialogElement.prototype.close = vi.fn(function close(this: HTMLDialogElement) {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  });
 });
 
 it("synchronizes the selected split with the overlay and plays only its interval", async () => {
@@ -171,7 +180,7 @@ class FakeAudioContext {
 const peaksPath = () =>
   document.querySelector("defs path")?.getAttribute("d") ?? "missing waveform";
 
-it("normalizes the playback volume and the waveform by the whole file's peak while it plays", async () => {
+it("normalizes the playback volume by the whole file's peak, and the waveform for display only", async () => {
   FakeAudioContext.instances = [];
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.mocked(loadAudioWaveform).mockResolvedValue({
@@ -183,9 +192,10 @@ it("normalizes the playback volume and the waveform by the whole file's peak whi
   expect(audio.crossOrigin).toBe("use-credentials");
   const toggle = await screen.findByRole("switch", { name: "音量を自動調整" });
   await vi.waitFor(() => expect(toggle).toBeEnabled());
-  // 切り替えるまでは Web Audio につながず、波形も元のまま（最大 0.1 は高さの 1 割）。
+  // 切り替えるまでは Web Audio につながない。波形は表示用に正規化し、小さい音（最大 0.1）でも高さの約 9 割で描く。
   expect(FakeAudioContext.instances).toHaveLength(0);
-  expect(peaksPath()).toContain("M750.69 25.50V30.50");
+  const normalized = peaksPath();
+  expect(normalized).toContain("M750.69 5.63V50.37");
   audio.currentTime = 80;
   fireEvent.timeUpdate(audio);
   pauseAudio.mockClear();
@@ -195,14 +205,14 @@ it("normalizes the playback volume and the waveform by the whole file's peak whi
   const [context] = FakeAudioContext.instances;
   expect(context.sources).toEqual([audio]);
   expect(context.gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(gain, 3, 0.005);
-  // 波形にも同じ倍率：最大 0.1 は -1 dBFS（0.891）の高さになる。
-  expect(peaksPath()).toContain("M750.69 5.72V50.28");
+  // 波形の表示倍率は再生音量と独立していて、切り替えても変わらない。
+  expect(peaksPath()).toBe(normalized);
   expect(audio.currentTime).toBe(80);
   expect(pauseAudio).not.toHaveBeenCalled();
 
   fireEvent.click(toggle);
   expect(context.gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 3, 0.005);
-  expect(peaksPath()).toContain("M750.69 25.50V30.50");
+  expect(peaksPath()).toBe(normalized);
   expect(audio.currentTime).toBe(80);
   expect(pauseAudio).not.toHaveBeenCalled();
   expect(FakeAudioContext.instances).toHaveLength(1);
@@ -250,7 +260,7 @@ it("draws the part read so far and offers the toggle only after the whole file i
   expect(screen.getByRole("switch", { name: "音量を自動調整" })).toBeDisabled();
   // 読んだ 30 秒（全体の 4 分の 1）だけ描く。
   const path = peaksPath() ?? "";
-  expect(path).toContain("M0.69 15.50V40.50");
+  expect(path).toContain("M0.69 5.54V50.46");
   expect(path).not.toContain("M250.69");
   finish({
     durationMs: 120_000,
@@ -260,7 +270,7 @@ it("draws the part read so far and offers the toggle only after the whole file i
   await vi.waitFor(() =>
     expect(screen.getByRole("switch", { name: "音量を自動調整" })).toBeEnabled(),
   );
-  expect(peaksPath()).toContain("M999.31 15.50V40.50");
+  expect(peaksPath()).toContain("M999.31 5.54V50.46");
 });
 
 it("zooms and scrolls the waveform, keeps the download selection, and downloads even when the waveform fails", async () => {
@@ -311,7 +321,7 @@ it("zooms and scrolls the waveform, keeps the download selection, and downloads 
   expect(band).toHaveAttribute("data-selected", "true");
   fireEvent.click(band);
   const box = screen.getByRole("checkbox", {
-    name: "0:50.0からの素材区間をダウンロードする",
+    name: "0:50.0からの素材をダウンロードする",
   });
   expect(box).not.toBeChecked();
   expect(band).toHaveAttribute("data-selected", "false");
@@ -358,7 +368,12 @@ it("zooms and scrolls the waveform, keeps the download selection, and downloads 
   expect(screen.queryByText(/を表示中/)).toBeNull();
   expect([seekBar.min, seekBar.max]).toEqual(["0", "120"]);
 
-  fireEvent.click(screen.getByRole("button", { name: "素材区間をダウンロード" }));
+  fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "ダウンロード" })).getByRole("button", {
+      name: "ダウンロード",
+    }),
+  );
   await vi.waitFor(() =>
     expect(request).toHaveBeenCalledWith(
       expect.stringMatching(/\/exports$/),
