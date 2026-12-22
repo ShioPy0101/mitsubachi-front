@@ -41,7 +41,7 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
     const sink = new AudioSampleSink(track);
     if (useSparse) {
       const durationMs = preview.durationMs;
-      const peaks = new Uint8Array(120);
+      const peaks = new Float32Array(120);
       const bucketMs = durationMs / peaks.length;
       const timestamps = Array.from(
         peaks,
@@ -54,14 +54,14 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
             let peak = 0;
             for (const value of readMonoSample(sample))
               peak = Math.max(peak, Math.abs(value));
-            peaks[index] = Math.round(Math.min(peak, 1) * 255);
+            peaks[index] = Math.min(peak, 1);
           }
         } finally {
           sample?.close();
         }
         index++;
       }
-      self.postMessage({ waveform: { durationMs, bucketMs, peaks } });
+      self.postMessage({ waveform: { durationMs, bucketMs, peaks, sampled: true } });
       return;
     }
     const peaks = new WaveformPeaks();

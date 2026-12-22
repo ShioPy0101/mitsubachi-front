@@ -27,11 +27,14 @@ export function AudioWaveformTrack({
   intervals,
   durationMs,
   cursorMs,
+  gain = 1,
 }: {
   waveform?: AudioWaveform;
   intervals: WaveformInterval[];
   durationMs: number;
   cursorMs?: number;
+  // 再生音量に掛けている倍率。波形の高さにも同じ倍率を掛ける。
+  gain?: number;
 }) {
   const id = useId();
   const x = (ms: number) => Math.max(0, Math.min(width, (ms / durationMs) * width));
@@ -41,11 +44,11 @@ export function AudioWaveformTrack({
         ? Array.from(waveform.peaks, (peak, index) => {
             const ms = Math.min((index + 0.5) * waveform.bucketMs, waveform.durationMs);
             const position = Math.min(width, (ms / durationMs) * width);
-            const amplitude = (peak / 255) * (middle - 3);
+            const amplitude = Math.min(peak * gain, 1) * (middle - 3);
             return `M${position.toFixed(2)} ${(middle - amplitude).toFixed(2)}V${(middle + amplitude).toFixed(2)}`;
           }).join(" ")
         : undefined,
-    [durationMs, waveform],
+    [durationMs, gain, waveform],
   );
   const cursor = cursorMs === undefined ? undefined : x(cursorMs) / 10;
   const ticks = timeTicks(durationMs);

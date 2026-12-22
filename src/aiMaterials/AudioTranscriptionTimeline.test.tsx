@@ -88,7 +88,7 @@ it.each(["browser", "cloud"] as const)(
     client.setQueryData(audioWaveformKey(13, 4), {
       durationMs: 20_000,
       bucketMs: 5_000,
-      peaks: Uint8Array.of(50, 10, 80, 0),
+      peaks: Float32Array.of(50, 10, 80, 0).map((peak) => peak / 255),
     });
     vi.mocked(fetchDriveAudioAnalyses).mockResolvedValue(result);
     const view = (currentJob: AudioJob, activeSegmentId?: number) => (
@@ -168,7 +168,7 @@ it("loads the original waveform during cloud processing before segments exist", 
   vi.mocked(loadAudioWaveform).mockResolvedValueOnce({
     durationMs: 20_000,
     bucketMs: 5_000,
-    peaks: Uint8Array.of(50, 10, 80, 0),
+    peaks: Float32Array.of(50, 10, 80, 0).map((peak) => peak / 255),
   });
   const job: AudioJob = {
     id: 4,
@@ -198,7 +198,7 @@ it("updates the cloud cursor from segment status even before the job summary cat
   client.setQueryData(audioWaveformKey(13, 4), {
     durationMs: 20_000,
     bucketMs: 5_000,
-    peaks: Uint8Array.of(50, 10, 80, 0),
+    peaks: Float32Array.of(50, 10, 80, 0).map((peak) => peak / 255),
   });
   const job: AudioJob = {
     id: 4,

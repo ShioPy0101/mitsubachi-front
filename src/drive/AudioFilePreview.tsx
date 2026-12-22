@@ -15,6 +15,7 @@ import {
 } from "./api";
 import { AudioTranscriptPanel, type TranscriptSpan } from "./AudioTranscriptPanel";
 import { audioPreviewLocation } from "./audioPreviewLocation";
+import { playbackGain, usePlaybackGain, waveformPeak } from "./playbackVolume";
 
 export function AudioFilePreview({
   organizationId,
@@ -75,6 +76,21 @@ export function AudioFilePreview({
     refetchOnWindowFocus: false,
   });
 
+  const [autoVolume, setAutoVolume] = useState(false);
+  const [autoVolumeFailed, setAutoVolumeFailed] = useState(false);
+  const peak = waveformPeak(waveform.data);
+  const gain = autoVolume && peak !== undefined ? playbackGain(peak) : 1;
+  const connectPlaybackGain = usePlaybackGain(player, gain);
+  const toggleAutoVolume = (enabled: boolean) => {
+    // ユーザー操作の中で Web Audio につなぐ（自動再生の制限で無音にならないように）。
+    if (enabled && !connectPlaybackGain()) {
+      setAutoVolumeFailed(true);
+      return;
+    }
+    setAutoVolumeFailed(false);
+    setAutoVolume(enabled);
+  };
+
   useEffect(() => {
     const audio = player.current;
     if (audio && audio.getAttribute("src") !== sourceUrl) audio.src = sourceUrl;
@@ -134,6 +150,7 @@ export function AudioFilePreview({
             waveform={waveform.data}
             durationMs={duration * 1000}
             cursorMs={time * 1000}
+            gain={gain}
             intervals={[
               ...(time > 0
                 ? [{ start: 0, end: time * 1000, state: "done" as const }]
@@ -188,6 +205,8 @@ export function AudioFilePreview({
         ref={player}
         className="preview-media"
         src={sourceUrl}
+        // 音量の自動調整で Web Audio に通すため、別オリジンの API でも資格情報付きの CORS で読む。
+        crossOrigin="use-credentials"
         controls
         preload="metadata"
         aria-label="音声プレイヤー"
@@ -196,6 +215,24 @@ export function AudioFilePreview({
         onTimeUpdate={(event) => updateTime(event.currentTarget)}
         onSeeked={(event) => setTime(event.currentTarget.currentTime)}
       />
+      <div className="audio-file-preview-volume">
+        <label>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={autoVolume}
+            disabled={peak === undefined}
+            onChange={(event) => toggleAutoVolume(event.currentTarget.checked)}
+          />
+          音量を自動調整
+        </label>
+        {waveform.data?.sampled && (
+          <span>大きいファイルでは、音声全体の音量を確認できないため使えません。</span>
+        )}
+        {autoVolumeFailed && (
+          <span role="status">このブラウザでは音量を自動調整できません。</span>
+        )}
+      </div>
       <AudioTranscriptPanel
         key={`${organizationId}:${item.id}`}
         organizationId={organizationId}

@@ -1,14 +1,17 @@
 import type { AudioSample } from "mediabunny";
 
+// peaks は区間ごとの振幅の最大値（0〜1 の線形値）。どの区間も実際の最大値なので、全体の最大は peaks の最大と一致する。
+// sampled は大きいファイルで一部の時刻だけを読んだ概形（全体の最大値ではない）。
 export type AudioWaveform = {
   durationMs: number;
   bucketMs: number;
-  peaks: Uint8Array;
+  peaks: Float32Array;
+  sampled?: boolean;
 };
 
 export class WaveformPeaks {
   private bucketMs = 10;
-  private readonly peaks = new Uint8Array(720);
+  private readonly peaks = new Float32Array(720);
 
   add(samples: Float32Array, startMs: number, sampleRate: number) {
     const endMs = startMs + (samples.length * 1000) / sampleRate;
@@ -26,10 +29,7 @@ export class WaveformPeaks {
       do {
         peak = Math.max(peak, Math.abs(samples[frame++]));
       } while (frame < stop);
-      this.peaks[index] = Math.max(
-        this.peaks[index],
-        Math.round(Math.min(peak, 1) * 255),
-      );
+      this.peaks[index] = Math.max(this.peaks[index], Math.min(peak, 1));
     }
   }
 

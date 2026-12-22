@@ -56,7 +56,7 @@ it("synchronizes the selected split with the overlay and plays only its interval
   vi.mocked(loadAudioWaveform).mockResolvedValue({
     durationMs: 120_000,
     bucketMs: 60_000,
-    peaks: new Uint8Array([80, 128]),
+    peaks: Float32Array.of(80, 128).map((peak) => peak / 255),
   });
   vi.mocked(fetchAudioSplitRelations).mockResolvedValue({
     source: null,
@@ -110,7 +110,7 @@ it("seeks the audio and reflects native playback progress on its waveform", asyn
   vi.mocked(loadAudioWaveform).mockResolvedValue({
     durationMs: 120_000,
     bucketMs: 60_000,
-    peaks: new Uint8Array([80, 128]),
+    peaks: Float32Array.of(80, 128).map((peak) => peak / 255),
   });
   const audio = openPreview();
   const slider = await screen.findByRole("slider", { name: "波形から再生位置を選択" });
@@ -133,4 +133,107 @@ it("preserves the native player when the waveform fails", async () => {
   ).toBeVisible();
   expect(audio.controls).toBe(true);
   expect(audio.getAttribute("src")).toContain("/drive_items/53/stream");
+});
+
+class FakeAudioContext {
+  static instances: FakeAudioContext[] = [];
+  state = "running";
+  currentTime = 3;
+  destination = {};
+  sources: HTMLMediaElement[] = [];
+  gain = {
+    gain: { cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn() },
+    connect: vi.fn((node: unknown) => node),
+  };
+  close = vi.fn(() => Promise.resolve());
+  resume = vi.fn(() => Promise.resolve());
+  constructor() {
+    FakeAudioContext.instances.push(this);
+  }
+  createGain() {
+    return this.gain;
+  }
+  createMediaElementSource(element: HTMLMediaElement) {
+    this.sources.push(element);
+    return { connect: (node: unknown) => node };
+  }
+}
+
+const peaksPath = () =>
+  document.querySelector("defs path")?.getAttribute("d") ?? "missing waveform";
+
+it("normalizes the playback volume and the waveform by the whole file's peak while it plays", async () => {
+  FakeAudioContext.instances = [];
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  vi.mocked(loadAudioWaveform).mockResolvedValue({
+    durationMs: 120_000,
+    bucketMs: 60_000,
+    peaks: Float32Array.of(0.05, 0.1),
+  });
+  const audio = openPreview();
+  expect(audio.crossOrigin).toBe("use-credentials");
+  const toggle = await screen.findByRole("switch", { name: "音量を自動調整" });
+  await vi.waitFor(() => expect(toggle).toBeEnabled());
+  // 切り替えるまでは Web Audio につながず、波形も元のまま（最大 0.1 は高さの 1 割）。
+  expect(FakeAudioContext.instances).toHaveLength(0);
+  expect(peaksPath()).toContain("M750.00 25.50V30.50");
+  audio.currentTime = 80;
+  fireEvent.timeUpdate(audio);
+  pauseAudio.mockClear();
+
+  fireEvent.click(toggle);
+  const gain = Math.pow(10, -1 / 20) / Math.fround(0.1);
+  const [context] = FakeAudioContext.instances;
+  expect(context.sources).toEqual([audio]);
+  expect(context.gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(gain, 3, 0.005);
+  // 波形にも同じ倍率：最大 0.1 は -1 dBFS（0.891）の高さになる。
+  expect(peaksPath()).toContain("M750.00 5.72V50.28");
+  expect(audio.currentTime).toBe(80);
+  expect(pauseAudio).not.toHaveBeenCalled();
+
+  fireEvent.click(toggle);
+  expect(context.gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 3, 0.005);
+  expect(peaksPath()).toContain("M750.00 25.50V30.50");
+  expect(audio.currentTime).toBe(80);
+  expect(pauseAudio).not.toHaveBeenCalled();
+  expect(FakeAudioContext.instances).toHaveLength(1);
+  vi.unstubAllGlobals();
+});
+
+it("leaves silence at its own volume", async () => {
+  FakeAudioContext.instances = [];
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  vi.mocked(loadAudioWaveform).mockResolvedValue({
+    durationMs: 120_000,
+    bucketMs: 60_000,
+    peaks: new Float32Array(2),
+  });
+  openPreview();
+  const toggle = await screen.findByRole("switch", { name: "音量を自動調整" });
+  await vi.waitFor(() => expect(toggle).toBeEnabled());
+  fireEvent.click(toggle);
+  expect(toggle).toBeChecked();
+  // 無音は倍率 1（GainNode の初期値のまま）で、音量も波形も変えない。
+  expect(FakeAudioContext.instances).toHaveLength(1);
+  expect(
+    FakeAudioContext.instances[0].gain.gain.setTargetAtTime,
+  ).not.toHaveBeenCalled();
+  expect(peaksPath()).toContain("M750.00 28.00V28.00");
+  vi.unstubAllGlobals();
+});
+
+it("does not offer the toggle when only part of a large file was read", async () => {
+  vi.mocked(loadAudioWaveform).mockResolvedValue({
+    durationMs: 120_000,
+    bucketMs: 1_000,
+    peaks: Float32Array.of(0.1),
+    sampled: true,
+  });
+  openPreview();
+  expect(
+    await screen.findByText(
+      "大きいファイルでは、音声全体の音量を確認できないため使えません。",
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("switch", { name: "音量を自動調整" })).toBeDisabled();
 });
