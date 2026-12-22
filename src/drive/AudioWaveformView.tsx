@@ -85,10 +85,15 @@ export function AudioWaveformView({
     const tick = (at: number) => {
       const raw = audio.currentTime * 1000;
       if (!reported || raw !== reported.ms) reported = { ms: raw, at };
-      const ms = Math.min(
+      const estimated = Math.min(
         raw + 250,
         Math.max(raw, reported.ms + (at - reported.at) * audio.playbackRate),
       );
+      // 補った位置より実際の位置が少し遅れて届いても、戻さない（シークで大きく戻ったときだけ戻す）。
+      const ms =
+        previous && estimated < previous.ms && estimated > previous.ms - 300
+          ? previous.ms
+          : estimated;
       setFrameMs(ms);
       const { full, view: current } = latest.current;
       if (
