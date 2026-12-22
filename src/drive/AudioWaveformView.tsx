@@ -80,8 +80,15 @@ export function AudioWaveformView({
     if (!audio) return;
     let frame = 0;
     let previous: { ms: number; at: number } | undefined;
+    // プレイヤーの currentTime は数十ミリ秒ごとにしか進まないので、進んでいない間は経過時間から補って滑らかにする。
+    let reported: { ms: number; at: number } | undefined;
     const tick = (at: number) => {
-      const ms = audio.currentTime * 1000;
+      const raw = audio.currentTime * 1000;
+      if (!reported || raw !== reported.ms) reported = { ms: raw, at };
+      const ms = Math.min(
+        raw + 250,
+        Math.max(raw, reported.ms + (at - reported.at) * audio.playbackRate),
+      );
       setFrameMs(ms);
       const { full, view: current } = latest.current;
       if (
@@ -112,6 +119,7 @@ export function AudioWaveformView({
       setPlaying(true);
       cancelAnimationFrame(frame);
       previous = undefined;
+      reported = undefined;
       frame = requestAnimationFrame(tick);
     };
     const stop = () => {

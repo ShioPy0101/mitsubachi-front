@@ -56,5 +56,10 @@ export function followView(
   if (ms < view.start || ms > view.end) return moveView(view, fullMs, target);
   const advanced = view.start + Math.max(0, ms - previousMs);
   const ease = 1 - Math.exp(-elapsedMs / 400);
-  return moveView(view, fullMs, advanced + (target - advanced) * ease);
+  // 戻らず（view.start 以上）、再生位置を 30% より左へ追い越さない（target 以下）。
+  const next = Math.max(
+    view.start,
+    Math.min(target, advanced + (target - advanced) * ease),
+  );
+  return moveView(view, fullMs, next);
 }
