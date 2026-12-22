@@ -422,6 +422,7 @@ export function useAudioOrganizing(
           ...(run.scope === "full" && run.rename !== true
             ? { keep_names: true as const }
             : {}),
+          normalize_volume: run.normalizeVolume !== false,
         };
         const submission = crypto.randomUUID();
         const submitted = await browserStep(
@@ -594,6 +595,7 @@ export function useAudioOrganizing(
             setDetecting(message);
           },
           { ...limits, ...job.split_limits },
+          job.processing_options?.normalize_volume === true,
         ),
     );
     await browserStep(signal, browserRequestTimeout, (stepSignal) =>
@@ -681,6 +683,7 @@ export function useAudioOrganizing(
                   sha256: source.sha256,
                   startMs: start_ms,
                   endMs: end_ms,
+                  gainDb: job.volume_gain_db ?? 0,
                 },
                 onAttempt: (method) => {
                   attempt = method;

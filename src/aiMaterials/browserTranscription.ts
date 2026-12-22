@@ -1,5 +1,6 @@
 import type { AudioMode, AudioModel } from "./audioRunSettings";
 import { decodeBrowserAudio } from "./browserAudio";
+import { applyGain } from "./loudness";
 import { decodeSourceRange } from "./sourceRange";
 
 // 素材ファイルの上限（5分）と同じ長さまでを端末で文字起こしする。
@@ -148,15 +149,18 @@ export type SourceRange = {
   sha256: string;
   startMs: number;
   endMs: number;
+  // 音量を揃えた録音の利得。分割した素材はこの利得で作ってあり、元ファイルの範囲にも同じ値を掛ける。
+  gainDb?: number;
 };
 
 async function readRange(
-  { file, sha256, startMs, endMs }: SourceRange,
+  { file, sha256, startMs, endMs, gainDb = 0 }: SourceRange,
   signal: AbortSignal,
 ) {
   if (endMs - startMs > maxRangeMs)
     throw new Error("ブラウザで文字起こしできる区間は5分までです。");
   const samples = await decodeSourceRange(file, startMs, endMs, signal);
+  applyGain(samples, gainDb);
   return { samples, durationMs: endMs - startMs, sha256 };
 }
 

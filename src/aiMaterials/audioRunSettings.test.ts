@@ -99,7 +99,9 @@ it("旧設定を安全に移行する", () => {
     rename: true,
     destination: "auto" as const,
   };
-  expect(normalizeAudioRunSettings(options, "available", legacy)).toMatchObject({
+  expect(
+    normalizeAudioRunSettings(options, "available", legacy as typeof initial),
+  ).toMatchObject({
     output: "split",
     rename: true,
     folderMode: "ai",
@@ -127,4 +129,32 @@ it("旧設定を安全に移行する", () => {
       rename: false,
     }),
   ).toMatchObject({ folderMode: "original", rename: false });
+});
+
+it("音量の自動調整は既定で有効、以前の保存値にも有効を補い、保存形式・AI処理と独立に保つ", () => {
+  const initial = normalizeAudioRunSettings(options, "available");
+  expect(initial.normalizeVolume).toBe(true);
+  // 以前の保存値（項目が無い）。
+  const legacy: Partial<typeof initial> = { ...initial };
+  delete legacy.normalizeVolume;
+  expect(
+    normalizeAudioRunSettings(options, "available", legacy as typeof initial)
+      .normalizeVolume,
+  ).toBe(true);
+  const off = { ...initial, normalizeVolume: false };
+  for (const changed of [
+    off,
+    { ...off, output: "split" as const },
+    { ...off, scope: "split" as const, mode: null, model: null },
+  ]) {
+    expect(
+      normalizeAudioRunSettings(options, "available", changed).normalizeVolume,
+    ).toBe(false);
+  }
+  // 素材解析を使えない組織でも指定できる。
+  const noAnalysis = { transcription: "none", gemini: false } as typeof options;
+  expect(normalizeAudioRunSettings(noAnalysis, "unavailable", off)).toMatchObject({
+    scope: "split",
+    normalizeVolume: false,
+  });
 });

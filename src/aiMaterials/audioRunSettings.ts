@@ -12,6 +12,8 @@ const storedSettings = z.object({
   output: audioOutput.optional(),
   // 内容に合わせて名前を変更するか。未指定は変更しない。
   rename: z.boolean().optional(),
+  // 音量を自動調整するか。保存形式・AI処理と独立。未指定（以前の保存値）は調整する。
+  normalizeVolume: z.boolean().optional(),
   folderMode: z.enum(["none", "original", "ai"]).optional(),
   mode: audioMode.nullable(),
   model: audioModel.nullable(),
@@ -105,6 +107,7 @@ export function normalizeAudioRunSettings(
     scope,
     output,
     rename,
+    normalizeVolume: saved?.normalizeVolume ?? true,
     folderMode,
     mode,
     model:
