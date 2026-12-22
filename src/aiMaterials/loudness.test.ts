@@ -25,6 +25,18 @@ function sine(
   meter.write(samples);
 }
 
+// サーバーと同じ線形合同法の一様雑音。
+function hiss(meter: LoudnessMeter, amplitude: number, seconds: number) {
+  const samples = new Float32Array(Math.round(seconds * loudnessSampleRate));
+  let state = 1;
+  for (let i = 0; i < samples.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    samples[i] =
+      Math.round(amplitude * 32767 * (((state >>> 8) / (1 << 24)) * 2 - 1)) / 32768;
+  }
+  meter.write(samples);
+}
+
 // サーバー（mitsubachi-go の loudness_test.go）と同じ入力・同じ期待値。
 describe("LoudnessMeter", () => {
   it.each([
@@ -59,9 +71,26 @@ describe("LoudnessMeter", () => {
     expect(short.loudness().measured).toBe(false);
   });
 
+  it("音の間の背景を床として測り、デジタル無音は数えない", () => {
+    const meter = new LoudnessMeter();
+    for (let i = 0; i < 10; i++) {
+      sine(meter, 997, 0.1, 1);
+      hiss(meter, 0.001, 1); // -60 dBFS の一様雑音：RMS は -64.8 dBFS
+      meter.write(new Float32Array(loudnessSampleRate / 2));
+    }
+    expect(Math.abs(meter.loudness().floorDbfs + 64.8)).toBeLessThan(0.5);
+    const gaps = new LoudnessMeter();
+    gaps.write(new Float32Array(5 * loudnessSampleRate));
+    sine(gaps, 997, 0.1, 5);
+    expect(Math.abs(gaps.loudness().floorDbfs + 23)).toBeLessThan(0.5);
+  });
+
   it("数ミリ秒の打撃音では大きい標本の基準が上がらない", () => {
     const meter = new LoudnessMeter();
-    sine(meter, 997, 0.01, 60);
+    for (let i = 0; i < 30; i++) {
+      sine(meter, 997, 0.01, 1);
+      hiss(meter, 0.0001, 1);
+    }
     const clicks = new Float32Array(32).fill(32767 / 32768);
     meter.write(clicks);
     sine(meter, 997, 0.01, 1);
@@ -72,43 +101,40 @@ describe("LoudnessMeter", () => {
   });
 });
 
+const loud = (
+  integratedLufs: number,
+  peakDbfs: number,
+  floorDbfs: number,
+): Loudness => ({
+  measured: true,
+  integratedLufs,
+  peakDbfs,
+  floorDbfs,
+});
+
+// サーバー（mitsubachi-go の loudness_test.go）と同じ表。
 describe("normalizationGain", () => {
   it.each<[string, Loudness, number]>([
+    ["静かな録音を目標まで上げる", loud(-32.04, -12, -75), 11],
+    ["上げるのは大きい標本が上限に届くまで", loud(-35, -6, -75), 5],
+    ["上げる量には上限がある", loud(-60, -50, -90), 20],
+    ["上げるのは背景が上限に届くまで", loud(-38, -14, -58), 8],
+    ["雑音の多い背景は上げない", loud(-37.8, -14, -48.7), 0],
+    ["大きな録音は大きい標本や背景によらず下げる", loud(-11.8, 2.4, -40), -8.2],
+    ["下げる量には上限がある", loud(0, 0, 0), -20],
+    ["上限を超える標本があっても静かな録音を下げない", loud(-34.9, 0, -75), 0],
+    ["デジタル無音しか無い背景は上げ幅を抑えない", loud(-30, -10, -Infinity), 9],
     [
-      "静かな録音を目標まで上げる",
-      { measured: true, integratedLufs: -32.04, peakDbfs: -12 },
-      11,
-    ],
-    [
-      "上げるのは大きい標本が上限に届くまで",
-      { measured: true, integratedLufs: -35, peakDbfs: -6 },
-      5,
-    ],
-    [
-      "上げる量には上限がある",
-      { measured: true, integratedLufs: -60, peakDbfs: -50 },
-      20,
-    ],
-    [
-      "大きな録音は大きい標本によらず下げる",
-      { measured: true, integratedLufs: -11.8, peakDbfs: 2.4 },
-      -8.2,
-    ],
-    ["下げる量には上限がある", { measured: true, integratedLufs: 0, peakDbfs: 0 }, -20],
-    [
-      "上限を超える標本があっても静かな録音を下げない",
-      { measured: true, integratedLufs: -34.9, peakDbfs: 0 },
+      "測れなければ利得は無い",
+      { measured: false, integratedLufs: 0, peakDbfs: 0, floorDbfs: 0 },
       0,
     ],
-    ["測れなければ利得は無い", { measured: false, integratedLufs: 0, peakDbfs: 0 }, 0],
   ])("%s", (_name, loudness, want) => {
     expect(normalizationGain(loudness)).toBe(want);
   });
 
   it("0.1 dB への丸めはサーバーと同じく半分を 0 から遠い方へ寄せる", () => {
-    expect(
-      normalizationGain({ measured: true, integratedLufs: -17.75, peakDbfs: 0 }),
-    ).toBe(-2.3);
+    expect(normalizationGain(loud(-17.75, 0, -60))).toBe(-2.3);
   });
 });
 

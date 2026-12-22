@@ -14,6 +14,12 @@ const maximumCutDb = 20;
 const peakCeilingDbfs = -1;
 // 上限を超えてよい標本の割合（0.01%）。数ミリ秒の打撃音で静かな録音が上がらなくならないようにする。
 const peakShare = 1e-4;
+// 背景を上げてよい上限。100 ms ごとの RMS の下位 10%（背景の床）がこれを超えない範囲でだけ上げる。
+// 静かでも雑音の多い録音を上げると、雑音が無音検出のしきい値を超えて間が見つからなくなる。
+const floorCeilingDbfs = -50;
+const floorShare = 0.1;
+// これより静かな区間（デジタル無音・フェード）は背景の床に数えない。
+const digitalSilenceDbfs = -90;
 
 const step = loudnessSampleRate / 10; // 100 ms。400 ms のブロックを 75% 重ねる。
 const blockSteps = 4;
@@ -25,6 +31,8 @@ export type Loudness = {
   measured: boolean;
   integratedLufs: number;
   peakDbfs: number;
+  // 背景の床（RMS）。デジタル無音しか無いときは -Infinity。
+  floorDbfs: number;
 };
 
 type Biquad = {
@@ -87,7 +95,10 @@ export class LoudnessMeter {
   readonly #high: Biquad;
   readonly #amplitudes = new Float64Array(fullScale + 1);
   readonly #steps: number[] = [];
+  // K 特性を掛ける前の 100 ms ごとの平均二乗。
+  readonly #rawSteps: number[] = [];
   #sum = 0;
+  #raw = 0;
   #count = 0;
   #samples = 0;
 
@@ -103,11 +114,15 @@ export class LoudnessMeter {
       );
       this.#amplitudes[Math.abs(sample)]++;
       this.#samples++;
-      const y = stepFilter(this.#high, stepFilter(this.#shelf, sample / fullScale));
+      const x = sample / fullScale;
+      const y = stepFilter(this.#high, stepFilter(this.#shelf, x));
       this.#sum += y * y;
+      this.#raw += x * x;
       if (++this.#count === step) {
         this.#steps.push(this.#sum / step);
+        this.#rawSteps.push(this.#raw / step);
         this.#sum = 0;
+        this.#raw = 0;
         this.#count = 0;
       }
     }
@@ -131,7 +146,7 @@ export class LoudnessMeter {
       }
       return [sum, n];
     };
-    const none = { measured: false, integratedLufs: 0, peakDbfs: 0 };
+    const none = { measured: false, integratedLufs: 0, peakDbfs: 0, floorDbfs: 0 };
     let [sum, n] = gated(absoluteGate);
     if (n === 0) return none;
     [sum, n] = gated(Math.max(blockLoudness(sum / n) + relativeGateLu, absoluteGate));
@@ -151,7 +166,18 @@ export class LoudnessMeter {
       measured: true,
       integratedLufs: blockLoudness(sum / n),
       peakDbfs: 20 * Math.log10(peak / fullScale),
+      floorDbfs: this.#floor(),
     };
+  }
+
+  #floor() {
+    const levels = this.#rawSteps
+      .filter((power) => power > 0)
+      .map((power) => 10 * Math.log10(power))
+      .filter((level) => level > digitalSilenceDbfs)
+      .sort((a, b) => a - b);
+    if (levels.length === 0) return -Infinity;
+    return levels[Math.floor(floorShare * (levels.length - 1))];
   }
 }
 
@@ -161,14 +187,19 @@ function roundTenth(value: number) {
 }
 
 // -20 LUFS に揃える利得（dB、0.1 dB 単位）。±20 dB に収め、上げるときだけ大きい標本が
-// -1 dBFS を超えない範囲にとどめる。測れない録音（短い・無音）は 0。
+// -1 dBFS を、背景の床が -50 dBFS を超えない範囲にとどめる。測れない録音（短い・無音）は 0。
 export function normalizationGain(loudness: Loudness) {
   if (!loudness.measured || !Number.isFinite(loudness.integratedLufs)) return 0;
   let gain = Math.min(
     Math.max(targetLufs - loudness.integratedLufs, -maximumCutDb),
     maximumBoostDb,
   );
-  if (gain > 0) gain = Math.min(gain, Math.max(peakCeilingDbfs - loudness.peakDbfs, 0));
+  if (gain > 0)
+    gain = Math.min(
+      gain,
+      Math.max(peakCeilingDbfs - loudness.peakDbfs, 0),
+      Math.max(floorCeilingDbfs - loudness.floorDbfs, 0),
+    );
   return roundTenth(gain) || 0;
 }
 
