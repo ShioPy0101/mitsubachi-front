@@ -4548,3 +4548,42 @@ tr.dragging-row .drive-item-info-action {
     max-height: none;
   }
 }
+
+/* 素材区間のダウンロード対象（一覧のチェックボックス）と文章区間の本文の修正 */
+.audio-transcript-list li:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.audio-transcript-list li > input[type="checkbox"] {
+  margin-top: var(--space-2);
+}
+.audio-transcript-list li > input[type="checkbox"] + button {
+  flex: 1;
+  min-width: 0;
+}
+.audio-transcript-revisions {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.audio-transcript-revisions textarea {
+  width: 100%;
+  font: inherit;
+}
+.audio-transcript-history {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.audio-transcript-history p {
+  margin: 0;
+}
+.audio-transcript-history del {
+  color: var(--color-danger);
+}
+.audio-transcript-history ins {
+  color: var(--color-primary);
+}

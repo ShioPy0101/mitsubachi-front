@@ -13,7 +13,12 @@ import {
   streamUrl,
   type AudioSplitInterval,
 } from "./api";
-import { AudioTranscriptPanel, type TranscriptSpan } from "./AudioTranscriptPanel";
+import {
+  AudioTranscriptPanel,
+  type TranscriptRun,
+  type TranscriptSpan,
+} from "./AudioTranscriptPanel";
+import { transcriptPath, useMaterialSelection } from "./materialSelection";
 import { audioPreviewLocation } from "./audioPreviewLocation";
 import { playbackGain, usePlaybackGain, waveformPeak } from "./playbackVolume";
 
@@ -42,6 +47,12 @@ export function AudioFilePreview({
   const [segmentId, setSegmentId] = useState<number>();
   const [transcriptSpan, setTranscriptSpan] = useState<TranscriptSpan>();
   const [showSegments, setShowSegments] = useState(true);
+  const [transcriptRun, setTranscriptRun] = useState<TranscriptRun>();
+  const materialSelection = useMaterialSelection(
+    transcriptPath(organizationId, item.id),
+    actor,
+    transcriptRun,
+  );
   const relations = useQuery({
     queryKey: [
       ...driveKeys.detail(organizationId, item.id),
@@ -80,6 +91,8 @@ export function AudioFilePreview({
   const [autoVolumeFailed, setAutoVolumeFailed] = useState(false);
   const peak = waveformPeak(waveform.data);
   const gain = autoVolume && peak !== undefined ? playbackGain(peak) : 1;
+  // ダウンロードにも同じ倍率を掛ける（音声全体の最大振幅から求めた 1 つの値。最大振幅が目標より大きければ負）。
+  const exportGainDb = gain !== 1 ? Math.round(2000 * Math.log10(gain)) / 100 : 0;
   const connectPlaybackGain = usePlaybackGain(player, gain);
   const toggleAutoVolume = (enabled: boolean) => {
     // ユーザー操作の中で Web Audio につなぐ（自動再生の制限で無音にならないように）。
@@ -239,6 +252,9 @@ export function AudioFilePreview({
         itemId={item.id}
         actor={actor}
         timeMs={time * 1000}
+        selection={materialSelection}
+        gainDb={exportGainDb}
+        onRunChange={setTranscriptRun}
         fallback={
           showAnalysis && organizationId !== null ? (
             <AudioAnalysisDetails organizationId={organizationId} itemId={item.id} />
