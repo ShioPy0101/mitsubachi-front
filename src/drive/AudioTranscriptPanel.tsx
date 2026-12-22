@@ -28,6 +28,7 @@ type TranscriptRun = {
 };
 type MaterialPage = {
   materials: Material[];
+  sentences?: TranscriptSpan[];
   next_page: number | null;
   transcription?: string;
   summary?: string;
@@ -82,6 +83,7 @@ export function AudioTranscriptPanel({
   if (!run) return runs.isPending ? null : (fallback ?? null);
   const data = rows.data?.data;
   const active = sentence ?? material;
+  const visibleSentences = material?.sentences ?? data?.sentences ?? [];
   const select = (next?: Material) => {
     setMaterial(next);
     setSentence(undefined);
@@ -216,7 +218,7 @@ export function AudioTranscriptPanel({
           <Button
             type="button"
             variant="ghost"
-            aria-pressed={!material}
+            aria-pressed={!material && !sentence}
             onClick={() => select()}
           >
             音声全体
@@ -259,11 +261,11 @@ export function AudioTranscriptPanel({
           <p className="audio-transcript-text">
             {active?.text || data?.transcription || "文字起こしはありません。"}
           </p>
-          {material && material.sentences.length > 0 && (
+          {visibleSentences.length > 0 && (
             <>
-              <h4>文章・発話区間</h4>
+              <h4>文章区間</h4>
               <ul className="audio-transcript-list audio-transcript-sentences">
-                {material.sentences.map((entry) => (
+                {visibleSentences.map((entry) => (
                   <li
                     key={entry.id}
                     data-playing={entry.source_ranges.some(
@@ -273,6 +275,7 @@ export function AudioTranscriptPanel({
                     <button
                       type="button"
                       aria-pressed={sentence?.id === entry.id}
+                      disabled={!run.source_verified}
                       onClick={() => {
                         setSentence(entry);
                         onSelect(entry);
@@ -287,9 +290,11 @@ export function AudioTranscriptPanel({
                   </li>
                 ))}
               </ul>
-              <Button type="button" variant="ghost" onClick={() => select(material)}>
-                素材区間全体を選択
-              </Button>
+              {material && (
+                <Button type="button" variant="ghost" onClick={() => select(material)}>
+                  素材区間全体を選択
+                </Button>
+              )}
             </>
           )}
           {exportError && !modal && <p role="alert">{exportError}</p>}
