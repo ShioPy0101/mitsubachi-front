@@ -14,13 +14,13 @@ describe("playbackGain", () => {
 });
 
 describe("waveformPeak", () => {
-  it("全体を読んだ波形の最大値を返し、一部だけ読んだ概形では返さない", () => {
+  it("全体を読んだ波形の最大値を返し、読み込み途中の波形では返さない", () => {
     const peaks = Float32Array.of(0.02, 0.25, 0.1);
     expect(waveformPeak({ durationMs: 30, bucketMs: 10, peaks })).toBe(
       Math.fround(0.25),
     );
     expect(
-      waveformPeak({ durationMs: 30, bucketMs: 10, peaks, sampled: true }),
+      waveformPeak({ durationMs: 30, bucketMs: 10, peaks, partial: true }),
     ).toBeUndefined();
     expect(waveformPeak(undefined)).toBeUndefined();
   });

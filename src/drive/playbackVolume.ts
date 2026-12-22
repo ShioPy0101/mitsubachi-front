@@ -17,9 +17,9 @@ export function playbackGain(peak: number) {
   );
 }
 
-// 波形から全体の最大振幅を求める。一部の時刻だけを読んだ概形（大きいファイル）では全体の最大が分からないので undefined。
+// 波形から全体の最大振幅を求める。読み込み途中の波形では全体の最大が分からないので undefined。
 export function waveformPeak(waveform: AudioWaveform | undefined) {
-  if (!waveform || waveform.sampled) return undefined;
+  if (!waveform || waveform.partial) return undefined;
   let peak = 0;
   for (const value of waveform.peaks) peak = Math.max(peak, value);
   return peak;
