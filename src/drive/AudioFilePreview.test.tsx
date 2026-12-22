@@ -93,14 +93,14 @@ it("synchronizes the selected split with the overlay and plays only its interval
   expect(item).toHaveAttribute("aria-pressed", "true");
   const marker = screen.getByTitle("区間.mp3");
   expect(marker).toHaveAttribute("data-selected", "true");
-  fireEvent.click(screen.getByRole("checkbox", { name: "分割区間を波形に表示" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "分割位置を波形に表示" }));
   expect(screen.queryByTitle("区間.mp3")).toBeNull();
   expect(item).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("link", { name: "素材を開く" })).toHaveAttribute(
     "href",
     "/organizations/13/drive?audioPreview=71",
   );
-  fireEvent.click(screen.getByRole("button", { name: "選択区間を再生" }));
+  fireEvent.click(screen.getByRole("button", { name: "選んだ素材を再生" }));
   audio.currentTime = 46;
   fireEvent.timeUpdate(audio);
   expect(pauseAudio).toHaveBeenCalled();
@@ -316,15 +316,14 @@ it("zooms and scrolls the waveform, keeps the download selection, and downloads 
   expect(
     await screen.findByText("波形を表示できません。音声は再生できます。"),
   ).toBeVisible();
-  // 波形の上の素材区間と一覧のチェックボックスは同じ選択。
-  const band = await screen.findByTitle("0:50.0–1:00.0");
-  expect(band).toHaveAttribute("data-selected", "true");
-  fireEvent.click(band);
-  const box = screen.getByRole("checkbox", {
+  // 素材は波形の背景に重ねて表示する。ダウンロードの対象は一覧のチェックボックスと同じ状態。
+  const overlay = await screen.findByTitle("素材 0:50.0–1:00.0");
+  expect(overlay).toHaveAttribute("data-download", "true");
+  const box = await screen.findByRole("checkbox", {
     name: "0:50.0からの素材をダウンロードする",
   });
-  expect(box).not.toBeChecked();
-  expect(band).toHaveAttribute("data-selected", "false");
+  fireEvent.click(box);
+  expect(overlay).toHaveAttribute("data-download", "false");
 
   const area = document.querySelector<HTMLElement>(".audio-file-preview-waveform")!;
   vi.spyOn(area, "getBoundingClientRect").mockReturnValue({
@@ -362,11 +361,48 @@ it("zooms and scrolls the waveform, keeps the download selection, and downloads 
   );
   expect(Number(seekBar.max) - Number(seekBar.min)).toBeCloseTo(30, 0);
   expect((Number(seekBar.max) + Number(seekBar.min)) / 2).toBeCloseTo(45, 0);
-  // 拡大・スクロールしても選択は変わらない。
-  expect(screen.getByTitle("0:50.0–1:00.0")).toHaveAttribute("data-selected", "false");
+  // 拡大中は全体のナビゲーションに今の表示範囲を出し、キーボードやドラッグで動かせる（再生位置は変えない）。
+  const navigator = screen.getByRole("slider", { name: "波形の表示範囲" });
+  expect(navigator).toHaveAttribute(
+    "aria-valuetext",
+    screen.getByText(/を表示中/).textContent,
+  );
+  fireEvent.keyDown(navigator, { key: "Home" });
+  expect(Number(seekBar.min)).toBe(0);
+  expect(Number(seekBar.max)).toBeCloseTo(30, 0);
+  // 拡大・スクロールしてもダウンロードの対象は変わらない。
+  expect(screen.getByTitle("素材 0:10.0–0:20.0")).toHaveAttribute(
+    "data-download",
+    "true",
+  );
   fireEvent.click(screen.getByRole("button", { name: "全体を表示" }));
   expect(screen.queryByText(/を表示中/)).toBeNull();
+  expect(screen.queryByRole("slider", { name: "波形の表示範囲" })).toBeNull();
   expect([seekBar.min, seekBar.max]).toEqual(["0", "120"]);
+
+  // 波形の上の素材を押すと、その位置から再生し、一覧と右側にその素材の詳細を出す。ダウンロードの対象は変えない。
+  const audio = screen.getByLabelText<HTMLAudioElement>("音声プレイヤー");
+  fireEvent.click(screen.getByTitle("素材 0:50.0–1:00.0"), { clientX: 0 });
+  expect(audio.currentTime).toBe(50);
+  expect(screen.getByTitle("素材 0:50.0–1:00.0")).toHaveAttribute(
+    "data-detail",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: /素材2/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(box).not.toBeChecked();
+  // 一覧で選び直すと、波形の上の詳細の表示も変わる。
+  fireEvent.click(screen.getByRole("button", { name: /素材3/ }));
+  expect(screen.getByTitle("素材 1:40.0–1:50.0")).toHaveAttribute(
+    "data-detail",
+    "true",
+  );
+  expect(screen.getByTitle("素材 0:50.0–1:00.0")).toHaveAttribute(
+    "data-detail",
+    "false",
+  );
 
   fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
   fireEvent.click(

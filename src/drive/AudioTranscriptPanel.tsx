@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiRequest, apiUrl } from "../api/client";
 import { Download } from "lucide-react";
 import { Button } from "../components/Button";
@@ -44,6 +44,9 @@ type MaterialPage = {
   summary?: string;
 };
 
+// 素材の一覧の 1 ページの件数（サーバーの TranscriptQuery::PAGE_SIZE と同じ）。
+const materialsPageSize = 100;
+
 export function AudioTranscriptPanel({
   organizationId,
   itemId,
@@ -54,6 +57,8 @@ export function AudioTranscriptPanel({
   selection,
   gainDb = 0,
   onRunChange,
+  focusMaterial,
+  onMaterialChange,
 }: {
   organizationId: number | null;
   itemId: number;
@@ -66,6 +71,11 @@ export function AudioTranscriptPanel({
   // 再生画面の「音量を自動調整」の倍率（dB）。ダウンロードにも同じ値を掛ける。0 は元の音量、負は小さくする。
   gainDb?: number;
   onRunChange?: (run: TranscriptRun | undefined) => void;
+  // 波形の上で押した素材。一覧のページを開き、その素材の詳細を表示する（key は押すたびに変わる）。
+  // 呼び出し側は onSelect・onMaterialChange を待たずに、再生位置と詳細の素材を変える。
+  focusMaterial?: { id: number; key: number };
+  // 詳細を表示している素材が変わったとき（ダウンロードの対象とは別の状態）。
+  onMaterialChange?: (id: number | undefined) => void;
 }) {
   const path = transcriptPath(organizationId, itemId);
   const client = useQueryClient();
@@ -97,6 +107,30 @@ export function AudioTranscriptPanel({
     enabled: !!run,
     retry: false,
   });
+  const [focusSeen, setFocusSeen] = useState<number>();
+  const list = useRef<HTMLUListElement>(null);
+  const loaded = rows.data?.data.materials;
+  const ranges = selection?.ranges;
+  // 波形の上で押した素材の詳細を開く（再生位置と詳細の素材は呼び出し側が先に変えている）。今のページに無ければ、
+  // 素材の並び（開始時刻順）からページを求めて開き、読み終えてから選ぶ。
+  if (focusMaterial && focusSeen !== focusMaterial.key && loaded) {
+    const found = loaded.find(({ id }) => id === focusMaterial.id);
+    const index = ranges?.findIndex(({ id }) => id === focusMaterial.id) ?? -1;
+    const target = index < 0 ? page : Math.floor(index / materialsPageSize) + 1;
+    if (found) {
+      setFocusSeen(focusMaterial.key);
+      setMaterial(found);
+      setSentence(undefined);
+    } else if (target !== page) setPage(target);
+    else setFocusSeen(focusMaterial.key);
+  }
+  // 選んだ素材が一覧の見えない位置にあれば、見える位置までスクロールする。
+  useEffect(() => {
+    if (material)
+      list.current
+        ?.querySelector(`[data-material-id="${material.id}"]`)
+        ?.scrollIntoView?.({ block: "nearest" });
+  }, [material]);
   if (!run) return runs.isPending ? null : (fallback ?? null);
   const data = rows.data?.data;
   const active = sentence ?? material;
@@ -106,12 +140,12 @@ export function AudioTranscriptPanel({
     material?.sentences ??
     data?.sentences ??
     [];
-  const ranges = selection?.ranges;
   const chosen = ranges?.filter(({ id }) => selection?.selectedIds.includes(id)) ?? [];
   const select = (next?: Material) => {
     setMaterial(next);
     setSentence(undefined);
     onSelect(next);
+    onMaterialChange?.(next?.id);
   };
   const download = async (
     spans: { id: number }[],
@@ -281,10 +315,11 @@ export function AudioTranscriptPanel({
               </div>
             )}
           </div>
-          <ul className="audio-transcript-list" aria-label="素材">
+          <ul className="audio-transcript-list" aria-label="素材" ref={list}>
             {data?.materials.map((entry) => (
               <li
                 key={entry.id}
+                data-material-id={entry.id}
                 data-playing={timeMs >= entry.start_ms && timeMs < entry.end_ms}
               >
                 {selection?.ranges && (

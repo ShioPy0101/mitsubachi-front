@@ -6,7 +6,7 @@ import { Modal } from "../components/Modal";
 type Range = { id: number; start_ms: number; end_ms: number };
 export type DownloadRequest = { target: "materials" | "active" };
 
-// 「ダウンロード」を押したときに開く設定。対象（チェックした素材・選択中の区間）と前後の余白を選ぶ。
+// 「ダウンロード」を押したときに開く設定。対象（チェックした素材・一覧で選んだ素材・文章）と前後の余白を選ぶ。
 export function AudioDownloadDialog({
   open,
   chosen,
@@ -80,7 +80,7 @@ export function AudioDownloadDialog({
                 onChange={() => setPicked("active")}
               />
               <span>
-                選択中の区間
+                一覧で選んだ素材・文章
                 {active
                   ? `（${active.label}・${formatAudioTime(active.start_ms, 1)} – ${formatAudioTime(active.end_ms, 1)}）`
                   : "（一覧から素材か文章を選んでください）"}

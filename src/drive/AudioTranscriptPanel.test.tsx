@@ -99,11 +99,13 @@ it("46分の全体結果と素材・文章の選択、ダウンロードを保�
     // 選んだ文章の時刻と本文は一覧の 1 か所だけ。
     expect(screen.getAllByText(/23:20\.1/)).toHaveLength(1);
     expect(screen.getAllByText("中間の発話。")).toHaveLength(1);
-    // ダウンロードの設定は、ボタンを押したときだけ開く。素材の一覧が無いときは選択中の区間が対象。
+    // ダウンロードの設定は、ボタンを押したときだけ開く。素材の一覧が無いときは一覧で選んだ素材・文章が対象。
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
     const dialog = screen.getByRole("dialog", { name: "ダウンロード" });
-    expect(within(dialog).getByRole("radio", { name: /選択中の区間/ })).toBeChecked();
+    expect(
+      within(dialog).getByRole("radio", { name: /一覧で選んだ素材・文章/ }),
+    ).toBeChecked();
     expect(within(dialog).queryByLabelText("前の余白（秒）")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "ダウンロード" }));
     await waitFor(() =>
