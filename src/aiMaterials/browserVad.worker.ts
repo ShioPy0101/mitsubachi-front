@@ -3,6 +3,7 @@ import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny"
 import * as ort from "onnxruntime-web/wasm";
 import type { BrowserVadResult, VadRequest } from "./browserVad";
 import { formatAudioDuration } from "./audioLimits";
+import { RecognitionCompressor } from "./recognitionCompressor";
 import { SpeechRanges, VadFrames, VoicedFrames } from "./vadFrames";
 import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
 
@@ -59,7 +60,10 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
       lastProgress = now;
       self.postMessage({ advanced: true });
     };
+    // 発話検出は圧縮した 16 kHz の音声で行い、小さい発話を拾いやすくする。波形は元の音声のまま。
+    const compressor = new RecognitionCompressor(16000);
     async function classify(frame: Float32Array) {
+      compressor.process(frame);
       const tensor = new ort.Tensor("float32", frame, [1, frame.length]);
       try {
         const { output, hn, cn } = await session.run({ input: tensor, h, c, sr });
