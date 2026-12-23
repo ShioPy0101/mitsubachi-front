@@ -93,6 +93,6 @@ it("発話検出は前処理した音声で行い、波形は元の音声のま�
   expect(model.inputs[0][100]).toBeCloseTo(0.1 * gain, 4);
   expect(model.inputs[8][100]).toBeCloseTo(0.2 * gain, 4);
   expect(new Set(waveform.peaks)).toEqual(
-    new Set([Math.round(0.01 * 255), Math.round(0.04 * 255)]),
+    new Set([Math.fround(0.01), Math.fround(0.04)]),
   );
 });

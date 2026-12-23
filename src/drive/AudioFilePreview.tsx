@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import "../aiMaterials/audioOrganizing.css";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
-import { AudioWaveformTrack } from "../aiMaterials/AudioWaveformTrack";
 import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform";
+import { waveformDisplayGain, type AudioWaveform } from "../aiMaterials/waveformPeaks";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
 import {
@@ -13,8 +13,15 @@ import {
   streamUrl,
   type AudioSplitInterval,
 } from "./api";
-import { AudioTranscriptPanel, type TranscriptSpan } from "./AudioTranscriptPanel";
+import {
+  AudioTranscriptPanel,
+  type TranscriptRun,
+  type TranscriptSpan,
+} from "./AudioTranscriptPanel";
+import { transcriptPath, useMaterialSelection } from "./materialSelection";
 import { audioPreviewLocation } from "./audioPreviewLocation";
+import { AudioWaveformView } from "./AudioWaveformView";
+import { playbackGain, usePlaybackGain, waveformPeak } from "./playbackVolume";
 
 export function AudioFilePreview({
   organizationId,
@@ -41,6 +48,12 @@ export function AudioFilePreview({
   const [segmentId, setSegmentId] = useState<number>();
   const [transcriptSpan, setTranscriptSpan] = useState<TranscriptSpan>();
   const [showSegments, setShowSegments] = useState(true);
+  const [transcriptRun, setTranscriptRun] = useState<TranscriptRun>();
+  const materialSelection = useMaterialSelection(
+    transcriptPath(organizationId, item.id),
+    actor,
+    transcriptRun,
+  );
   const relations = useQuery({
     queryKey: [
       ...driveKeys.detail(organizationId, item.id),
@@ -55,6 +68,7 @@ export function AudioFilePreview({
   const activeRun =
     relations.data?.runs.find((run) => run.id === runId) ?? relations.data?.runs[0];
   const activeSegment = activeRun?.segments.find((segment) => segment.id === segmentId);
+  const [progress, setProgress] = useState<{ item: number; waveform: AudioWaveform }>();
   const waveform = useQuery({
     queryKey: [
       "drive-audio-waveform",
@@ -65,15 +79,43 @@ export function AudioFilePreview({
       item.updated_at,
     ],
     queryFn: ({ signal }) =>
-      loadAudioWaveform(organizationId, item.id, signal, {
-        durationMs: duration * 1000,
-        size: item.file_size,
-      }),
+      loadAudioWaveform(organizationId, item.id, signal, (partial) =>
+        setProgress({ item: item.id, waveform: partial }),
+      ),
     enabled: duration > 0,
     staleTime: 300_000,
     retry: false,
     refetchOnWindowFocus: false,
   });
+
+  // 読み終わるまでは、読んだところまでの波形を出す。
+  const shownWaveform =
+    waveform.data ?? (progress?.item === item.id ? progress.waveform : undefined);
+  const fullMs = duration * 1000;
+  // 詳細を表示している素材（一覧・右側）と、波形の上で押して詳細を開く素材。ダウンロードの対象とは別。
+  const [detailId, setDetailId] = useState<number>();
+  const [focusMaterial, setFocusMaterial] = useState<{ id: number; key: number }>();
+
+  const [autoVolume, setAutoVolume] = useState(false);
+  const [autoVolumeFailed, setAutoVolumeFailed] = useState(false);
+  const peak = waveformPeak(waveform.data);
+  const gain = autoVolume && peak !== undefined ? playbackGain(peak) : 1;
+  // ダウンロードにも同じ倍率を掛ける（音声全体の最大振幅から求めた 1 つの値。最大振幅が目標より大きければ負）。
+  const exportGainDb = gain !== 1 ? Math.round(2000 * Math.log10(gain)) / 100 : 0;
+  const connectPlaybackGain = usePlaybackGain(player, gain);
+  const displayGain = useMemo(
+    () => waveformDisplayGain(shownWaveform),
+    [shownWaveform],
+  );
+  const toggleAutoVolume = (enabled: boolean) => {
+    // ユーザー操作の中で Web Audio につなぐ（自動再生の制限で無音にならないように）。
+    if (enabled && !connectPlaybackGain()) {
+      setAutoVolumeFailed(true);
+      return;
+    }
+    setAutoVolumeFailed(false);
+    setAutoVolume(enabled);
+  };
 
   useEffect(() => {
     const audio = player.current;
@@ -129,65 +171,51 @@ export function AudioFilePreview({
   return (
     <div className="audio-file-preview">
       {duration > 0 && (
-        <div className="audio-file-preview-waveform">
-          <AudioWaveformTrack
-            waveform={waveform.data}
-            durationMs={duration * 1000}
-            cursorMs={time * 1000}
-            intervals={[
-              ...(time > 0
-                ? [{ start: 0, end: time * 1000, state: "done" as const }]
-                : []),
-              ...(transcriptSpan?.source_ranges.map(([start, end]) => ({
-                start,
-                end,
-                state: "running" as const,
-              })) ?? []),
-            ]}
-          />
-          <input
-            type="range"
-            min={0}
-            max={duration}
-            step="any"
-            value={Math.min(time, duration)}
-            onChange={(event) => seek(event.currentTarget.valueAsNumber)}
-            aria-label="波形から再生位置を選択"
-            aria-valuetext={`${formatAudioTime(time * 1000, 0)} / ${formatAudioTime(duration * 1000, 0)}`}
-          />
-          {showSegments && activeRun && (
-            <div className="audio-file-preview-markers" aria-hidden="true">
-              {activeRun.segments
-                .filter(({ start_ms }) => start_ms < duration * 1000)
-                .map((segment) => (
-                  <button
-                    key={segment.id}
-                    type="button"
-                    tabIndex={-1}
-                    title={segment.name}
-                    data-selected={activeSegment?.id === segment.id}
-                    style={{
-                      left: `${(100 * segment.start_ms) / (duration * 1000)}%`,
-                      width: `${(100 * (Math.min(duration * 1000, segment.end_ms) - segment.start_ms)) / (duration * 1000)}%`,
-                    }}
-                    onClick={() => selectSegment(segment)}
-                  />
-                ))}
-            </div>
-          )}
-        </div>
+        <AudioWaveformView
+          player={player}
+          durationMs={fullMs}
+          timeMs={time * 1000}
+          waveform={shownWaveform}
+          displayGain={displayGain}
+          activeRanges={transcriptSpan?.source_ranges}
+          materials={materialSelection.ranges}
+          isDownloadTarget={materialSelection.isSelected}
+          detailId={detailId}
+          onPickMaterial={(id, ms) => {
+            // 押した位置から再生し（素材の先頭に戻さない）、その素材の詳細を開く。
+            seek(ms / 1000);
+            setDetailId(id);
+            setTranscriptSpan(undefined);
+            setFocusMaterial((current) => ({ id, key: (current?.key ?? 0) + 1 }));
+          }}
+          markers={
+            showSegments && activeRun
+              ? activeRun.segments.map((segment) => ({ ...segment }))
+              : undefined
+          }
+          activeMarkerId={activeSegment?.id}
+          onPickMarker={(marker) => {
+            const segment = activeRun?.segments.find(({ id }) => id === marker.id);
+            if (segment) selectSegment(segment);
+          }}
+          onSeek={seek}
+        />
       )}
       {!waveform.data && (
         <p role="status">
           {waveform.isError
             ? "波形を表示できません。音声は再生できます。"
-            : "波形を読み込み中"}
+            : shownWaveform
+              ? `波形を読み込み中（${formatAudioTime(shownWaveform.durationMs, 0)} まで）`
+              : "波形を読み込み中"}
         </p>
       )}
       <audio
         ref={player}
         className="preview-media"
         src={sourceUrl}
+        // 音量の自動調整で Web Audio に通すため、別オリジンの API でも資格情報付きの CORS で読む。
+        crossOrigin="use-credentials"
         controls
         preload="metadata"
         aria-label="音声プレイヤー"
@@ -196,17 +224,37 @@ export function AudioFilePreview({
         onTimeUpdate={(event) => updateTime(event.currentTarget)}
         onSeeked={(event) => setTime(event.currentTarget.currentTime)}
       />
+      <div className="audio-file-preview-toolbar">
+        <label className="audio-file-preview-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={autoVolume}
+            disabled={peak === undefined}
+            onChange={(event) => toggleAutoVolume(event.currentTarget.checked)}
+          />
+          音量を自動調整
+        </label>
+        {autoVolumeFailed && (
+          <span role="status">このブラウザでは音量を自動調整できません。</span>
+        )}
+      </div>
       <AudioTranscriptPanel
         key={`${organizationId}:${item.id}`}
         organizationId={organizationId}
         itemId={item.id}
         actor={actor}
         timeMs={time * 1000}
+        selection={materialSelection}
+        gainDb={exportGainDb}
+        onRunChange={setTranscriptRun}
         fallback={
           showAnalysis && organizationId !== null ? (
             <AudioAnalysisDetails organizationId={organizationId} itemId={item.id} />
           ) : null
         }
+        focusMaterial={focusMaterial}
+        onMaterialChange={setDetailId}
         onSelect={(span) => {
           setTranscriptSpan(span);
           if (span) seek(span.start_ms / 1000);
@@ -233,7 +281,7 @@ export function AudioFilePreview({
                 checked={showSegments}
                 onChange={(event) => setShowSegments(event.currentTarget.checked)}
               />
-              分割区間を波形に表示
+              分割位置を波形に表示
             </label>
             {relations.data &&
               (relations.data.runs.length > 1 ||
@@ -304,7 +352,7 @@ export function AudioFilePreview({
               type="button"
               onClick={playSegment}
             >
-              選択区間を再生
+              選んだ素材を再生
             </Button>
           )}
           {segmentPlaybackFailed && (

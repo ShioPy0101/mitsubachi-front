@@ -2530,7 +2530,7 @@ describe("DrivePage drag and drop upload", () => {
     const result = { segments: [[0, 1000]] };
     mocks.detectBrowserSpeech.mockResolvedValue({
       result,
-      waveform: { durationMs: 1000, bucketMs: 10, peaks: new Uint8Array([2]) },
+      waveform: { durationMs: 1000, bucketMs: 10, peaks: Float32Array.of(2 / 255) },
     });
     mocks.completeBrowserVad.mockImplementationOnce(() => {
       const updated = { ...job, browser_vad_pending: false };
