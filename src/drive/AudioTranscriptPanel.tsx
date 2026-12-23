@@ -124,12 +124,16 @@ export function AudioTranscriptPanel({
     } else if (target !== page) setPage(target);
     else setFocusSeen(focusMaterial.key);
   }
-  // 選んだ素材が一覧の見えない位置にあれば、見える位置までスクロールする。
+  // 狭い画面では一覧だけがスクロールするので、選んだ素材を見える位置まで動かす。
+  // scrollIntoView はモーダルの本文も動かし、押した波形が画面の外へずれるので使わない。
   useEffect(() => {
-    if (material)
-      list.current
-        ?.querySelector(`[data-material-id="${material.id}"]`)
-        ?.scrollIntoView?.({ block: "nearest" });
+    const row =
+      material && list.current?.querySelector(`[data-material-id="${material.id}"]`);
+    if (!list.current || !row) return;
+    const view = list.current.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    if (top < view.top) list.current.scrollTop -= view.top - top;
+    else if (bottom > view.bottom) list.current.scrollTop += bottom - view.bottom;
   }, [material]);
   if (!run) return runs.isPending ? null : (fallback ?? null);
   const data = rows.data?.data;
