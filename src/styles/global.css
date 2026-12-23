@@ -2579,7 +2579,6 @@ tr.dragging-row .drive-item-info-action {
   background: color-mix(in srgb, var(--color-primary) 28%, transparent);
 }
 
-.audio-file-preview-volume,
 .audio-file-preview-split-actions,
 .audio-file-preview-splits li {
   display: flex;
@@ -2588,9 +2587,23 @@ tr.dragging-row .drive-item-info-action {
   gap: var(--space-2) var(--space-3);
 }
 
-.audio-file-preview-volume span {
+/* 再生：音量の自動調整 */
+.audio-file-preview-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.audio-file-preview-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.audio-file-preview-toolbar span {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .audio-file-preview-splits ul {
@@ -4407,8 +4420,8 @@ tr.dragging-row .drive-item-info-action {
   width: 100%;
   overflow-wrap: anywhere;
 }
-.audio-transcript-list li[data-playing="true"] {
-  outline: 1px solid currentColor;
+.audio-transcript-list li[data-playing="true"] > button {
+  box-shadow: inset 3px 0 0 var(--color-primary);
 }
 
 .audio-file-preview-modal[open] {
@@ -4447,9 +4460,9 @@ tr.dragging-row .drive-item-info-action {
 .audio-transcript-content {
   max-height: 52vh;
   overflow-y: auto;
+  /* 編集・履歴を開いてスクロールバーが出ても横幅を変えない */
+  scrollbar-gutter: stable;
   padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
 }
 .audio-transcript-content h3,
 .audio-transcript-content h4 {
@@ -4468,33 +4481,36 @@ tr.dragging-row .drive-item-info-action {
   margin: 0;
 }
 .audio-transcript-list li > button {
-  border: 1px solid var(--color-border);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  background: transparent;
   color: var(--color-text-primary);
   padding: var(--space-2);
   margin-bottom: var(--space-1);
   cursor: pointer;
 }
+.audio-transcript-list li > button:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
 .audio-transcript-list li > button[aria-pressed="true"] {
   background: var(--color-primary-soft);
-  border-color: var(--color-primary);
 }
 .audio-transcript-time {
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
-.audio-transcript-sidebar > button[aria-pressed="true"] {
-  background: var(--color-primary-soft);
-}
-.audio-transcript-sentences {
-  max-height: none;
-  overflow: visible;
+.audio-transcript-sidebar-header .button[aria-pressed="true"] {
+  color: var(--color-primary);
+  background: var(--color-surface-selected);
 }
 @media (max-width: 700px) {
   .audio-transcript-layout {
     grid-template-columns: 1fr;
+  }
+  .audio-transcript-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
   }
   .audio-transcript-sidebar .audio-transcript-list {
     max-height: 26vh;
@@ -4521,7 +4537,7 @@ tr.dragging-row .drive-item-info-action {
     min-height: 0;
     min-width: 0;
   }
-  .audio-file-preview:has(.audio-transcript-panel) > .audio-file-preview-waveform,
+  .audio-file-preview:has(.audio-transcript-panel) > .audio-waveform-view,
   .audio-file-preview:has(.audio-transcript-panel) > audio {
     flex: 0 0 auto;
   }
@@ -4562,55 +4578,394 @@ tr.dragging-row .drive-item-info-action {
   flex: 1;
   min-width: 0;
 }
+/* 一覧をスクロールしても「文字起こし」の見出しを残す */
+.audio-transcript-content .audio-transcript-sticky {
+  position: sticky;
+  top: calc(-1 * var(--space-3));
+  z-index: 1;
+  margin: 0;
+  padding-block: var(--space-2);
+  /* モーダル（dialog の既定の背景 Canvas）と同じ色にして、帯に見せない */
+  background: Canvas;
+}
+/* 解析結果の見出し行：左に見出し、右にダウンロード（選択中の素材数・合計時間とボタン） */
+.audio-transcript-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.audio-transcript-header h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+.audio-transcript-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-left: auto;
+}
+.audio-transcript-download-summary {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* 素材一覧と文字起こしを 1 つの枠に入れ、間は線 1 本で区切る */
+.audio-transcript-layout {
+  gap: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.audio-transcript-sidebar {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--color-border);
+}
+.audio-transcript-sidebar-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+.audio-transcript-sidebar-header .button,
+.audio-transcript-pages .button {
+  min-height: 32px;
+  padding: 0 var(--space-2);
+}
+.audio-transcript-bulk,
+.audio-transcript-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.audio-transcript-sidebar .audio-transcript-list {
+  padding: var(--space-2);
+}
+.audio-transcript-pages {
+  padding: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.audio-transcript-summary h4,
+.audio-transcript-content .audio-transcript-sticky {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+/* 文字起こしの 1 文：本文（押すとその位置を再生）と、右の編集・編集履歴のアイコン */
+.audio-transcript-sentences {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+.audio-transcript-sentences > li {
+  border-radius: var(--radius-sm);
+}
+.audio-transcript-sentences > li[data-open="true"] {
+  background: var(--color-surface-subtle);
+}
+.audio-transcript-sentence {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+.audio-transcript-sentence-text {
+  display: grid;
+  flex: 1;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.audio-transcript-sentence-text:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+.audio-transcript-sentence-text[aria-pressed="true"] {
+  background: var(--color-primary-soft);
+}
+.audio-transcript-sentences > li[data-playing="true"] .audio-transcript-sentence-text {
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+.audio-transcript-sentence-tools {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: var(--space-1);
+}
+.audio-transcript-sentence-tools .icon-button {
+  width: 32px;
+  height: 32px;
+}
+.audio-transcript-sentence-tools .icon-button[aria-pressed="true"] {
+  color: var(--color-primary);
+  background: var(--color-surface-selected);
+}
 .audio-transcript-revisions {
   display: grid;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
-.audio-transcript-revisions textarea {
+.audio-transcript-content .audio-transcript-revisions p {
+  margin: 0;
+}
+.audio-transcript-content .audio-transcript-revision-error {
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  color: var(--color-danger);
+}
+.audio-transcript-history .button {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+}
+.audio-transcript-revision-editor {
+  display: grid;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+}
+.audio-transcript-revision-editor textarea {
   width: 100%;
-  font: inherit;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  line-height: 1.65;
+  /* 高さは本文の量に合わせて自動で変える */
+  resize: none;
+  overflow: hidden;
+}
+.audio-transcript-revision-editor textarea:focus-visible {
+  border-color: var(--color-primary);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+}
+.audio-transcript-revision-editor .modal-actions {
+  margin-top: 0;
 }
 .audio-transcript-history {
   display: grid;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.audio-transcript-history p {
-  margin: 0;
+.audio-transcript-history li {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
-.audio-transcript-history del {
-  color: var(--color-danger);
+.audio-transcript-history li:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
-.audio-transcript-history ins {
+/* AI の初期出力は人の修正と分けて、背景で区別する */
+.audio-transcript-history li[data-origin="ai"] {
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-top: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+.audio-transcript-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.audio-transcript-history-badge {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  line-height: 1.7;
+}
+.audio-transcript-history-badge[data-current="true"] {
+  background: var(--color-primary-soft);
   color: var(--color-primary);
 }
+.audio-transcript-history-badge[data-origin="ai"] {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+.audio-transcript-diff {
+  overflow-wrap: anywhere;
+}
+.audio-transcript-diff ins {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+  color: var(--color-success);
+  text-decoration: none;
+}
+.audio-transcript-diff del {
+  border-radius: 2px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  text-decoration: line-through;
+}
 
-/* 波形の上のダウンロードする素材区間（素材区間の一覧の選択と同じ） */
+/* 素材：開始から終了まで波形の背景に半透明で重ねる（以前の分割区間のオーバーレイと同じ方式）。全体を押せる。
+   通常＝薄い色、詳細を表示中＝濃い色と上下の線、ダウンロードの対象外＝灰色。再生済みは波形の線の色で示す。 */
 .audio-file-preview-materials {
   position: absolute;
-  inset: auto 0 0;
-  top: calc(var(--audio-waveform-height) - var(--space-3));
-  height: var(--space-3);
+  inset: 0 0 auto;
+  height: var(--audio-waveform-height);
   pointer-events: none;
 }
 .audio-file-preview-materials button {
   position: absolute;
   inset-block: 0;
-  min-width: 2px;
+  /* 長い録音の全体表示でも見えるように、短い素材も 3px は確保する */
+  min-width: 3px;
   padding: 0;
   border: 0;
-  border-inline: 1px solid var(--color-surface);
-  background: var(--color-border-strong);
+  border-inline: 1px solid color-mix(in srgb, var(--color-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
   pointer-events: auto;
   cursor: pointer;
 }
-.audio-file-preview-materials button[data-selected="true"] {
-  background: var(--color-primary);
+.audio-file-preview-materials button:hover {
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
-.audio-file-preview-materials button:disabled {
+.audio-file-preview-materials button[data-download="false"] {
+  border-inline-color: var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-text-secondary) 8%, transparent);
+}
+.audio-file-preview-materials button[data-detail="true"] {
+  border-inline: 2px solid var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 26%, transparent);
+  box-shadow:
+    inset 0 3px 0 var(--color-primary),
+    inset 0 -3px 0 var(--color-primary);
+}
+
+/* 波形の上：表示している時刻の範囲（左）と、拡大・縮小・全体表示（右上） */
+.audio-waveform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.audio-waveform-range {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.audio-waveform-zoom {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.audio-waveform-zoom .icon-button {
+  width: 44px;
+  height: 36px;
+  border: 0;
+  border-radius: 0;
+  color: var(--color-text-primary);
+}
+.audio-waveform-zoom .icon-button + .icon-button {
+  border-left: 1px solid var(--color-border);
+}
+.audio-waveform-zoom .icon-button:disabled {
+  background: transparent;
+  color: var(--color-text-secondary);
   opacity: 0.4;
-  cursor: default;
+}
+.audio-waveform-view {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* 拡大中の全体ナビゲーション：音声全体の波形と目盛り。今の表示範囲を枠で示し、ドラッグで動かす */
+.audio-waveform-nav {
+  border-radius: var(--radius-sm);
+}
+.audio-waveform-nav:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.audio-waveform-nav-plot {
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.audio-waveform-nav-plot:active {
+  cursor: grabbing;
+}
+.audio-waveform-nav .audio-waveform-plot {
+  height: 36px;
+}
+.audio-waveform-nav .audio-waveform-cursor-label {
+  display: none;
+}
+.audio-waveform-nav-materials,
+.audio-waveform-nav-window {
+  position: absolute;
+  top: 0;
+  height: 36px;
+  pointer-events: none;
+}
+.audio-waveform-nav-materials {
+  inset-inline: 0;
+}
+.audio-waveform-nav-materials span {
+  position: absolute;
+  bottom: 0;
+  min-width: 2px;
+  height: 6px;
+  background: color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+.audio-waveform-nav-materials span[data-detail="true"] {
+  height: 100%;
+  background: color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+.audio-waveform-nav-window {
+  min-width: 4px;
+  border: 2px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-sizing: border-box;
+}
+
+/* ダウンロードの設定（ダウンロードを押したときだけ開く） */
+.audio-download-padding {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+.audio-download-padding .field-hint {
+  grid-column: 1 / -1;
+}
+.audio-download-form .modal-actions {
+  margin-top: 0;
+}
+/* 文章のアイコンは、使えないときも枠や背景を付けず薄くするだけにする */
+.audio-transcript-sentence-tools .icon-button:disabled {
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.45;
 }

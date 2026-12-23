@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import type { AudioWaveform } from "../aiMaterials/waveformPeaks";
 
 // 再生画面の「音量を自動調整」。音声ファイル全体の最大振幅を playbackPeakDb にそろえる倍率（ピークノーマライゼーション）を
-// 再生音量（Web Audio の GainNode）と波形の高さの両方に掛ける。音声ファイル・素材・ダウンロードは変えない。
+// 再生音量（Web Audio の GainNode）とダウンロードに掛ける。波形の表示倍率（waveformDisplayGain）とは別で、音声ファイル・素材は変えない。
 // AI素材整理の認識用の音量調整とは別の機能で、値も別に持つ。
 export const playbackPeakDb = -1;
 // 無音に近い録音で雑音を急に大きくしすぎないための上限（約 32 倍）。
