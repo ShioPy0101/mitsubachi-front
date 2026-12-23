@@ -88,5 +88,5 @@ it("発話検出は圧縮した音声で行い、波形は元の音声のまま�
   // -40 dBFS はニーより下なので、メイクアップゲイン 12 dB だけ上がる。
   expect(model.inputs.length).toBeGreaterThan(0);
   expect(model.inputs[0][100]).toBeCloseTo(0.01 * Math.pow(10, 12 / 20), 4);
-  expect(new Set(waveform.peaks)).toEqual(new Set([Math.round(0.01 * 255)]));
+  expect(new Set(waveform.peaks)).toEqual(new Set([Math.fround(0.01)]));
 });

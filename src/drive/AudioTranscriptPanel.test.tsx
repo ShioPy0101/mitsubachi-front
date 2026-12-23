@@ -1,13 +1,27 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
-import { it, expect, vi } from "vitest";
+import { useState } from "react";
+import { beforeEach, it, expect, vi } from "vitest";
 import { AudioTranscriptPanel } from "./AudioTranscriptPanel";
+import { useMaterialSelection } from "./materialSelection";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("../api/client", async (original) => ({
   ...(await original<typeof import("../api/client")>()),
   apiRequest: request,
 }));
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = vi.fn(function showModal(
+    this: HTMLDialogElement,
+  ) {
+    this.open = true;
+  });
+  HTMLDialogElement.prototype.close = vi.fn(function close(this: HTMLDialogElement) {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  });
+});
 
 it("46分の全体結果と素材・文章の選択、ダウンロードを保存済み情報から連動する", async () => {
   const material = {
@@ -72,16 +86,28 @@ it("46分の全体結果と素材・文章の選択、ダウンロードを保�
     expect(await screen.findByText("冒頭。中間の発話。最後。")).toBeVisible();
     expect(screen.getByText("録音全体の案内")).toBeVisible();
     fireEvent.click(
-      within(screen.getByRole("list", { name: "素材区間" })).getByRole("button", {
+      within(screen.getByRole("list", { name: "素材" })).getByRole("button", {
         name: /中間/,
       }),
     );
     expect(onSelect).toHaveBeenLastCalledWith(material);
     expect(screen.getByText("中間の案内")).toBeVisible();
-    expect(screen.getByText("中間の発話。次の文章。")).toBeVisible();
+    // 素材の本文は文字起こしの一覧で示し、同じ本文を別の場所に出さない。
+    expect(screen.queryByText("中間の発話。次の文章。")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /中間の発話。/ }));
     expect(onSelect).toHaveBeenLastCalledWith(material.sentences[0]);
-    fireEvent.click(screen.getByRole("button", { name: "選択区間をダウンロード" }));
+    // 選んだ文章の時刻と本文は一覧の 1 か所だけ。
+    expect(screen.getAllByText(/23:20\.1/)).toHaveLength(1);
+    expect(screen.getAllByText("中間の発話。")).toHaveLength(1);
+    // ダウンロードの設定は、ボタンを押したときだけ開く。素材の一覧が無いときは一覧で選んだ素材・文章が対象。
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
+    const dialog = screen.getByRole("dialog", { name: "ダウンロード" });
+    expect(
+      within(dialog).getByRole("radio", { name: /一覧で選んだ素材・文章/ }),
+    ).toBeChecked();
+    expect(within(dialog).queryByLabelText("前の余白（秒）")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "ダウンロード" }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(
         expect.stringMatching(/\/exports$/),
@@ -90,7 +116,7 @@ it("46分の全体結果と素材・文章の選択、ダウンロードを保�
         }),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "音声全体" }));
+    fireEvent.click(screen.getByRole("button", { name: "素材一覧" }));
     expect(onSelect).toHaveBeenLastCalledWith(undefined);
     expect(screen.getByText("録音全体の案内")).toBeVisible();
   } finally {
@@ -171,9 +197,249 @@ it("素材境界を越える文章を全体表示から選択できる", async (
     fireEvent.click(button);
     expect(onSelect).toHaveBeenLastCalledWith(sentence);
     expect(button.closest("li")).toHaveAttribute("data-playing", "true");
+    expect(screen.getByRole("button", { name: "ダウンロード" })).toBeEnabled();
+  } finally {
+    client.clear();
+  }
+});
+
+function runs(duration = 600_000) {
+  return {
+    data: [
+      {
+        id: 7,
+        created_at: "2026-12-23",
+        duration_ms: duration,
+        source_verified: true,
+        needs_retranscription: false,
+      },
+    ],
+  };
+}
+
+function SelectionPanel({ gainDb = 0 }: { gainDb?: number }) {
+  const [run, setRun] = useState<{ id: number; source_verified: boolean }>();
+  const selection = useMaterialSelection(
+    "/api/v1/organizations/9/drive_items/1793/audio_transcripts",
+    undefined,
+    run,
+  );
+  return (
+    <AudioTranscriptPanel
+      organizationId={9}
+      itemId={1793}
+      timeMs={0}
+      onSelect={() => {}}
+      selection={selection}
+      gainDb={gainDb}
+      onRunChange={setRun}
+    />
+  );
+}
+
+it("すべての素材を既定で選び、外した素材を除いて余白と音量の倍率とともに一度にダウンロードする", async () => {
+  // 150 件の素材。一覧のページには一部（ここでは 10 件）しか無い。
+  const ranges = Array.from({ length: 150 }, (_, index) => ({
+    id: index + 1,
+    start_ms: index * 3000,
+    end_ms: index * 3000 + 1000,
+    downloadable: index !== 149,
+  }));
+  const page = ranges.slice(0, 10).map((range) => ({
+    ...range,
+    source_ranges: [[range.start_ms, range.end_ms]],
+    text: `案内${range.id}`,
+    title: `案内${range.id}`,
+    sentences: [],
+  }));
+  request.mockReset().mockImplementation((path: string) => {
+    if (path.endsWith("/exports")) return Promise.resolve({ data: { token: "t" } });
+    if (path.includes("view=material_ranges"))
+      return Promise.resolve({ data: { materials: ranges } });
+    if (path.includes("/spans?"))
+      return Promise.resolve({ data: { materials: page, next_page: 2 } });
+    return Promise.resolve(runs());
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <SelectionPanel gainDb={12.4} />
+      </QueryClientProvider>,
+    );
+    const download = await screen.findByRole("button", { name: "ダウンロード" });
+    // 一覧をスクロールしたりチェックボックスを触ったりせずに、ダウンロードできる全素材が選ばれている。
+    // 選んだ数と合計時間（前後 1 秒の余白を含む）はボタンの横に出す。
+    expect(await screen.findByText(/149\/150件・合計 7:26\.0/)).toBeVisible();
+    const box = screen.getByRole("checkbox", {
+      name: "0:03.0からの素材をダウンロードする",
+    });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(screen.getByText(/148\/150件/)).toBeVisible();
+    // 余白などの設定は常に出さず、ダウンロードを押したときのダイアログで変える。
+    expect(screen.queryByLabelText("前の余白（秒）")).toBeNull();
+    fireEvent.click(download);
+    const dialog = screen.getByRole("dialog", { name: "ダウンロード" });
     expect(
-      screen.getByRole("button", { name: "選択区間をダウンロード" }),
-    ).toBeEnabled();
+      within(dialog).getByRole("radio", { name: /チェックした素材/ }),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByText("再生中の「音量を自動調整」を反映します。"),
+    ).toBeVisible();
+    fireEvent.change(within(dialog).getByLabelText("後の余白（秒）"), {
+      target: { value: "1.5" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "ダウンロード" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        expect.stringMatching(/\/exports$/),
+        expect.objectContaining({
+          body: {
+            span_ids: ranges
+              .filter(({ id }) => id !== 2 && id !== 150)
+              .map(({ id }) => id),
+            selection: "materials",
+            before_ms: 1000,
+            after_ms: 1500,
+            gain_db: 12.4,
+          },
+        }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "全解除" }));
+    expect(box).not.toBeChecked();
+    expect(download).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "全選択" }));
+    expect(box).toBeChecked();
+    expect(screen.getByText(/149\/150件/)).toBeVisible();
+  } finally {
+    click.mockRestore();
+    client.clear();
+  }
+});
+
+it("文章の本文をその場で編集し、編集履歴の差分からAIの出力に戻す", async () => {
+  const sentence = {
+    id: 101,
+    start_ms: 1000,
+    end_ms: 3000,
+    source_ranges: [[1000, 3000]],
+    text: "次は新得です。",
+    revision: 0,
+    downloadable: true,
+  };
+  let current = { ...sentence };
+  const history = {
+    sentence_id: 101,
+    head: 1,
+    original: { text: "次は新得です。", start_ms: 1000, end_ms: 3000 },
+    revisions: [
+      {
+        number: 1,
+        parent: 0,
+        text: "次は新得に停まります。",
+        restored_from: null,
+        user: { id: 3, name: "山田" },
+        created_at: "2026-12-23T05:00:00Z",
+      },
+    ],
+  };
+  request
+    .mockReset()
+    .mockImplementation(
+      (path: string, options?: { method?: string; body?: unknown }) => {
+        if (path.endsWith("/revisions") && options?.method === "POST") {
+          const body = options.body as {
+            text?: string;
+            restore_revision?: number;
+            base_revision: number;
+          };
+          if (body.text) current = { ...current, text: body.text, revision: 1 };
+          else current = { ...current, text: "次は新得です。", revision: 2 };
+          return Promise.resolve({ data: history });
+        }
+        if (path.endsWith("/revisions")) return Promise.resolve({ data: history });
+        if (path.includes("view=material_ranges"))
+          return Promise.resolve({ data: { materials: [] } });
+        if (path.includes("/spans?"))
+          return Promise.resolve({
+            data: { materials: [], sentences: [current], next_page: null },
+          });
+        return Promise.resolve(runs(10_000));
+      },
+    );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <SelectionPanel />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: /次は新得です。/ });
+    // 編集・編集履歴は各文章の右のアイコン（ツールチップとラベル付き）から開く。
+    const edit = screen.getByRole("button", { name: "編集" });
+    expect(edit).toHaveAttribute("title", "編集");
+    fireEvent.click(edit);
+    expect(edit).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "編集履歴" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    // 編集中は本文をテキスト欄だけに出し、同じ本文を重ねて出さない。
+    const editor = screen.getByRole("textbox", { name: "0:01.0からの本文" });
+    expect(editor).toHaveValue("次は新得です。");
+    expect(screen.queryByRole("button", { name: /次は新得です。/ })).toBeNull();
+    expect(editor.closest("li")).toHaveAttribute("data-open", "true");
+    fireEvent.change(editor, { target: { value: "次は新得に停まります。" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "/api/v1/organizations/9/drive_items/1793/audio_transcripts/7/sentences/101/revisions",
+        expect.objectContaining({
+          method: "POST",
+          body: { text: "次は新得に停まります。", base_revision: 0 },
+        }),
+      ),
+    );
+    expect(
+      await screen.findByRole("button", { name: /次は新得に停まります。/ }),
+    ).toBeVisible();
+    expect(screen.getByText(/編集済み/)).toBeVisible();
+    // 編集履歴は求めたときだけ開く。
+    expect(screen.queryByRole("list", { name: "編集履歴" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "編集履歴" }));
+    const list = await screen.findByRole("list", { name: "編集履歴" });
+    // 差分：消えた文字と加わった文字。消えた文字を除くと新しい本文、加わった文字を除くと元の本文。
+    const diff = within(list).getAllByRole("listitem")[0].querySelector("p")!;
+    expect(diff.querySelector("del")).not.toBeNull();
+    expect(diff.querySelector("ins")).not.toBeNull();
+    const without = (tag: string) =>
+      Array.from(diff.childNodes)
+        .filter((node) => node.nodeName !== tag)
+        .map((node) => node.textContent)
+        .join("");
+    expect(without("DEL")).toBe("次は新得に停まります。");
+    expect(without("INS")).toBe("次は新得です。");
+    expect(within(list).getByText(/山田/)).toBeVisible();
+    // 現在の版には戻すボタンを出さず、AI の初期出力は人の修正と分けて示す。
+    const [latest, original] = within(list).getAllByRole("listitem");
+    expect(within(latest).getByText("現在の版")).toBeVisible();
+    expect(within(latest).queryByRole("button", { name: "この版に戻す" })).toBeNull();
+    expect(original).toHaveAttribute("data-origin", "ai");
+    expect(within(original).getByText("AIの初期出力")).toBeVisible();
+    fireEvent.click(within(list).getByRole("button", { name: "この版に戻す" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        expect.stringMatching(/\/revisions$/),
+        expect.objectContaining({ body: { restore_revision: 0, base_revision: 1 } }),
+      ),
+    );
   } finally {
     client.clear();
   }
