@@ -4527,14 +4527,14 @@ tr.dragging-row .drive-item-info-action {
   }
   .audio-file-preview-modal:has(.audio-transcript-panel) .modal-body {
     display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
   }
   .audio-file-preview:has(.audio-transcript-panel) {
     display: flex;
     flex-direction: column;
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
     min-width: 0;
   }
   .audio-file-preview:has(.audio-transcript-panel) > .audio-waveform-view,
@@ -4544,11 +4544,12 @@ tr.dragging-row .drive-item-info-action {
   .audio-transcript-panel {
     display: flex;
     flex-direction: column;
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
   }
+  /* 高さの低い画面で波形とプレイヤーに押されて読めなくなるのを防ぐ。
+     余りがあれば広がり、足りなければこの高さを保ってモーダルの本文をスクロールさせる。 */
   .audio-transcript-layout {
-    flex: 1;
+    flex: 1 0 340px;
     min-height: 0;
   }
   .audio-transcript-sidebar {
