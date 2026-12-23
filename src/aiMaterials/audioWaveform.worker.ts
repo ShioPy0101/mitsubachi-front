@@ -13,16 +13,13 @@ import {
   WEBM,
 } from "mediabunny";
 import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
-import { boundedAudioRangeFetch } from "./audioWaveformFetch";
 
-type WaveformRequest = {
-  url: string;
-  preview?: { durationMs: number; size: number | null | undefined };
-};
+// 長い録音でも全体をデコードする（一部の時刻だけを読むと MP3 のシークで取得量が増え、途中で失敗していた）。
+// 2^18 区間（1 MiB）に収め、5 時間でも 1 区間 80 ms 程度。読んだところまでの波形を一定間隔で送る。
+const capacity = 1 << 18;
+const progressIntervalMs = 1000;
 
-self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest>) => {
-  const useSparse =
-    preview !== undefined && (preview.size == null || preview.size > 64 * 1024 * 1024);
+self.onmessage = async ({ data: { url } }: MessageEvent<{ url: string }>) => {
   const input = new Input({
     formats: [MP3, WAVE, FLAC, MP4, QTFF, WEBM, MATROSKA, OGG, ADTS],
     source: new UrlSource(url, {
@@ -31,7 +28,6 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
       maxCacheSize: 4 * 1024 * 1024,
       getRetryDelay: () => null,
       handleUnhandledError: () => undefined,
-      fetchFn: useSparse ? boundedAudioRangeFetch() : undefined,
     }),
   });
   try {
@@ -39,33 +35,9 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
     if (!track || !(await track.canDecode()))
       throw new Error("Unsupported audio track");
     const sink = new AudioSampleSink(track);
-    if (useSparse) {
-      const durationMs = preview.durationMs;
-      const peaks = new Float32Array(120);
-      const bucketMs = durationMs / peaks.length;
-      const timestamps = Array.from(
-        peaks,
-        (_, index) => ((index + 0.5) * bucketMs) / 1000,
-      );
-      let index = 0;
-      for await (const sample of sink.samplesAtTimestamps(timestamps)) {
-        try {
-          if (sample) {
-            let peak = 0;
-            for (const value of readMonoSample(sample))
-              peak = Math.max(peak, Math.abs(value));
-            peaks[index] = Math.min(peak, 1);
-          }
-        } finally {
-          sample?.close();
-        }
-        index++;
-      }
-      self.postMessage({ waveform: { durationMs, bucketMs, peaks, sampled: true } });
-      return;
-    }
-    const peaks = new WaveformPeaks();
+    const peaks = new WaveformPeaks(capacity);
     let durationMs = 0;
+    let reportedAt = performance.now();
     for await (const sample of sink.samples(0)) {
       try {
         const startMs = sample.timestamp * 1000;
@@ -76,6 +48,10 @@ self.onmessage = async ({ data: { url, preview } }: MessageEvent<WaveformRequest
         durationMs = Math.max(durationMs, endMs);
       } finally {
         sample.close();
+      }
+      if (performance.now() - reportedAt >= progressIntervalMs) {
+        reportedAt = performance.now();
+        self.postMessage({ progress: { ...peaks.finish(durationMs), partial: true } });
       }
     }
     if (durationMs <= 0) throw new Error("Empty audio track");
