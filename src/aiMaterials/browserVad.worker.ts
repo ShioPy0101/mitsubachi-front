@@ -1,9 +1,17 @@
 import { sha256 } from "@noble/hashes/sha2.js";
-import { AudioSampleSink, BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny";
+import {
+  AudioSampleSink,
+  BlobSource,
+  FLAC,
+  Input,
+  InputAudioTrack,
+  MP3,
+  WAVE,
+} from "mediabunny";
 import * as ort from "onnxruntime-web/wasm";
 import type { BrowserVadResult, VadRequest } from "./browserVad";
 import { formatAudioDuration } from "./audioLimits";
-import { RecognitionCompressor } from "./recognitionCompressor";
+import { applyGain, peakGain, peakOf, UpwardCompressor } from "./recognitionAudio";
 import { SpeechRanges, VadFrames, VoicedFrames } from "./vadFrames";
 import { readMonoSample, WaveformPeaks } from "./waveformPeaks";
 
@@ -41,7 +49,30 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
     if (!Number.isSafeInteger(sampleRate) || sampleRate <= 0) {
       throw new VadError("音声のサンプリングレートを取得できませんでした。");
     }
-    const resampler = new VadFrames(sampleRate);
+    let lastProgress = performance.now();
+    const advance = () => {
+      const now = performance.now();
+      if (now - lastProgress < 1000) return;
+      lastProgress = now;
+      self.postMessage({ advanced: true });
+    };
+    // 発話検出は認識用に前処理した 16 kHz の音声で行う（recognitionAudio.ts）。波形は元の音声のまま。
+    // ピークノーマライゼーションには圧縮後の音声全体のピークが要るので、1 回目の読み込みで波形とピークを求め、
+    // 2 回目の読み込みで同じ圧縮とピークの倍率を掛けて発話を検出する。どちらも少しずつ読み、音声全体は保持しない。
+    self.postMessage({ progress: "音量を確認しています。" });
+    const measuring = new UpwardCompressor(16000);
+    let peak = 0;
+    const cursor = await readFrames(
+      track,
+      sampleRate,
+      maxDurationMs,
+      (frame) => {
+        peak = peakOf(measuring.process(frame), peak);
+        advance();
+      },
+      (mono, startMs) => peaks.add(mono, startMs, sampleRate),
+    );
+    const gain = peakGain(peak);
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = { wasm, mjs };
     self.postMessage({ progress: "発話検出モデルを読み込んでいます。" });
@@ -51,19 +82,10 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
     let h: ort.Tensor = new ort.Tensor("float32", new Float32Array(128), [2, 1, 64]);
     let c: ort.Tensor = new ort.Tensor("float32", new Float32Array(128), [2, 1, 64]);
     const sr = new ort.Tensor("int64", BigInt64Array.of(16000n), [1]);
-    let cursor = 0;
-    let lastProgress = performance.now();
     self.postMessage({ progress: "発話を検出しています。" });
-    const advance = () => {
-      const now = performance.now();
-      if (now - lastProgress < 1000) return;
-      lastProgress = now;
-      self.postMessage({ advanced: true });
-    };
-    // 発話検出は圧縮した 16 kHz の音声で行い、小さい発話を拾いやすくする。波形は元の音声のまま。
-    const compressor = new RecognitionCompressor(16000);
+    const compressor = new UpwardCompressor(16000);
     async function classify(frame: Float32Array) {
-      compressor.process(frame);
+      applyGain(compressor.process(frame), gain);
       const tensor = new ort.Tensor("float32", frame, [1, frame.length]);
       try {
         const { output, hn, cn } = await session.run({ input: tensor, h, c, sr });
@@ -82,34 +104,7 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
       }
     }
     try {
-      for await (const sample of new AudioSampleSink(track).samples(0)) {
-        try {
-          const start = Math.round(sample.timestamp * sampleRate);
-          const end = start + sample.numberOfFrames;
-          if (!Number.isSafeInteger(end))
-            throw new VadError("音声の時刻を取得できませんでした。");
-          if (end > (maxDurationMs / 1000) * sampleRate)
-            throw new VadError(
-              `端末での発話区間検出は${formatAudioDuration(maxDurationMs)}までです。`,
-            );
-          if (sample.sampleRate !== sampleRate)
-            throw new VadError(
-              "途中でサンプリングレートが変わる音声には対応していません。",
-            );
-          if (end <= cursor) continue;
-
-          const frameOffset = Math.max(0, cursor - start);
-          const mono = readMonoSample(sample, frameOffset);
-          peaks.add(mono, (Math.max(cursor, start) * 1000) / sampleRate, sampleRate);
-          for (const frame of resampler.push(mono, Math.max(0, start - cursor)))
-            await classify(frame);
-          cursor = end;
-        } finally {
-          sample.close();
-        }
-      }
-      const finalFrame = resampler.last();
-      if (finalFrame) await classify(finalFrame);
+      await readFrames(track, sampleRate, maxDurationMs, classify);
     } finally {
       h.dispose();
       c.dispose();
@@ -152,6 +147,48 @@ async function detect({ file, maxDurationMs, maxSegments }: VadRequest) {
   } finally {
     input.dispose();
   }
+}
+
+// 音声を先頭から読み、16 kHz のフレームにして順に渡す。読み終えた位置（標本数）を返す。
+// onMono は元のサンプリングレートのモノラル音声とその開始時刻（ms）を受け取る（波形用）。
+async function readFrames(
+  track: InputAudioTrack,
+  sampleRate: number,
+  maxDurationMs: number,
+  onFrame: (frame: Float32Array) => void | Promise<void>,
+  onMono?: (mono: Float32Array, startMs: number) => void,
+) {
+  const resampler = new VadFrames(sampleRate);
+  let cursor = 0;
+  for await (const sample of new AudioSampleSink(track).samples(0)) {
+    try {
+      const start = Math.round(sample.timestamp * sampleRate);
+      const end = start + sample.numberOfFrames;
+      if (!Number.isSafeInteger(end))
+        throw new VadError("音声の時刻を取得できませんでした。");
+      if (end > (maxDurationMs / 1000) * sampleRate)
+        throw new VadError(
+          `端末での発話区間検出は${formatAudioDuration(maxDurationMs)}までです。`,
+        );
+      if (sample.sampleRate !== sampleRate)
+        throw new VadError(
+          "途中でサンプリングレートが変わる音声には対応していません。",
+        );
+      if (end <= cursor) continue;
+
+      const frameOffset = Math.max(0, cursor - start);
+      const mono = readMonoSample(sample, frameOffset);
+      onMono?.(mono, (Math.max(cursor, start) * 1000) / sampleRate);
+      for (const frame of resampler.push(mono, Math.max(0, start - cursor)))
+        await onFrame(frame);
+      cursor = end;
+    } finally {
+      sample.close();
+    }
+  }
+  const finalFrame = resampler.last();
+  if (finalFrame) await onFrame(finalFrame);
+  return cursor;
 }
 
 self.onmessage = async ({ data }: MessageEvent<VadRequest>) => {

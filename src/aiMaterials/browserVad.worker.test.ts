@@ -6,7 +6,7 @@ import type { AudioWaveform } from "./waveformPeaks";
 const model = vi.hoisted(() => ({ inputs: [] as Float32Array[] }));
 
 vi.mock("mediabunny", () => {
-  // 0.1 秒ずつ、振幅 0.01（-40 dBFS）の 16 kHz モノラルの標本を 10 個返す。
+  // 0.1 秒ずつ、16 kHz モノラルの標本を 10 個返す。前半は振幅 0.01（-40 dBFS）、後半は 0.04（-28 dBFS）。
   async function* samples() {
     for (let index = 0; index < 10; index++) {
       yield await Promise.resolve({
@@ -14,7 +14,8 @@ vi.mock("mediabunny", () => {
         numberOfFrames: 1600,
         numberOfChannels: 1,
         sampleRate: 16_000,
-        copyTo: (destination: Float32Array) => destination.fill(0.01),
+        copyTo: (destination: Float32Array) =>
+          destination.fill(index < 5 ? 0.01 : 0.04),
         close: vi.fn(),
       });
     }
@@ -68,7 +69,7 @@ vi.mock("onnxruntime-web/wasm", () => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("発話検出は圧縮した音声で行い、波形は元の音声のまま返す", async () => {
+it("発話検出は前処理した音声で行い、波形は元の音声のまま返す", async () => {
   const worker = {
     postMessage: vi.fn(),
     onmessage: null as null | ((event: MessageEvent) => Promise<void>),
@@ -85,8 +86,13 @@ it("発話検出は圧縮した音声で行い、波形は元の音声のまま�
   const { waveform } = worker.postMessage.mock.lastCall![0] as {
     waveform: AudioWaveform;
   };
-  // -40 dBFS はニーより下なので、メイクアップゲイン 12 dB だけ上がる。
-  expect(model.inputs.length).toBeGreaterThan(0);
-  expect(model.inputs[0][100]).toBeCloseTo(0.01 * Math.pow(10, 12 / 20), 4);
-  expect(new Set(waveform.peaks)).toEqual(new Set([Math.fround(0.01)]));
+  // 2:1 の圧縮で 0.01 は 0.1、0.04 は 0.2 になる。ピーク 0.2 を -1 dBFS にする倍率は、
+  // 1 回目の読み込みで音声全体から求めてあるので、最初のフレームから掛かる。
+  const gain = Math.pow(10, -1 / 20) / 0.2;
+  expect(model.inputs.length).toBe(11);
+  expect(model.inputs[0][100]).toBeCloseTo(0.1 * gain, 4);
+  expect(model.inputs[8][100]).toBeCloseTo(0.2 * gain, 4);
+  expect(new Set(waveform.peaks)).toEqual(
+    new Set([Math.fround(0.01), Math.fround(0.04)]),
+  );
 });
