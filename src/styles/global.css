@@ -4409,10 +4409,6 @@ tr.dragging-row .drive-item-info-action {
   font-size: var(--font-size-sm);
 }
 
-.audio-transcript-list {
-  max-height: 20rem;
-  overflow-y: auto;
-}
 .audio-transcript-list li > button {
   display: grid;
   gap: 0.2rem;
@@ -4428,9 +4424,12 @@ tr.dragging-row .drive-item-info-action {
   display: flex;
   flex-direction: column;
 }
+/* 波形・プレイヤー・解析結果をまとめて動かす、モーダルで唯一の縦スクロール領域（見出しと閉じるボタンは外側で固定） */
 .audio-file-preview-modal .modal-body {
   min-height: 0;
   overflow-y: auto;
+  /* 編集・履歴を開いてスクロールバーが出ても横幅を変えない */
+  scrollbar-gutter: stable;
 }
 .audio-file-preview-waveform .audio-waveform-outside {
   --segment-color: var(--color-text-secondary);
@@ -4447,21 +4446,12 @@ tr.dragging-row .drive-item-info-action {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
   gap: var(--space-3);
-  min-height: 0;
 }
 .audio-transcript-sidebar,
 .audio-transcript-content {
   min-width: 0;
-  min-height: 0;
-}
-.audio-transcript-sidebar .audio-transcript-list {
-  max-height: 42vh;
 }
 .audio-transcript-content {
-  max-height: 52vh;
-  overflow-y: auto;
-  /* 編集・履歴を開いてスクロールバーが出ても横幅を変えない */
-  scrollbar-gutter: stable;
   padding: var(--space-3);
 }
 .audio-transcript-content h3,
@@ -4512,12 +4502,10 @@ tr.dragging-row .drive-item-info-action {
     border-right: 0;
     border-bottom: 1px solid var(--color-border);
   }
+  /* 縦に並ぶ狭い画面では、最大 100 件の一覧が文字起こしを遠ざけるので、一覧だけ高さを抑える */
   .audio-transcript-sidebar .audio-transcript-list {
     max-height: 26vh;
-  }
-  .audio-transcript-content {
-    max-height: none;
-    overflow: visible;
+    overflow-y: auto;
   }
 }
 
@@ -4546,23 +4534,16 @@ tr.dragging-row .drive-item-info-action {
     flex-direction: column;
     flex: 1 0 auto;
   }
-  /* 高さの低い画面で波形とプレイヤーに押されて読めなくなるのを防ぐ。
-     余りがあれば広がり、足りなければこの高さを保ってモーダルの本文をスクロールさせる。 */
+  /* 結果が少なくても潰れない高さを保ち、多ければ内容に合わせて伸びる */
   .audio-transcript-layout {
-    flex: 1 0 340px;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: 320px;
   }
-  .audio-transcript-sidebar {
-    display: flex;
-    flex-direction: column;
-  }
-  .audio-transcript-sidebar .audio-transcript-list {
-    flex: 1;
-    min-height: 0;
-    max-height: none;
-  }
+  /* 一覧の下の方の素材を選んでも、その内容が見えるように追従させる */
   .audio-transcript-content {
-    max-height: none;
+    align-self: start;
+    position: sticky;
+    top: 0;
   }
 }
 
@@ -4579,10 +4560,10 @@ tr.dragging-row .drive-item-info-action {
   flex: 1;
   min-width: 0;
 }
-/* 一覧をスクロールしても「文字起こし」の見出しを残す */
+/* 本文をスクロールしても「文字起こし」の見出しを残す */
 .audio-transcript-content .audio-transcript-sticky {
   position: sticky;
-  top: calc(-1 * var(--space-3));
+  top: calc(-1 * var(--space-4));
   z-index: 1;
   margin: 0;
   padding-block: var(--space-2);
@@ -4618,7 +4599,8 @@ tr.dragging-row .drive-item-info-action {
   gap: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  /* hidden はスクロール領域を作り、中の sticky がモーダルの本文に追従しなくなる */
+  overflow: clip;
 }
 .audio-transcript-sidebar {
   display: flex;

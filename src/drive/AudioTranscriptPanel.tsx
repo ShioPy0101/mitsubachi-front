@@ -124,8 +124,8 @@ export function AudioTranscriptPanel({
     } else if (target !== page) setPage(target);
     else setFocusSeen(focusMaterial.key);
   }
-  // 選んだ素材が一覧の見えない位置にあれば、見える位置までスクロールする。
-  // scrollIntoView はモーダルの本文も動かし、押した波形が画面の外へずれるので、一覧の中だけを動かす。
+  // 狭い画面では一覧だけがスクロールするので、選んだ素材を見える位置まで動かす。
+  // scrollIntoView はモーダルの本文も動かし、押した波形が画面の外へずれるので使わない。
   useEffect(() => {
     const row =
       material && list.current?.querySelector(`[data-material-id="${material.id}"]`);
