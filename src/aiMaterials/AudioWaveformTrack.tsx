@@ -1,6 +1,6 @@
 import { useId, useMemo } from "react";
 import { formatAudioTime } from "./audioWaveform";
-import type { AudioWaveform } from "./waveformPeaks";
+import { peakColumns, type AudioWaveform } from "./waveformPeaks";
 
 export type WaveformInterval = {
   start: number;
@@ -8,17 +8,27 @@ export type WaveformInterval = {
   state: "done" | "running" | "pending" | "failed";
 };
 
-function timeTicks(durationMs: number) {
-  const spacing = durationMs / 5;
+// 目盛りの時刻。edges なら両端の時刻も出し、端の近くの目盛りは重ならないように省く。
+// edges でないとき（拡大してスクロールする波形）は、きりのよい時刻の目盛りだけにして、スクロールで文字が変わらないようにする。
+function timeTicks(startMs: number, endMs: number, edges = true) {
+  const spacing = (endMs - startMs) / 5;
   const power = 10 ** Math.floor(Math.log10(spacing));
   const step =
     ([1, 2, 5, 10].find((factor) => factor * power >= spacing) ?? 10) * power;
-  const ticks = [0];
-  for (let tick = step; tick < durationMs - step / 2; tick += step) ticks.push(tick);
-  return ticks.concat(durationMs);
+  const margin = edges ? step / 2 : (endMs - startMs) * 0.04;
+  const ticks = edges ? [startMs] : [];
+  for (
+    let tick = Math.ceil((startMs + margin) / step) * step;
+    tick <= endMs - margin;
+    tick += step
+  )
+    ticks.push(tick);
+  return edges ? ticks.concat(endMs) : ticks;
 }
 
 const width = 1000;
+// 表示範囲を何本の縦線で描くか。全体表示では従来の 720 区間と同じ見た目になる。
+const columns = 720;
 const middle = 28;
 const states = ["pending", "failed", "done", "running"] as const;
 
@@ -28,43 +38,58 @@ export function AudioWaveformTrack({
   durationMs,
   cursorMs,
   gain = 1,
+  viewStartMs = 0,
+  viewEndMs = durationMs,
+  edgeLabels = true,
 }: {
   waveform?: AudioWaveform;
   intervals: WaveformInterval[];
   durationMs: number;
   cursorMs?: number;
-  // 再生音量に掛けている倍率。波形の高さにも同じ倍率を掛ける。
+  // 波形の高さに掛ける表示用の倍率（再生音量とは別）。
   gain?: number;
+  // 拡大したときに表示する範囲。省略すると全体。
+  viewStartMs?: number;
+  viewEndMs?: number;
+  // 目盛りに両端の時刻を出すか。拡大してスクロールする波形では出さない。
+  edgeLabels?: boolean;
 }) {
   const id = useId();
-  const x = (ms: number) => Math.max(0, Math.min(width, (ms / durationMs) * width));
-  const path = useMemo(
-    () =>
-      waveform
-        ? Array.from(waveform.peaks, (peak, index) => {
-            const ms = Math.min((index + 0.5) * waveform.bucketMs, waveform.durationMs);
-            const position = Math.min(width, (ms / durationMs) * width);
-            const amplitude = Math.min(peak * gain, 1) * (middle - 3);
-            return `M${position.toFixed(2)} ${(middle - amplitude).toFixed(2)}V${(middle + amplitude).toFixed(2)}`;
-          }).join(" ")
-        : undefined,
-    [durationMs, gain, waveform],
-  );
-  const cursor = cursorMs === undefined ? undefined : x(cursorMs) / 10;
-  const ticks = timeTicks(durationMs);
+  const span = Math.max(1, viewEndMs - viewStartMs);
+  const x = (ms: number) =>
+    Math.max(0, Math.min(width, ((ms - viewStartMs) / span) * width));
+  const path = useMemo(() => {
+    if (!waveform) return undefined;
+    // 縦線の区切りを表示範囲の端ではなく決まった時刻の格子にそろえる。スクロールしても線の高さが揺れない。
+    const columnMs = (viewEndMs - viewStartMs) / columns;
+    const gridStart = Math.floor(viewStartMs / columnMs) * columnMs;
+    // 読み込み途中の波形は、読んだところまでだけ描く。
+    const end = Math.min(viewEndMs, waveform.durationMs);
+    const count = Math.ceil((end - gridStart) / columnMs);
+    if (count <= 0) return "";
+    return Array.from(
+      peakColumns(waveform, gridStart, gridStart + count * columnMs, count),
+      (peak, index) => {
+        const position =
+          ((gridStart + (index + 0.5) * columnMs - viewStartMs) * width) /
+          (viewEndMs - viewStartMs);
+        const amplitude = Math.min(peak * gain, 1) * (middle - 3);
+        return `M${position.toFixed(2)} ${(middle - amplitude).toFixed(2)}V${(middle + amplitude).toFixed(2)}`;
+      },
+    ).join(" ");
+  }, [gain, waveform, viewStartMs, viewEndMs]);
+  const cursor =
+    cursorMs === undefined || cursorMs < viewStartMs || cursorMs > viewEndMs
+      ? undefined
+      : x(cursorMs) / 10;
+  const ticks = timeTicks(viewStartMs, viewEndMs, edgeLabels);
 
   return (
     <div className="audio-waveform" aria-hidden="true">
       <div className="audio-waveform-plot">
         <svg viewBox={`0 0 ${width} ${middle * 2}`} preserveAspectRatio="none">
           <defs>
-            {path && (
-              <path
-                id={`${id}-peaks`}
-                d={path}
-                strokeWidth={Math.max(1.2, x(waveform!.bucketMs) * 0.65)}
-              />
-            )}
+            {path && <path id={`${id}-peaks`} d={path} strokeWidth={1.2} />}
             {states.map((state) => (
               <clipPath key={state} id={`${id}-${state}`}>
                 {intervals
@@ -132,11 +157,17 @@ export function AudioWaveformTrack({
           <span
             key={ms}
             data-edge={
-              index === 0 ? "start" : index === ticks.length - 1 ? "end" : undefined
+              !edgeLabels
+                ? undefined
+                : index === 0
+                  ? "start"
+                  : index === ticks.length - 1
+                    ? "end"
+                    : undefined
             }
             style={{ left: `${x(ms) / 10}%` }}
           >
-            {formatAudioTime(ms, durationMs < 10_000 ? 1 : 0)}
+            {formatAudioTime(ms, span < 10_000 ? 1 : 0)}
           </span>
         ))}
       </div>
