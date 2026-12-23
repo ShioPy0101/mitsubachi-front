@@ -8,19 +8,22 @@ export type WaveformInterval = {
   state: "done" | "running" | "pending" | "failed";
 };
 
-function timeTicks(startMs: number, endMs: number) {
+// 目盛りの時刻。edges なら両端の時刻も出し、端の近くの目盛りは重ならないように省く。
+// edges でないとき（拡大してスクロールする波形）は、きりのよい時刻の目盛りだけにして、スクロールで文字が変わらないようにする。
+function timeTicks(startMs: number, endMs: number, edges = true) {
   const spacing = (endMs - startMs) / 5;
   const power = 10 ** Math.floor(Math.log10(spacing));
   const step =
     ([1, 2, 5, 10].find((factor) => factor * power >= spacing) ?? 10) * power;
-  const ticks = [startMs];
+  const margin = edges ? step / 2 : (endMs - startMs) * 0.04;
+  const ticks = edges ? [startMs] : [];
   for (
-    let tick = (Math.floor(startMs / step) + 1) * step;
-    tick < endMs - step / 2;
+    let tick = Math.ceil((startMs + margin) / step) * step;
+    tick <= endMs - margin;
     tick += step
   )
     ticks.push(tick);
-  return ticks.concat(endMs);
+  return edges ? ticks.concat(endMs) : ticks;
 }
 
 const width = 1000;
@@ -37,6 +40,7 @@ export function AudioWaveformTrack({
   gain = 1,
   viewStartMs = 0,
   viewEndMs = durationMs,
+  edgeLabels = true,
 }: {
   waveform?: AudioWaveform;
   intervals: WaveformInterval[];
@@ -47,6 +51,8 @@ export function AudioWaveformTrack({
   // 拡大したときに表示する範囲。省略すると全体。
   viewStartMs?: number;
   viewEndMs?: number;
+  // 目盛りに両端の時刻を出すか。拡大してスクロールする波形では出さない。
+  edgeLabels?: boolean;
 }) {
   const id = useId();
   const span = Math.max(1, viewEndMs - viewStartMs);
@@ -54,21 +60,19 @@ export function AudioWaveformTrack({
     Math.max(0, Math.min(width, ((ms - viewStartMs) / span) * width));
   const path = useMemo(() => {
     if (!waveform) return undefined;
+    // 縦線の区切りを表示範囲の端ではなく決まった時刻の格子にそろえる。スクロールしても線の高さが揺れない。
+    const columnMs = (viewEndMs - viewStartMs) / columns;
+    const gridStart = Math.floor(viewStartMs / columnMs) * columnMs;
     // 読み込み途中の波形は、読んだところまでだけ描く。
     const end = Math.min(viewEndMs, waveform.durationMs);
-    const count = Math.ceil(
-      (columns * (end - viewStartMs)) / (viewEndMs - viewStartMs),
-    );
+    const count = Math.ceil((end - gridStart) / columnMs);
     if (count <= 0) return "";
     return Array.from(
-      peakColumns(
-        waveform,
-        viewStartMs,
-        viewStartMs + (count * (viewEndMs - viewStartMs)) / columns,
-        count,
-      ),
+      peakColumns(waveform, gridStart, gridStart + count * columnMs, count),
       (peak, index) => {
-        const position = ((index + 0.5) * width) / columns;
+        const position =
+          ((gridStart + (index + 0.5) * columnMs - viewStartMs) * width) /
+          (viewEndMs - viewStartMs);
         const amplitude = Math.min(peak * gain, 1) * (middle - 3);
         return `M${position.toFixed(2)} ${(middle - amplitude).toFixed(2)}V${(middle + amplitude).toFixed(2)}`;
       },
@@ -78,7 +82,7 @@ export function AudioWaveformTrack({
     cursorMs === undefined || cursorMs < viewStartMs || cursorMs > viewEndMs
       ? undefined
       : x(cursorMs) / 10;
-  const ticks = timeTicks(viewStartMs, viewEndMs);
+  const ticks = timeTicks(viewStartMs, viewEndMs, edgeLabels);
 
   return (
     <div className="audio-waveform" aria-hidden="true">
@@ -153,7 +157,13 @@ export function AudioWaveformTrack({
           <span
             key={ms}
             data-edge={
-              index === 0 ? "start" : index === ticks.length - 1 ? "end" : undefined
+              !edgeLabels
+                ? undefined
+                : index === 0
+                  ? "start"
+                  : index === ticks.length - 1
+                    ? "end"
+                    : undefined
             }
             style={{ left: `${x(ms) / 10}%` }}
           >

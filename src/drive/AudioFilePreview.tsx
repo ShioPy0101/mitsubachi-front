@@ -1,15 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import "../aiMaterials/audioOrganizing.css";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
-import { AudioWaveformTrack } from "../aiMaterials/AudioWaveformTrack";
 import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform";
 import { waveformDisplayGain, type AudioWaveform } from "../aiMaterials/waveformPeaks";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
-import { IconButton } from "../components/IconButton";
 import {
   driveKeys,
   fetchAudioSplitRelations,
@@ -23,45 +20,8 @@ import {
 } from "./AudioTranscriptPanel";
 import { transcriptPath, useMaterialSelection } from "./materialSelection";
 import { audioPreviewLocation } from "./audioPreviewLocation";
+import { AudioWaveformView } from "./AudioWaveformView";
 import { playbackGain, usePlaybackGain, waveformPeak } from "./playbackVolume";
-
-type View = { start: number; end: number };
-
-// 拡大の上限（表示範囲の最短）。
-const minimumViewMs = 5_000;
-
-// 表示範囲を倍率 factor で拡大・縮小する。anchor の時刻は画面上の同じ位置に残す。全体以上になれば全体表示（undefined）。
-function zoomView(
-  view: View | undefined,
-  fullMs: number,
-  factor: number,
-  anchor?: number,
-) {
-  const start = view?.start ?? 0;
-  const end = view?.end ?? fullMs;
-  const span = Math.max(Math.min(minimumViewMs, fullMs), (end - start) * factor);
-  if (span >= fullMs) return undefined;
-  const at = anchor ?? (start + end) / 2;
-  const next = Math.max(
-    0,
-    Math.min(fullMs - span, at - ((at - start) * span) / (end - start)),
-  );
-  return { start: next, end: next + span };
-}
-
-// 表示範囲を deltaMs だけ横にずらす。全体表示ではずらさない。
-function panView(view: View | undefined, fullMs: number, deltaMs: number) {
-  if (!view) return undefined;
-  const span = view.end - view.start;
-  const start = Math.max(0, Math.min(fullMs - span, view.start + deltaMs));
-  return { start, end: start + span };
-}
-
-// ms が表示範囲の外なら、範囲の幅を保ったまま ms が左寄りに入るように動かす。
-function revealView(view: View | undefined, fullMs: number, ms: number) {
-  if (!view || (ms >= view.start && ms <= view.end)) return view;
-  return panView(view, fullMs, ms - (view.end - view.start) * 0.1 - view.start);
-}
 
 export function AudioFilePreview({
   organizationId,
@@ -132,61 +92,9 @@ export function AudioFilePreview({
   const shownWaveform =
     waveform.data ?? (progress?.item === item.id ? progress.waveform : undefined);
   const fullMs = duration * 1000;
-  const [view, setView] = useState<View>();
-  const viewStart = view?.start ?? 0;
-  const viewEnd = view?.end ?? fullMs;
-  const position = (ms: number) => (100 * (ms - viewStart)) / (viewEnd - viewStart);
-  const waveformArea = useRef<HTMLDivElement>(null);
-  const latest = useRef({ full: fullMs, view });
-  useEffect(() => {
-    latest.current = { full: fullMs, view };
-  }, [fullMs, view]);
-  useEffect(() => {
-    const area = waveformArea.current;
-    if (!area) return;
-    // 通常の縦スクロールは妨げない。Ctrl/Cmd＋ホイールで拡大・縮小、Shift＋ホイールとトラックパッドの横の動きで横スクロール。
-    const wheel = (event: WheelEvent) => {
-      const unit =
-        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientWidth : 1;
-      const rect = area.getBoundingClientRect();
-      const { full, view: current } = latest.current;
-      const start = current?.start ?? 0;
-      const end = current?.end ?? full;
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        const ratio = Math.max(
-          0,
-          Math.min(1, (event.clientX - rect.left) / rect.width),
-        );
-        const next = zoomView(
-          current,
-          full,
-          Math.exp(event.deltaY * unit * 0.002),
-          start + ratio * (end - start),
-        );
-        latest.current.view = next;
-        setView(next);
-        return;
-      }
-      const horizontal = event.shiftKey
-        ? event.deltaY || event.deltaX
-        : Math.abs(event.deltaX) > Math.abs(event.deltaY)
-          ? event.deltaX
-          : 0;
-      // 全体表示では横に動かす先がないので、ページのスクロールに任せる。
-      if (!horizontal || !current) return;
-      event.preventDefault();
-      const next = panView(
-        current,
-        full,
-        ((horizontal * unit) / rect.width) * (end - start),
-      );
-      latest.current.view = next;
-      setView(next);
-    };
-    area.addEventListener("wheel", wheel, { passive: false });
-    return () => area.removeEventListener("wheel", wheel);
-  }, [duration]);
+  // 詳細を表示している素材（一覧・右側）と、波形の上で押して詳細を開く素材。ダウンロードの対象とは別。
+  const [detailId, setDetailId] = useState<number>();
+  const [focusMaterial, setFocusMaterial] = useState<{ id: number; key: number }>();
 
   const [autoVolume, setAutoVolume] = useState(false);
   const [autoVolumeFailed, setAutoVolumeFailed] = useState(false);
@@ -233,7 +141,6 @@ export function AudioFilePreview({
     stopAt.current = null;
     player.current.currentTime = Math.max(0, Math.min(duration, seconds));
     setTime(player.current.currentTime);
-    setView((current) => revealView(current, fullMs, seconds * 1000));
   };
 
   const selectSegment = (segment: AudioSplitInterval) => {
@@ -258,99 +165,41 @@ export function AudioFilePreview({
       seek(end);
     } else {
       setTime(audio.currentTime);
-      // 拡大中の再生は、再生位置が表示範囲から出たら追いかける。
-      if (!audio.paused)
-        setView((current) => revealView(current, fullMs, audio.currentTime * 1000));
     }
   };
 
   return (
     <div className="audio-file-preview">
       {duration > 0 && (
-        <div className="audio-file-preview-waveform" ref={waveformArea}>
-          <AudioWaveformTrack
-            waveform={shownWaveform}
-            durationMs={fullMs}
-            viewStartMs={viewStart}
-            viewEndMs={viewEnd}
-            cursorMs={time * 1000}
-            // 表示用の正規化（再生音量の自動調整とは別。再生・ダウンロードの音は変えない）。
-            gain={displayGain}
-            intervals={[
-              ...(time > 0
-                ? [{ start: 0, end: time * 1000, state: "done" as const }]
-                : []),
-              ...(transcriptSpan?.source_ranges.map(([start, end]) => ({
-                start,
-                end,
-                state: "running" as const,
-              })) ?? []),
-            ]}
-          />
-          <input
-            type="range"
-            min={viewStart / 1000}
-            max={viewEnd / 1000}
-            step="any"
-            value={Math.max(viewStart / 1000, Math.min(time, viewEnd / 1000))}
-            onChange={(event) => seek(event.currentTarget.valueAsNumber)}
-            aria-label="波形から再生位置を選択"
-            aria-valuetext={`${formatAudioTime(time * 1000, 0)} / ${formatAudioTime(duration * 1000, 0)}`}
-          />
-          {showSegments && activeRun && (
-            <div className="audio-file-preview-markers" aria-hidden="true">
-              {activeRun.segments
-                .filter(
-                  ({ start_ms, end_ms }) => start_ms < viewEnd && end_ms > viewStart,
-                )
-                .map((segment) => (
-                  <button
-                    key={segment.id}
-                    type="button"
-                    tabIndex={-1}
-                    title={segment.name}
-                    data-selected={activeSegment?.id === segment.id}
-                    style={{
-                      left: `${position(Math.max(viewStart, segment.start_ms))}%`,
-                      width: `${position(Math.min(viewEnd, segment.end_ms)) - position(Math.max(viewStart, segment.start_ms))}%`,
-                    }}
-                    onClick={() => selectSegment(segment)}
-                  />
-                ))}
-            </div>
-          )}
-          {materialSelection.ranges && (
-            // ダウンロードする素材区間。素材区間の一覧のチェックボックスと同じ選択。
-            <div className="audio-file-preview-materials" aria-hidden="true">
-              {materialSelection.ranges
-                .filter(
-                  ({ start_ms, end_ms }) => start_ms < viewEnd && end_ms > viewStart,
-                )
-                .map((range) => (
-                  <button
-                    key={range.id}
-                    type="button"
-                    tabIndex={-1}
-                    title={`${formatAudioTime(range.start_ms)}–${formatAudioTime(range.end_ms)}`}
-                    disabled={!range.downloadable}
-                    data-selected={
-                      range.downloadable && materialSelection.isSelected(range.id)
-                    }
-                    style={{
-                      left: `${position(Math.max(viewStart, range.start_ms))}%`,
-                      width: `${position(Math.min(viewEnd, range.end_ms)) - position(Math.max(viewStart, range.start_ms))}%`,
-                    }}
-                    onClick={() =>
-                      materialSelection.setSelected(
-                        [range.id],
-                        !materialSelection.isSelected(range.id),
-                      )
-                    }
-                  />
-                ))}
-            </div>
-          )}
-        </div>
+        <AudioWaveformView
+          player={player}
+          durationMs={fullMs}
+          timeMs={time * 1000}
+          waveform={shownWaveform}
+          displayGain={displayGain}
+          activeRanges={transcriptSpan?.source_ranges}
+          materials={materialSelection.ranges}
+          isDownloadTarget={materialSelection.isSelected}
+          detailId={detailId}
+          onPickMaterial={(id, ms) => {
+            // 押した位置から再生し（素材の先頭に戻さない）、その素材の詳細を開く。
+            seek(ms / 1000);
+            setDetailId(id);
+            setTranscriptSpan(undefined);
+            setFocusMaterial((current) => ({ id, key: (current?.key ?? 0) + 1 }));
+          }}
+          markers={
+            showSegments && activeRun
+              ? activeRun.segments.map((segment) => ({ ...segment }))
+              : undefined
+          }
+          activeMarkerId={activeSegment?.id}
+          onPickMarker={(marker) => {
+            const segment = activeRun?.segments.find(({ id }) => id === marker.id);
+            if (segment) selectSegment(segment);
+          }}
+          onSeek={seek}
+        />
       )}
       {!waveform.data && (
         <p role="status">
@@ -389,36 +238,6 @@ export function AudioFilePreview({
         {autoVolumeFailed && (
           <span role="status">このブラウザでは音量を自動調整できません。</span>
         )}
-        {duration > 0 && (
-          <div className="audio-file-preview-zoom" role="group" aria-label="波形の表示">
-            {view && (
-              <span>
-                {formatAudioTime(view.start, 0)}–{formatAudioTime(view.end, 0)} を表示中
-              </span>
-            )}
-            <IconButton
-              label="縮小"
-              disabled={!view}
-              onClick={() => setView(zoomView(view, fullMs, 2))}
-            >
-              <ZoomOut size={18} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label="拡大"
-              disabled={viewEnd - viewStart <= Math.min(minimumViewMs, fullMs)}
-              onClick={() => setView(zoomView(view, fullMs, 0.5, time * 1000))}
-            >
-              <ZoomIn size={18} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label="全体を表示"
-              disabled={!view}
-              onClick={() => setView(undefined)}
-            >
-              <Maximize2 size={18} aria-hidden="true" />
-            </IconButton>
-          </div>
-        )}
       </div>
       <AudioTranscriptPanel
         key={`${organizationId}:${item.id}`}
@@ -434,6 +253,8 @@ export function AudioFilePreview({
             <AudioAnalysisDetails organizationId={organizationId} itemId={item.id} />
           ) : null
         }
+        focusMaterial={focusMaterial}
+        onMaterialChange={setDetailId}
         onSelect={(span) => {
           setTranscriptSpan(span);
           if (span) seek(span.start_ms / 1000);
@@ -460,7 +281,7 @@ export function AudioFilePreview({
                 checked={showSegments}
                 onChange={(event) => setShowSegments(event.currentTarget.checked)}
               />
-              分割区間を波形に表示
+              分割位置を波形に表示
             </label>
             {relations.data &&
               (relations.data.runs.length > 1 ||
@@ -531,7 +352,7 @@ export function AudioFilePreview({
               type="button"
               onClick={playSegment}
             >
-              選択区間を再生
+              選んだ素材を再生
             </Button>
           )}
           {segmentPlaybackFailed && (

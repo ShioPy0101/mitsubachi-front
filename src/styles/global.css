@@ -2587,7 +2587,7 @@ tr.dragging-row .drive-item-info-action {
   gap: var(--space-2) var(--space-3);
 }
 
-/* 波形と再生：音量の自動調整（左）と、波形の表示倍率のアイコン（右） */
+/* 再生：音量の自動調整 */
 .audio-file-preview-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -2599,16 +2599,6 @@ tr.dragging-row .drive-item-info-action {
   align-items: center;
   gap: var(--space-2);
   cursor: pointer;
-}
-.audio-file-preview-zoom {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-left: auto;
-}
-.audio-file-preview-zoom .icon-button {
-  width: 36px;
-  height: 36px;
 }
 .audio-file-preview-toolbar span {
   color: var(--color-text-muted);
@@ -4547,7 +4537,7 @@ tr.dragging-row .drive-item-info-action {
     min-height: 0;
     min-width: 0;
   }
-  .audio-file-preview:has(.audio-transcript-panel) > .audio-file-preview-waveform,
+  .audio-file-preview:has(.audio-transcript-panel) > .audio-waveform-view,
   .audio-file-preview:has(.audio-transcript-panel) > audio {
     flex: 0 0 auto;
   }
@@ -4835,31 +4825,130 @@ tr.dragging-row .drive-item-info-action {
   text-decoration: line-through;
 }
 
-/* 波形の上のダウンロードする素材区間（素材区間の一覧の選択と同じ） */
+/* 素材：開始から終了まで波形の背景に半透明で重ねる（以前の分割区間のオーバーレイと同じ方式）。全体を押せる。
+   通常＝薄い色、詳細を表示中＝濃い色と上下の線、ダウンロードの対象外＝灰色。再生済みは波形の線の色で示す。 */
 .audio-file-preview-materials {
   position: absolute;
-  inset: auto 0 0;
-  top: calc(var(--audio-waveform-height) - var(--space-3));
-  height: var(--space-3);
+  inset: 0 0 auto;
+  height: var(--audio-waveform-height);
   pointer-events: none;
 }
 .audio-file-preview-materials button {
   position: absolute;
   inset-block: 0;
-  min-width: 2px;
+  /* 長い録音の全体表示でも見えるように、短い素材も 3px は確保する */
+  min-width: 3px;
   padding: 0;
   border: 0;
-  border-inline: 1px solid var(--color-surface);
-  background: var(--color-border-strong);
+  border-inline: 1px solid color-mix(in srgb, var(--color-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
   pointer-events: auto;
   cursor: pointer;
 }
-.audio-file-preview-materials button[data-selected="true"] {
-  background: var(--color-primary);
+.audio-file-preview-materials button:hover {
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
-.audio-file-preview-materials button:disabled {
+.audio-file-preview-materials button[data-download="false"] {
+  border-inline-color: var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-text-secondary) 8%, transparent);
+}
+.audio-file-preview-materials button[data-detail="true"] {
+  border-inline: 2px solid var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 26%, transparent);
+  box-shadow:
+    inset 0 3px 0 var(--color-primary),
+    inset 0 -3px 0 var(--color-primary);
+}
+
+/* 波形の上：表示している時刻の範囲（左）と、拡大・縮小・全体表示（右上） */
+.audio-waveform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.audio-waveform-range {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.audio-waveform-zoom {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.audio-waveform-zoom .icon-button {
+  width: 44px;
+  height: 36px;
+  border: 0;
+  border-radius: 0;
+  color: var(--color-text-primary);
+}
+.audio-waveform-zoom .icon-button + .icon-button {
+  border-left: 1px solid var(--color-border);
+}
+.audio-waveform-zoom .icon-button:disabled {
+  background: transparent;
+  color: var(--color-text-secondary);
   opacity: 0.4;
-  cursor: default;
+}
+.audio-waveform-view {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* 拡大中の全体ナビゲーション：音声全体の波形と目盛り。今の表示範囲を枠で示し、ドラッグで動かす */
+.audio-waveform-nav {
+  border-radius: var(--radius-sm);
+}
+.audio-waveform-nav:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.audio-waveform-nav-plot {
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.audio-waveform-nav-plot:active {
+  cursor: grabbing;
+}
+.audio-waveform-nav .audio-waveform-plot {
+  height: 36px;
+}
+.audio-waveform-nav .audio-waveform-cursor-label {
+  display: none;
+}
+.audio-waveform-nav-materials,
+.audio-waveform-nav-window {
+  position: absolute;
+  top: 0;
+  height: 36px;
+  pointer-events: none;
+}
+.audio-waveform-nav-materials {
+  inset-inline: 0;
+}
+.audio-waveform-nav-materials span {
+  position: absolute;
+  bottom: 0;
+  min-width: 2px;
+  height: 6px;
+  background: color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+.audio-waveform-nav-materials span[data-detail="true"] {
+  height: 100%;
+  background: color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+.audio-waveform-nav-window {
+  min-width: 4px;
+  border: 2px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-sizing: border-box;
 }
 
 /* ダウンロードの設定（ダウンロードを押したときだけ開く） */
@@ -4874,8 +4963,7 @@ tr.dragging-row .drive-item-info-action {
 .audio-download-form .modal-actions {
   margin-top: 0;
 }
-/* 波形の表示倍率・文章のアイコンは、使えないときも枠や背景を付けず薄くするだけにする */
-.audio-file-preview-zoom .icon-button:disabled,
+/* 文章のアイコンは、使えないときも枠や背景を付けず薄くするだけにする */
 .audio-transcript-sentence-tools .icon-button:disabled {
   border-color: transparent;
   background: transparent;
