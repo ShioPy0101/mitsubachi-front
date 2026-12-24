@@ -19,6 +19,7 @@ function job(overrides: Partial<AudioJob>): AudioJob {
       mode: "server",
       model: "auto",
       collection_pipeline: "two_stage",
+      proper_noun_correction: true,
     },
     generated_count: 3,
     failed_count: 1,

@@ -37,6 +37,8 @@ const jobSchema = z.object({
       transcription: z.enum(["none", "browser", "cloud"]),
       gemini: z.boolean(),
       collection_pipeline: z.literal("two_stage").optional(),
+      // ジョブ作成時の AI 利用ポリシー。無いのは無効。
+      proper_noun_correction: z.boolean().optional(),
       mode: audioMode.optional(),
       model: audioModel.optional(),
       naming_only: z.boolean().optional(),
@@ -109,7 +111,9 @@ export function collectionStage(job: AudioJob) {
   if (review?.state === "succeeded") return 3;
   if (review?.state === "applying") return 2;
   if (!review?.text_completed) return 0;
-  return review.station_names ? 2 : 1;
+  return review.station_names || !job.processing_options?.proper_noun_correction
+    ? 2
+    : 1;
 }
 
 export async function queueAudioJobs(

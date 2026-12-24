@@ -105,6 +105,9 @@ function audioStepStates(
   return stepLabels.flatMap((label, index) => {
     if (index >= 2 && !transcribes) return [];
     if (index >= 3 && !job.processing_options?.gemini) return [];
+    // ポリシーで無効な固有名詞補正は、工程に数えない。
+    if (grouped && index === 4 && !job.processing_options?.proper_noun_correction)
+      return [];
     const optional =
       index === stepLabels.length - 1 &&
       (!job.collection_review || job.collection_review.state === "skipped");
@@ -438,9 +441,11 @@ export function AudioOrganizingProgress({
               ? "素材群の補正結果を反映しています。"
               : job.collection_review?.state === "running"
                 ? grouped
-                  ? collectionStage(job) === 0
-                    ? "録音全体の文脈を参照して文章を補正し、内容を整理しています。"
-                    : "駅名などの固有名詞を確かめています。名前と本文は、この確認が終わってから反映します。"
+                  ? [
+                      "録音全体の文脈を参照して文章を補正し、内容を整理しています。",
+                      "駅名などの固有名詞を確かめています。名前と本文は、この確認が終わってから反映します。",
+                      "補正結果を反映する準備をしています。",
+                    ][Math.min(collectionStage(job), 2)]
                   : job.processing_options?.naming_only
                     ? "録音全体の表記と命名を補正しています。"
                     : "素材群全体の表記と命名を補正しています。"

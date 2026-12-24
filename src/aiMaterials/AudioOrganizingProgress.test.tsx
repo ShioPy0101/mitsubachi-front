@@ -214,6 +214,7 @@ it.each<[string, AudioJob["collection_review"], string | undefined, string[]]>([
           transcription: "cloud",
           gemini: true,
           collection_pipeline: "two_stage",
+          proper_noun_correction: true,
         },
         browser_vad_pending: false,
         transcribed_count: 4,
@@ -247,4 +248,30 @@ it.each<[string, AudioJob["collection_review"], string | undefined, string[]]>([
   expect(document.querySelector(".upload-progress-step")?.textContent).toBe(
     current ?? "",
   );
+});
+
+it("leaves proper noun correction out of the stages when the policy has it off", () => {
+  const disabled = (review: AudioJob["collection_review"]) =>
+    view([
+      job(1, {
+        processing_options: {
+          detection: "browser_vad",
+          transcription: "cloud",
+          gemini: true,
+          collection_pipeline: "two_stage",
+        },
+        browser_vad_pending: false,
+        transcribed_count: 4,
+        analysis_running: false,
+        collection_review: review,
+      }),
+    ]);
+  const current = () => document.querySelector(".upload-progress-step")?.textContent;
+  const running = { state: "running", error_code: null } as const;
+  const { rerender } = render(disabled({ ...running, text_completed: false }));
+  expect(screen.queryByText("固有名詞補正")).toBeNull();
+  expect(current()).toBe("4/5 文章補正・内容整理");
+  rerender(disabled({ ...running, text_completed: true, station_names: "skipped" }));
+  expect(current()).toBe("5/5 素材整理・命名反映");
+  expect(screen.queryByText(/固有名詞/)).toBeNull();
 });
