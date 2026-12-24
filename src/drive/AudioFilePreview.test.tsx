@@ -220,6 +220,52 @@ it("applies the same gain to the playback volume and the waveform only while aut
   vi.unstubAllGlobals();
 });
 
+it.each([
+  {
+    name: "raises a quiet recording",
+    peaks: [0.05, 0.1],
+    original: { main: "26.75V29.25", navigator: "25.50V30.50" },
+    adjusted: { main: "16.86V39.14", navigator: "5.72V50.28" },
+  },
+  {
+    name: "lowers a recording above the target peak",
+    peaks: [0.5, 1],
+    original: { main: "15.50V40.50", navigator: "3.00V53.00" },
+    adjusted: { main: "16.86V39.14", navigator: "5.72V50.28" },
+  },
+])(
+  "$name in both the main and the navigator waveform without loading it again",
+  async ({ peaks, original, adjusted }) => {
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.mocked(loadAudioWaveform).mockResolvedValue({
+      durationMs: 120_000,
+      bucketMs: 60_000,
+      peaks: Float32Array.from(peaks),
+    });
+    openPreview();
+    const toggle = await screen.findByRole("switch", { name: "音量を自動調整" });
+    await vi.waitFor(() => expect(toggle).toBeEnabled());
+    // ナビゲーションは拡大中だけ表示される。メインは前半（1 つ目の区間）だけになる。
+    fireEvent.click(screen.getByRole("button", { name: "拡大" }));
+    const navigator = screen.getByRole("slider", { name: "波形の表示範囲" });
+    const expectWaveforms = (expected: { main: string; navigator: string }) => {
+      expect(peaksPath()).toContain(`M500.69 ${expected.main}`);
+      expect(navigator.querySelector("defs path")?.getAttribute("d")).toContain(
+        `M750.69 ${expected.navigator}`,
+      );
+    };
+    const loads = vi.mocked(loadAudioWaveform).mock.calls.length;
+
+    expectWaveforms(original);
+    fireEvent.click(toggle);
+    expectWaveforms(adjusted);
+    fireEvent.click(toggle);
+    expectWaveforms(original);
+    expect(loadAudioWaveform).toHaveBeenCalledTimes(loads);
+    vi.unstubAllGlobals();
+  },
+);
+
 it("leaves silence at its own volume", async () => {
   FakeAudioContext.instances = [];
   vi.stubGlobal("AudioContext", FakeAudioContext);
