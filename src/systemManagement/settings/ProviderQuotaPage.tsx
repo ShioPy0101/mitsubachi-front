@@ -59,6 +59,7 @@ const reasons: Record<string, string> = {
 const modelPools: Record<string, string> = {
   text: "文章補正・素材命名",
   transcription: "文字起こし",
+  decision: "駅名の選択",
 };
 
 function time(value: string | null | undefined) {

@@ -58,7 +58,6 @@ export function AudioTranscriptionTimeline({
     job.naming_count,
     job.analysis_running,
     job.collection_review?.state,
-    job.collection_review?.syntax_count,
     refetch,
   ]);
 

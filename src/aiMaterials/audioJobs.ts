@@ -37,6 +37,8 @@ const jobSchema = z.object({
       transcription: z.enum(["none", "browser", "cloud"]),
       gemini: z.boolean(),
       collection_pipeline: z.literal("two_stage").optional(),
+      // ジョブ作成時の AI 利用ポリシー。無いのは無効。
+      proper_noun_correction: z.boolean().optional(),
       mode: audioMode.optional(),
       model: audioModel.optional(),
       naming_only: z.boolean().optional(),
@@ -86,12 +88,33 @@ const jobSchema = z.object({
       ]),
       error_code: z.string().nullable(),
       resumes_at: z.string().nullish(),
-      syntax_count: z.number().optional(),
+      // 終わった段階だけが届く。途中の本文や名前は、確定するまで届かない。
+      text_completed: z.boolean().optional(),
+      station_names: z.enum(["completed", "skipped"]).nullish(),
     })
     .nullish(),
 });
 
 export type AudioJob = z.infer<typeof jobSchema>;
+
+// 素材整理（二段階）で、文字起こしの後に進む工程。
+export const collectionStages = [
+  "文章補正・内容整理",
+  "固有名詞補正",
+  "素材整理・命名反映",
+] as const;
+
+// 次に終わる工程の番号（collectionStages の順）。すべて終わっていれば 3。
+// 反映中・完了なら、途中の記録が無くても（旧形式で処理したジョブなど）前の工程は終わっている。
+export function collectionStage(job: AudioJob) {
+  const review = job.collection_review;
+  if (review?.state === "succeeded") return 3;
+  if (review?.state === "applying") return 2;
+  if (!review?.text_completed) return 0;
+  return review.station_names || !job.processing_options?.proper_noun_correction
+    ? 2
+    : 1;
+}
 
 export async function queueAudioJobs(
   organizationId: number,

@@ -70,6 +70,7 @@ function effectiveRows(
         ] as [string, React.ReactNode][])
       : []),
     ["クラウド補正・自動命名", policy.cloud_correction ? "使う" : "使わない"],
+    ["固有名詞補正", policy.proper_noun_correction ? "使う" : "使わない"],
     [
       "利用量制限",
       policy.usage_limits_enabled

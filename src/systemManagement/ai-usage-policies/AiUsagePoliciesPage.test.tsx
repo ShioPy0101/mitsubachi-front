@@ -21,6 +21,7 @@ const browser = {
   ai_enabled: true,
   transcription_method: "browser",
   cloud_correction: true,
+  proper_noun_correction: false,
   usage_limits_enabled: false,
   limits: noLimits,
   audio_split_settings: defaultAudioSplitSettings,
@@ -194,6 +195,7 @@ it("creates a policy with limits that stay saved", async () => {
         ai_enabled: true,
         transcription_method: "whisper",
         cloud_correction: true,
+        proper_noun_correction: false,
         usage_limits_enabled: true,
         audio_split_settings: {
           ...defaultAudioSplitSettings,
@@ -233,6 +235,7 @@ it("asks before an edit that changes organizations and sends the lock version", 
           ai_enabled: false,
           transcription_method: "whisper",
           cloud_correction: true,
+          proper_noun_correction: false,
           usage_limits_enabled: false,
           audio_split_settings: defaultAudioSplitSettings,
           limits: noLimits,
@@ -321,4 +324,32 @@ it("saves all common audio limits for every organization", async () => {
       lock_version: 2,
     },
   });
+});
+
+it("turns proper noun correction on only together with cloud correction", async () => {
+  renderPage();
+  await screen.findByRole("rowheader", { name: /Gemini/ });
+  fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
+  const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
+  const correction = within(dialog).getByRole("checkbox", {
+    name: /クラウドで文字起こしを補正/,
+  });
+  const properNouns = within(dialog).getByRole("checkbox", { name: /固有名詞補正/ });
+  expect(properNouns).not.toBeChecked();
+  fireEvent.click(properNouns);
+  expect(properNouns).toBeChecked();
+  fireEvent.click(correction);
+  expect(properNouns).toBeDisabled();
+  expect(properNouns).not.toBeChecked();
+  fireEvent.click(correction);
+  fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを保存" }));
+  await vi.waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(`${path}/3`, {
+      method: "PATCH",
+      body: expect.objectContaining({
+        cloud_correction: true,
+        proper_noun_correction: true,
+      }) as unknown,
+    }),
+  );
 });

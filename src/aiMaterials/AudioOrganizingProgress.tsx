@@ -12,7 +12,12 @@ import {
   type AudioModel,
   type BrowserCapability,
 } from "./audioRunSettings";
-import { quotaResumeLabel, type AudioJob } from "./audioJobs";
+import {
+  collectionStage,
+  collectionStages,
+  quotaResumeLabel,
+  type AudioJob,
+} from "./audioJobs";
 import { audioJobFailure } from "./audioJobFailure";
 import { audioJobActive, type useAudioOrganizing } from "./useAudioOrganizing";
 import "./audioOrganizing.css";
@@ -43,13 +48,15 @@ function audioStepStates(
   const transcribes = job.processing_options?.transcription !== "none";
   const named = job.naming_count ?? 0;
   const grouped = job.processing_options?.collection_pipeline === "two_stage";
-  const syntaxDone =
-    grouped && total > 0 && (job.collection_review?.syntax_count ?? 0) === total;
+  const stage = collectionStage(job);
   // 命名のみは素材を切り出さず、元ファイルの区間を決めるだけ。
-  const splitLabel = job.processing_options?.naming_only ? "区間確定" : labels[1];
+  const splitLabel =
+    grouped || job.processing_options?.naming_only ? "区間確定" : labels[1];
   const stepLabels = grouped
-    ? [labels[0], splitLabel, labels[2], "構文補正", "内容整理・命名"]
+    ? [labels[0], splitLabel, labels[2], ...collectionStages]
     : [labels[0], splitLabel, ...labels.slice(2)];
+  // 確かめる駅名がない録音は固有名詞補正を行わない。工程としては終わっている。
+  const noNames = job.collection_review?.station_names === "skipped";
   const locations = [
     job.processing_options?.detection === "browser_vad" ? "ブラウザ" : "サーバー",
     "サーバー",
@@ -61,7 +68,9 @@ function audioStepStates(
           : "ブラウザ"
       : "クラウド",
     "クラウド",
-    "クラウド・サーバー",
+    ...(grouped
+      ? [noNames ? "対象なし" : "クラウド", "サーバー"]
+      : ["クラウド・サーバー"]),
   ];
   const detectionDone =
     (job.processing_options?.detection === "browser_vad" && !job.browser_vad_pending) ||
@@ -75,9 +84,7 @@ function audioStepStates(
       : transcribed < total
         ? 2
         : grouped
-          ? syntaxDone
-            ? 4
-            : 3
+          ? 3 + stage
           : job.collection_review?.state === "running" ||
               job.collection_review?.state === "applying" ||
               (!!job.collection_review && !job.analysis_running)
@@ -91,14 +98,18 @@ function audioStepStates(
     detectionDone,
     job.state === "completed",
     total > 0 && transcribed === total,
-    grouped ? syntaxDone : total > 0 && named === total,
-    job.collection_review?.state === "succeeded",
+    ...(grouped
+      ? collectionStages.map((_, index) => total > 0 && stage > index)
+      : [total > 0 && named === total, job.collection_review?.state === "succeeded"]),
   ];
   return stepLabels.flatMap((label, index) => {
     if (index >= 2 && !transcribes) return [];
     if (index >= 3 && !job.processing_options?.gemini) return [];
+    // ポリシーで無効な固有名詞補正は、工程に数えない。
+    if (grouped && index === 4 && !job.processing_options?.proper_noun_correction)
+      return [];
     const optional =
-      index === 4 &&
+      index === stepLabels.length - 1 &&
       (!job.collection_review || job.collection_review.state === "skipped");
     const skipped = optional || (job.state === "completed" && total === 0 && index > 0);
     const done = !skipped && completed[index];
@@ -381,9 +392,7 @@ export function AudioOrganizingProgress({
     const quotaWaiting = !!(job.quota_wait || job.analysis_waiting_for_quota);
     const grouped = job.processing_options?.collection_pipeline === "two_stage";
     const reviewLabel = grouped
-      ? (job.collection_review?.syntax_count ?? 0) < (job.generated_count ?? 0)
-        ? "構文補正"
-        : "内容整理・命名"
+      ? collectionStages[Math.min(collectionStage(job), 2)]
       : "全体補正";
     const folderOnly =
       job.processing_options?.naming_only &&
@@ -432,12 +441,11 @@ export function AudioOrganizingProgress({
               ? "素材群の補正結果を反映しています。"
               : job.collection_review?.state === "running"
                 ? grouped
-                  ? (job.collection_review.syntax_count ?? 0) <
-                    (job.generated_count ?? 0)
-                    ? "素材群全体の文脈を参照して構文を補正しています。"
-                    : job.processing_options?.naming_only
-                      ? "録音全体の内容を整理し、元のファイルを命名しています。"
-                      : "素材群の内容を整理し、フォルダと素材を命名しています。"
+                  ? [
+                      "録音全体の文脈を参照して文章を補正し、内容を整理しています。",
+                      "駅名などの固有名詞を確かめています。名前と本文は、この確認が終わってから反映します。",
+                      "補正結果を反映する準備をしています。",
+                    ][Math.min(collectionStage(job), 2)]
                   : job.processing_options?.naming_only
                     ? "録音全体の表記と命名を補正しています。"
                     : "素材群全体の表記と命名を補正しています。"

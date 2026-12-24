@@ -38,9 +38,9 @@ export function SentenceRow({
   const { text } = entry;
   const revision = entry.revision ?? 0;
   const client = useQueryClient();
-  // 生出力を返すかは API が決める。ここでも確認するのは、編集履歴のキャッシュがログアウト後も残り、
+  // 途中の出力（文章生成モデルの補正結果・生出力）を返すかは API が決める。ここでも確認するのは、編集履歴のキャッシュがログアウト後も残り、
   // 同じタブで続けてログインした別の利用者に見えるのを防ぐため。
-  const showRawText = canUseSystemAdmin(useContext(AuthContext)?.user ?? null);
+  const showModelTexts = canUseSystemAdmin(useContext(AuthContext)?.user ?? null);
   const [mode, setMode] = useState<"edit" | "history">();
   const [draft, setDraft] = useState(text);
   const [saving, setSaving] = useState(false);
@@ -228,17 +228,27 @@ export function SentenceRow({
                 <p className="audio-transcript-diff">{history.data.original.text}</p>
                 {restoreButton(0, history.data.head)}
               </li>
-              {showRawText && history.data.raw_text && (
-                <li>
-                  <div className="audio-transcript-history-meta">
-                    <span className="audio-transcript-history-badge" data-origin="ai">
-                      文字起こしモデルの生出力
-                    </span>
-                    <span>閲覧専用</span>
-                  </div>
-                  <p className="audio-transcript-diff">{history.data.raw_text}</p>
-                </li>
-              )}
+              {showModelTexts &&
+                [
+                  ["文章生成モデルの補正結果", history.data.text_model_text],
+                  ["文字起こしモデルの生出力", history.data.raw_text],
+                ].map(
+                  ([label, output]) =>
+                    output && (
+                      <li key={label}>
+                        <div className="audio-transcript-history-meta">
+                          <span
+                            className="audio-transcript-history-badge"
+                            data-origin="ai"
+                          >
+                            {label}
+                          </span>
+                          <span>閲覧専用</span>
+                        </div>
+                        <p className="audio-transcript-diff">{output}</p>
+                      </li>
+                    ),
+                )}
             </ol>
           )}
         </div>

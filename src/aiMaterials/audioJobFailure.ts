@@ -1,4 +1,4 @@
-import type { AudioJob } from "./audioJobs";
+import { collectionStage, collectionStages, type AudioJob } from "./audioJobs";
 
 const permanentErrors = new Set([
   "source_unavailable",
@@ -60,9 +60,7 @@ export function audioJobFailure(job: AudioJob, local?: string) {
     summary: "AI補正",
     collection:
       job.processing_options?.collection_pipeline === "two_stage"
-        ? (job.collection_review?.syntax_count ?? 0) < (job.generated_count ?? 0)
-          ? "構文補正"
-          : "内容整理・命名"
+        ? collectionStages[Math.min(collectionStage(job), 2)]
         : "全体補正",
   }[stage];
   const retryable =
