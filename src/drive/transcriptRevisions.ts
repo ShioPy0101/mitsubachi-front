@@ -14,6 +14,9 @@ export type TranscriptRevisionState = {
   sentence_id: number;
   head: number;
   original: { text: string; start_ms: number; end_ms: number };
+  // 文字起こしモデルの補正前の出力。システム管理者への応答にだけあり、取得できなければ無い。
+  // リビジョンではないので、差分の基・編集・復元には使わない。
+  raw_text?: string;
   revisions: TranscriptRevision[];
 };
 

@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Pencil } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import { ApiError } from "../api/errors";
+import { AuthContext } from "../auth/AuthContext";
+import { canUseSystemAdmin } from "../auth/permissions";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
 import type { TranscriptSpan } from "./AudioTranscriptPanel";
@@ -36,6 +38,9 @@ export function SentenceRow({
   const { text } = entry;
   const revision = entry.revision ?? 0;
   const client = useQueryClient();
+  // 生出力を返すかは API が決める。ここでも確認するのは、編集履歴のキャッシュがログアウト後も残り、
+  // 同じタブで続けてログインした別の利用者に見えるのを防ぐため。
+  const showRawText = canUseSystemAdmin(useContext(AuthContext)?.user ?? null);
   const [mode, setMode] = useState<"edit" | "history">();
   const [draft, setDraft] = useState(text);
   const [saving, setSaving] = useState(false);
@@ -206,6 +211,17 @@ export function SentenceRow({
                   {restoreButton(entry.number, history.data.head)}
                 </li>
               ))}
+              {showRawText && history.data.raw_text && (
+                <li data-origin="ai">
+                  <div className="audio-transcript-history-meta">
+                    <span className="audio-transcript-history-badge" data-origin="ai">
+                      文字起こしモデルの生出力
+                    </span>
+                    <span>閲覧専用</span>
+                  </div>
+                  <p className="audio-transcript-diff">{history.data.raw_text}</p>
+                </li>
+              )}
               <li data-origin="ai">
                 <div className="audio-transcript-history-meta">
                   <span className="audio-transcript-history-badge" data-origin="ai">

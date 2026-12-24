@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { beforeEach, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import { AuthContext } from "../auth/AuthContext";
 import { AudioTranscriptPanel } from "./AudioTranscriptPanel";
 import { useMaterialSelection } from "./materialSelection";
+import { SentenceRow } from "./SentenceRevisions";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("../api/client", async (original) => ({
@@ -443,4 +445,98 @@ it("文章の本文をその場で編集し、編集履歴の差分からAIの�
   } finally {
     client.clear();
   }
+});
+
+describe("文字起こしモデルの生出力", () => {
+  async function openHistory(systemAdmin: boolean, rawText?: string) {
+    request.mockReset().mockResolvedValue({
+      data: {
+        sentence_id: 101,
+        head: 1,
+        original: { text: "次は新得です。", start_ms: 1000, end_ms: 3000 },
+        ...(rawText === undefined ? {} : { raw_text: rawText }),
+        revisions: [
+          {
+            number: 1,
+            parent: 0,
+            text: "次は新得に停まります。",
+            restored_from: null,
+            user: { id: 3, name: "山田" },
+            created_at: "2026-12-23T05:00:00Z",
+          },
+        ],
+      },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AuthContext.Provider
+        value={{
+          status: "authenticated",
+          user: {
+            id: 1,
+            email: "user@example.test",
+            name: "User",
+            role: systemAdmin ? "system_admin" : "member",
+            system_admin: systemAdmin,
+            suspended: false,
+            organization: { id: 9, name: "映像制作部" },
+            memberships: [],
+          },
+          error: null,
+          isLoading: false,
+          isAuthenticated: true,
+          retryAuthCheck: () => {},
+        }}
+      >
+        <QueryClientProvider client={client}>
+          <ul>
+            <SentenceRow
+              entry={{
+                id: 101,
+                start_ms: 1000,
+                end_ms: 3000,
+                source_ranges: [[1000, 3000]],
+                text: "次は新得に停まります。",
+                revision: 1,
+                downloadable: true,
+              }}
+              path="/revisions"
+              selected={false}
+              playing={false}
+              selectable
+              onSelect={() => {}}
+              onSaved={() => {}}
+            />
+          </ul>
+        </QueryClientProvider>
+      </AuthContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "編集履歴" }));
+    return within(await screen.findByRole("list", { name: "編集履歴" })).getAllByRole(
+      "listitem",
+    );
+  }
+
+  it("システム管理者にはAIの初期出力の前に閲覧専用で表示する", async () => {
+    const [, raw, original, ...rest] = await openHistory(true, "次は心得です。");
+    expect(rest).toHaveLength(0);
+    expect(within(raw).getByText("文字起こしモデルの生出力")).toBeVisible();
+    expect(within(raw).getByText("次は心得です。")).toBeVisible();
+    expect(within(raw).queryByRole("button")).toBeNull();
+    expect(within(original).getByText("AIの初期出力")).toBeVisible();
+    expect(
+      within(original).getByRole("button", { name: "この版に戻す" }),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ["生出力を取得できない", true, undefined],
+    ["生出力が空", true, ""],
+    ["キャッシュに生出力が残っていてもシステム管理者でない", false, "次は心得です。"],
+  ])("%sときは表示しない", async (_name, systemAdmin, rawText) => {
+    const items = await openHistory(systemAdmin, rawText);
+    expect(items).toHaveLength(2);
+    expect(screen.queryByText("文字起こしモデルの生出力")).toBeNull();
+    expect(within(items[1]).getByText("AIの初期出力")).toBeVisible();
+  });
 });
