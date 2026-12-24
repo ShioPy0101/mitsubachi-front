@@ -14,8 +14,10 @@ export type TranscriptRevisionState = {
   sentence_id: number;
   head: number;
   original: { text: string; start_ms: number; end_ms: number };
-  // 文字起こしモデルの補正前の出力。システム管理者への応答にだけあり、取得できなければ無い。
+  // モデルの途中の出力。システム管理者への応答にだけあり、残っていなければ無い。
   // リビジョンではないので、差分の基・編集・復元には使わない。
+  // text_model_text: 文章生成モデルの補正結果（駅名の意思決定より前）。raw_text: 文字起こしモデルの生出力。
+  text_model_text?: string;
   raw_text?: string;
   revisions: TranscriptRevision[];
 };

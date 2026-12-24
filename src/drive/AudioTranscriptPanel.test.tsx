@@ -449,16 +449,17 @@ it("文章の本文をその場で編集し、編集履歴の差分からAIの�
   }
 });
 
-describe("文字起こしモデルの生出力", () => {
+describe("モデルの途中の出力", () => {
   type Role = "member" | "organization_admin" | "system_admin";
 
-  async function openHistory(role: Role, rawText?: string) {
+  async function openHistory(role: Role, rawText?: string, textModelText?: string) {
     request.mockReset().mockResolvedValue({
       data: {
         sentence_id: 101,
         head: 1,
         original: { text: "次は新得です。", start_ms: 1000, end_ms: 3000 },
         ...(rawText === undefined ? {} : { raw_text: rawText }),
+        ...(textModelText === undefined ? {} : { text_model_text: textModelText }),
         revisions: [
           {
             number: 1,
@@ -538,6 +539,24 @@ describe("文字起こしモデルの生出力", () => {
     ).toBeVisible();
   });
 
+  it("文章生成モデルの補正結果は、AIの初期出力と生出力の間に閲覧専用で表示する", async () => {
+    const items = await openHistory("system_admin", "次は心得です。", "次は信徳です。");
+    expect(
+      items
+        .slice(1)
+        .map((item) => [
+          item.querySelector(".audio-transcript-history-badge")?.textContent,
+          item.querySelector("p")?.textContent,
+        ]),
+    ).toEqual([
+      ["AIの初期出力", "次は新得です。"],
+      ["文章生成モデルの補正結果", "次は信徳です。"],
+      ["文字起こしモデルの生出力", "次は心得です。"],
+    ]);
+    expect(within(items[2]).getByText("閲覧専用")).toBeVisible();
+    expect(within(items[2]).queryByRole("button")).toBeNull();
+  });
+
   it.each([
     ["生出力を取得できない", undefined],
     ["生出力が空", ""],
@@ -555,12 +574,13 @@ describe("文字起こしモデルの生出力", () => {
     ["メンバー（キャッシュに生出力あり）", "member", "次は心得です。"],
     ["組織管理者（キャッシュに生出力あり）", "organization_admin", "次は心得です。"],
   ])("%sには表示せず、編集と復元は従来どおり使える", async (_name, role, rawText) => {
-    const items = await openHistory(role, rawText);
+    // 文章生成モデルの補正結果も同じ条件で隠す。
+    const items = await openHistory(role, rawText, rawText && "次は信徳です。");
     expect(items).toHaveLength(2);
     expect(within(items[0]).getByText("第1版")).toBeVisible();
     expect(within(items[1]).getByText("AIの初期出力")).toBeVisible();
     expect(screen.queryByText("文字起こしモデルの生出力")).toBeNull();
-    expect(screen.queryByText(/心得/)).toBeNull();
+    expect(screen.queryByText(/心得|信徳/)).toBeNull();
     expect(screen.getByRole("button", { name: "編集" })).toBeEnabled();
     fireEvent.click(within(items[1]).getByRole("button", { name: "この版に戻す" }));
     await waitFor(() =>
