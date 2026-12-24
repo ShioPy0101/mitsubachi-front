@@ -39,7 +39,7 @@ export function AudioWaveformView({
   // 停止中・シーク後の再生位置。再生中はプレイヤーから毎フレーム読む。
   timeMs: number;
   waveform?: AudioWaveform;
-  // 表示用の正規化（再生音量の自動調整とは別。再生・ダウンロードの音は変えない）。
+  // 聞こえる音量と波形の高さを一致させるため、再生音量と同じ倍率を渡す（自動調整が OFF なら 1）。
   displayGain: number;
   // 一覧で選んだ文章の元音声の範囲。
   activeRanges?: [number, number][];

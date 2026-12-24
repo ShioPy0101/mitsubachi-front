@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import "../aiMaterials/audioOrganizing.css";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform";
-import { waveformDisplayGain, type AudioWaveform } from "../aiMaterials/waveformPeaks";
+import type { AudioWaveform } from "../aiMaterials/waveformPeaks";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
 import {
@@ -103,10 +103,6 @@ export function AudioFilePreview({
   // ダウンロードにも同じ倍率を掛ける（音声全体の最大振幅から求めた 1 つの値。最大振幅が目標より大きければ負）。
   const exportGainDb = gain !== 1 ? Math.round(2000 * Math.log10(gain)) / 100 : 0;
   const connectPlaybackGain = usePlaybackGain(player, gain);
-  const displayGain = useMemo(
-    () => waveformDisplayGain(shownWaveform),
-    [shownWaveform],
-  );
   const toggleAutoVolume = (enabled: boolean) => {
     // ユーザー操作の中で Web Audio につなぐ（自動再生の制限で無音にならないように）。
     if (enabled && !connectPlaybackGain()) {
@@ -176,7 +172,7 @@ export function AudioFilePreview({
           durationMs={fullMs}
           timeMs={time * 1000}
           waveform={shownWaveform}
-          displayGain={displayGain}
+          displayGain={gain}
           activeRanges={transcriptSpan?.source_ranges}
           materials={materialSelection.ranges}
           isDownloadTarget={materialSelection.isSelected}
