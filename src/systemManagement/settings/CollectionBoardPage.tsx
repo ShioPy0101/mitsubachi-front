@@ -154,6 +154,7 @@ const quotaReasons: Record<string, string> = {
 const modelPools: Record<string, string> = {
   text: "文章補正・命名",
   transcription: "文字起こし",
+  decision: "駅名の選択",
 };
 const meters: { usage: string; limit: string; label: string }[] = [
   { usage: "minute_requests", limit: "rpm", label: "1分のリクエスト" },
