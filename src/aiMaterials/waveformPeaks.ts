@@ -102,30 +102,3 @@ export function peakColumns(
   }
   return result;
 }
-
-// 波形の表示だけに掛ける倍率。小さい音の録音でも形が見えるように、読んだところまでの振幅の上位 0.1%（短い突発音を除いた大きさ）を
-// 高さの 9 割にそろえる。再生音量・ダウンロードには掛けない。無音は 1。
-export const waveformDisplayMaximumGain = 100;
-export function waveformDisplayGain(waveform: AudioWaveform | undefined) {
-  if (!waveform) return 1;
-  const count = Math.min(
-    waveform.peaks.length,
-    Math.ceil(waveform.durationMs / Math.max(1, waveform.bucketMs)),
-  );
-  if (count <= 0) return 1;
-  const bins = new Uint32Array(1024);
-  for (let index = 0; index < count; index += 1)
-    bins[Math.min(1023, Math.floor(Math.max(0, waveform.peaks[index]) * 1024))] += 1;
-  // 大きい方から 0.1% の区間を除いた中で最大の振幅。
-  let rest = Math.floor(count * 0.001);
-  let level = 0;
-  for (let bin = 1023; bin >= 0; bin -= 1) {
-    if (bins[bin] > rest) {
-      level = (bin + 1) / 1024;
-      break;
-    }
-    rest -= bins[bin];
-  }
-  if (level <= 1 / 1024) return 1;
-  return Math.min(0.9 / level, waveformDisplayMaximumGain);
-}

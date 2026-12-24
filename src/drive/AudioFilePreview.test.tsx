@@ -180,7 +180,7 @@ class FakeAudioContext {
 const peaksPath = () =>
   document.querySelector("defs path")?.getAttribute("d") ?? "missing waveform";
 
-it("normalizes the playback volume by the whole file's peak, and the waveform for display only", async () => {
+it("applies the same gain to the playback volume and the waveform only while auto volume is on", async () => {
   FakeAudioContext.instances = [];
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.mocked(loadAudioWaveform).mockResolvedValue({
@@ -192,10 +192,11 @@ it("normalizes the playback volume by the whole file's peak, and the waveform fo
   expect(audio.crossOrigin).toBe("use-credentials");
   const toggle = await screen.findByRole("switch", { name: "音量を自動調整" });
   await vi.waitFor(() => expect(toggle).toBeEnabled());
-  // 切り替えるまでは Web Audio につながない。波形は表示用に正規化し、小さい音（最大 0.1）でも高さの約 9 割で描く。
+  // 切り替えるまでは Web Audio につながず、波形も元の振幅のまま描く。
   expect(FakeAudioContext.instances).toHaveLength(0);
-  const normalized = peaksPath();
-  expect(normalized).toContain("M750.69 5.63V50.37");
+  const original = peaksPath();
+  expect(original).toContain("M250.69 26.75V29.25");
+  expect(original).toContain("M750.69 25.50V30.50");
   audio.currentTime = 80;
   fireEvent.timeUpdate(audio);
   pauseAudio.mockClear();
@@ -205,19 +206,65 @@ it("normalizes the playback volume by the whole file's peak, and the waveform fo
   const [context] = FakeAudioContext.instances;
   expect(context.sources).toEqual([audio]);
   expect(context.gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(gain, 3, 0.005);
-  // 波形の表示倍率は再生音量と独立していて、切り替えても変わらない。
-  expect(peaksPath()).toBe(normalized);
+  expect(peaksPath()).toContain("M250.69 16.86V39.14");
+  expect(peaksPath()).toContain("M750.69 5.72V50.28");
   expect(audio.currentTime).toBe(80);
   expect(pauseAudio).not.toHaveBeenCalled();
 
   fireEvent.click(toggle);
   expect(context.gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 3, 0.005);
-  expect(peaksPath()).toBe(normalized);
+  expect(peaksPath()).toBe(original);
   expect(audio.currentTime).toBe(80);
   expect(pauseAudio).not.toHaveBeenCalled();
   expect(FakeAudioContext.instances).toHaveLength(1);
   vi.unstubAllGlobals();
 });
+
+it.each([
+  {
+    name: "raises a quiet recording",
+    peaks: [0.05, 0.1],
+    original: { main: "26.75V29.25", navigator: "25.50V30.50" },
+    adjusted: { main: "16.86V39.14", navigator: "5.72V50.28" },
+  },
+  {
+    name: "lowers a recording above the target peak",
+    peaks: [0.5, 1],
+    original: { main: "15.50V40.50", navigator: "3.00V53.00" },
+    adjusted: { main: "16.86V39.14", navigator: "5.72V50.28" },
+  },
+])(
+  "$name in both the main and the navigator waveform without loading it again",
+  async ({ peaks, original, adjusted }) => {
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.mocked(loadAudioWaveform).mockResolvedValue({
+      durationMs: 120_000,
+      bucketMs: 60_000,
+      peaks: Float32Array.from(peaks),
+    });
+    openPreview();
+    const toggle = await screen.findByRole("switch", { name: "音量を自動調整" });
+    await vi.waitFor(() => expect(toggle).toBeEnabled());
+    // ナビゲーションは拡大中だけ表示される。メインは前半（1 つ目の区間）だけになる。
+    fireEvent.click(screen.getByRole("button", { name: "拡大" }));
+    const navigator = screen.getByRole("slider", { name: "波形の表示範囲" });
+    const expectWaveforms = (expected: { main: string; navigator: string }) => {
+      expect(peaksPath()).toContain(`M500.69 ${expected.main}`);
+      expect(navigator.querySelector("defs path")?.getAttribute("d")).toContain(
+        `M750.69 ${expected.navigator}`,
+      );
+    };
+    const loads = vi.mocked(loadAudioWaveform).mock.calls.length;
+
+    expectWaveforms(original);
+    fireEvent.click(toggle);
+    expectWaveforms(adjusted);
+    fireEvent.click(toggle);
+    expectWaveforms(original);
+    expect(loadAudioWaveform).toHaveBeenCalledTimes(loads);
+    vi.unstubAllGlobals();
+  },
+);
 
 it("leaves silence at its own volume", async () => {
   FakeAudioContext.instances = [];
@@ -260,7 +307,7 @@ it("draws the part read so far and offers the toggle only after the whole file i
   expect(screen.getByRole("switch", { name: "音量を自動調整" })).toBeDisabled();
   // 読んだ 30 秒（全体の 4 分の 1）だけ描く。
   const path = peaksPath() ?? "";
-  expect(path).toContain("M0.69 5.54V50.46");
+  expect(path).toContain("M0.69 15.50V40.50");
   expect(path).not.toContain("M250.69");
   finish({
     durationMs: 120_000,
@@ -270,7 +317,7 @@ it("draws the part read so far and offers the toggle only after the whole file i
   await vi.waitFor(() =>
     expect(screen.getByRole("switch", { name: "音量を自動調整" })).toBeEnabled(),
   );
-  expect(peaksPath()).toContain("M999.31 5.54V50.46");
+  expect(peaksPath()).toContain("M999.31 15.50V40.50");
 });
 
 it("zooms and scrolls the waveform, keeps the download selection, and downloads even when the waveform fails", async () => {

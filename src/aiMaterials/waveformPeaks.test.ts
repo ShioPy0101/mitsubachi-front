@@ -1,11 +1,5 @@
-import { describe, expect, it } from "vitest";
-import {
-  peakColumns,
-  waveformDisplayGain,
-  waveformDisplayMaximumGain,
-  WaveformPeaks,
-  type AudioWaveform,
-} from "./waveformPeaks";
+import { expect, it } from "vitest";
+import { peakColumns, WaveformPeaks } from "./waveformPeaks";
 
 it("keeps source offsets and silence while reducing PCM to bounded amplitude peaks", () => {
   const peaks = new WaveformPeaks();
@@ -45,34 +39,4 @@ it("5時間でも上限の区間数に収め、表示範囲の縦線ごとに最
   expect(Array.from(peakColumns(short, 0, 40, 8))).toEqual([
     0.25, 0.25, 0.5, 0.5, 0, 0, 0, 0,
   ]);
-});
-
-describe("waveformDisplayGain", () => {
-  const waveform = (peaks: Float32Array, extra: Partial<AudioWaveform> = {}) => ({
-    durationMs: peaks.length * 10,
-    bucketMs: 10,
-    peaks,
-    ...extra,
-  });
-
-  it("raises a quiet recording to 90% of the height, ignoring the loudest 0.1% (short clicks)", () => {
-    const peaks = new Float32Array(10_000).fill(0.05);
-    peaks.fill(1, 0, 10); // 0.1% の突発音
-    expect(waveformDisplayGain(waveform(peaks)) * 0.05).toBeCloseTo(0.9, 1);
-    peaks.fill(1, 0, 11); // 0.1% を超えれば、その大きさにそろえる
-    expect(waveformDisplayGain(waveform(peaks))).toBeCloseTo(0.9, 2);
-  });
-
-  it("leaves silence alone, caps the gain, and uses only the part read so far", () => {
-    expect(waveformDisplayGain(waveform(new Float32Array(100)))).toBe(1);
-    expect(waveformDisplayGain(waveform(new Float32Array(100).fill(0.002)))).toBe(
-      waveformDisplayMaximumGain,
-    );
-    const partial = new Float32Array(100).fill(0.9);
-    partial.fill(0.1, 0, 30);
-    expect(
-      waveformDisplayGain(waveform(partial, { durationMs: 300, partial: true })) * 0.1,
-    ).toBeCloseTo(0.9, 1);
-    expect(waveformDisplayGain(undefined)).toBe(1);
-  });
 });

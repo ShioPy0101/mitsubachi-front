@@ -46,7 +46,7 @@ export function AudioWaveformTrack({
   intervals: WaveformInterval[];
   durationMs: number;
   cursorMs?: number;
-  // 波形の高さに掛ける表示用の倍率（再生音量とは別）。
+  // 波形の高さに掛ける倍率。省略すると元の振幅のまま。
   gain?: number;
   // 拡大したときに表示する範囲。省略すると全体。
   viewStartMs?: number;
