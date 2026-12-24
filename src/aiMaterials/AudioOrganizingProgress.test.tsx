@@ -169,3 +169,82 @@ it("keeps the list, its scroll position, open details and order when polling cha
   expect(within(same).getByRole("list", { name: "処理工程" })).toBeVisible();
   expect(same.querySelector(".upload-progress-step")?.textContent).toBe("4/4 自動命名");
 });
+
+it.each<[string, AudioJob["collection_review"], string | undefined, string[]]>([
+  [
+    "文章生成中",
+    { state: "running", error_code: null, text_completed: false, station_names: null },
+    "4/6 文章補正・内容整理",
+    ["完了", "完了", "完了", "処理中", "", ""],
+  ],
+  [
+    "駅名の意思決定中",
+    { state: "running", error_code: null, text_completed: true, station_names: null },
+    "5/6 固有名詞補正",
+    ["完了", "完了", "完了", "完了", "処理中", ""],
+  ],
+  [
+    "駅名がなく反映中",
+    {
+      state: "applying",
+      error_code: null,
+      text_completed: true,
+      station_names: "skipped",
+    },
+    "6/6 素材整理・命名反映",
+    ["完了", "完了", "完了", "完了", "完了", "処理中"],
+  ],
+  [
+    "駅名がなく完了",
+    {
+      state: "succeeded",
+      error_code: null,
+      text_completed: true,
+      station_names: "skipped",
+    },
+    undefined,
+    ["完了", "完了", "完了", "完了", "完了", "完了"],
+  ],
+])("shows the six real stages: %s", (_name, review, current, states) => {
+  render(
+    view([
+      job(1, {
+        processing_options: {
+          detection: "browser_vad",
+          transcription: "cloud",
+          gemini: true,
+          collection_pipeline: "two_stage",
+        },
+        browser_vad_pending: false,
+        transcribed_count: 4,
+        analysis_running: false,
+        collection_review: review,
+      }),
+    ]),
+  );
+  const done = screen.queryByRole("button", { name: "完了 1 件を表示" });
+  if (done) fireEvent.click(done);
+  const steps = within(screen.getByRole("list", { name: "処理工程" })).getAllByRole(
+    "listitem",
+  );
+  const skipped = review?.station_names === "skipped";
+  expect(
+    steps.map((step) => [
+      step.querySelector("span")?.firstChild?.textContent,
+      step.querySelector(".audio-step-location")?.textContent,
+      step.querySelector(".visually-hidden")?.textContent?.trim(),
+    ]),
+  ).toEqual(
+    [
+      ["発話検出", "ブラウザ"],
+      ["区間確定", "サーバー"],
+      ["文字起こし", "クラウド"],
+      ["文章補正・内容整理", "クラウド"],
+      ["固有名詞補正", skipped ? "対象なし" : "クラウド"],
+      ["素材整理・命名反映", "サーバー"],
+    ].map((step, index) => [...step, states[index]]),
+  );
+  expect(document.querySelector(".upload-progress-step")?.textContent).toBe(
+    current ?? "",
+  );
+});
