@@ -211,18 +211,7 @@ export function SentenceRow({
                   {restoreButton(entry.number, history.data.head)}
                 </li>
               ))}
-              {showRawText && history.data.raw_text && (
-                <li data-origin="ai">
-                  <div className="audio-transcript-history-meta">
-                    <span className="audio-transcript-history-badge" data-origin="ai">
-                      文字起こしモデルの生出力
-                    </span>
-                    <span>閲覧専用</span>
-                  </div>
-                  <p className="audio-transcript-diff">{history.data.raw_text}</p>
-                </li>
-              )}
-              <li data-origin="ai">
+              <li>
                 <div className="audio-transcript-history-meta">
                   <span className="audio-transcript-history-badge" data-origin="ai">
                     AIの初期出力
@@ -239,6 +228,17 @@ export function SentenceRow({
                 <p className="audio-transcript-diff">{history.data.original.text}</p>
                 {restoreButton(0, history.data.head)}
               </li>
+              {showRawText && history.data.raw_text && (
+                <li>
+                  <div className="audio-transcript-history-meta">
+                    <span className="audio-transcript-history-badge" data-origin="ai">
+                      文字起こしモデルの生出力
+                    </span>
+                    <span>閲覧専用</span>
+                  </div>
+                  <p className="audio-transcript-diff">{history.data.raw_text}</p>
+                </li>
+              )}
             </ol>
           )}
         </div>

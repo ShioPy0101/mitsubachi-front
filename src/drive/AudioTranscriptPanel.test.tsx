@@ -433,8 +433,10 @@ it("文章の本文をその場で編集し、編集履歴の差分からAIの�
     const [latest, original] = within(list).getAllByRole("listitem");
     expect(within(latest).getByText("現在の版")).toBeVisible();
     expect(within(latest).queryByRole("button", { name: "この版に戻す" })).toBeNull();
-    expect(original).toHaveAttribute("data-origin", "ai");
-    expect(within(original).getByText("AIの初期出力")).toBeVisible();
+    expect(within(original).getByText("AIの初期出力")).toHaveAttribute(
+      "data-origin",
+      "ai",
+    );
     fireEvent.click(within(list).getByRole("button", { name: "この版に戻す" }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(
@@ -517,9 +519,11 @@ describe("文字起こしモデルの生出力", () => {
     );
   }
 
-  it("システム管理者にはAIの初期出力の前に閲覧専用で表示する", async () => {
-    const [, raw, original, ...rest] = await openHistory(true, "次は心得です。");
+  it("システム管理者には新しい順の最後に、独立した閲覧専用の項目として表示する", async () => {
+    const [latest, original, raw, ...rest] = await openHistory(true, "次は心得です。");
     expect(rest).toHaveLength(0);
+    expect(within(latest).getByText("第1版")).toBeVisible();
+    expect(raw.parentElement).toBe(latest.parentElement);
     expect(within(raw).getByText("文字起こしモデルの生出力")).toBeVisible();
     expect(within(raw).getByText("次は心得です。")).toBeVisible();
     expect(within(raw).queryByRole("button")).toBeNull();
