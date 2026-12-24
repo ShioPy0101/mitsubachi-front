@@ -32,6 +32,7 @@ type Draft = {
   ai_enabled: boolean;
   transcription_method: TranscriptionMethod;
   cloud_correction: boolean;
+  proper_noun_correction: boolean;
   usage_limits_enabled: boolean;
   limits: Record<keyof Limits, string>;
   audio_split_settings: {
@@ -64,6 +65,7 @@ function draftFrom(policy?: Policy): Draft {
       ai_enabled: true,
       transcription_method: "browser",
       cloud_correction: true,
+      proper_noun_correction: false,
       usage_limits_enabled: false,
       limits: emptyLimits,
       audio_split_settings: splitDraft(defaultAudioSplitSettings),
@@ -74,6 +76,7 @@ function draftFrom(policy?: Policy): Draft {
     ai_enabled: policy.ai_enabled,
     transcription_method: policy.transcription_method,
     cloud_correction: policy.cloud_correction,
+    proper_noun_correction: policy.proper_noun_correction,
     usage_limits_enabled: policy.usage_limits_enabled,
     audio_split_settings: splitDraft(policy.audio_split_settings),
     limits: Object.fromEntries(
@@ -106,6 +109,7 @@ function PolicyForm({
         ai_enabled: draft.ai_enabled,
         transcription_method: draft.transcription_method,
         cloud_correction: correction,
+        proper_noun_correction: correction && draft.proper_noun_correction,
         usage_limits_enabled: draft.usage_limits_enabled,
         audio_split_settings: {
           detection: draft.audio_split_settings.detection,
@@ -207,6 +211,30 @@ function PolicyForm({
         />
         <span>クラウドで文字起こしを補正し、分割済みMP3を自動命名する</span>
       </label>
+      <label className="checkbox-field">
+        <input
+          type="checkbox"
+          checked={
+            draft.transcription_method !== "none" &&
+            draft.cloud_correction &&
+            draft.proper_noun_correction
+          }
+          disabled={
+            !draft.ai_enabled ||
+            draft.transcription_method === "none" ||
+            !draft.cloud_correction
+          }
+          onChange={(event) =>
+            setDraft({ ...draft, proper_noun_correction: event.target.checked })
+          }
+        />
+        <span>
+          補正した文章の駅名を、駅名データベースと意思決定モデルで確かめて直す（固有名詞補正）
+        </span>
+      </label>
+      <p className="field-hint">
+        固有名詞補正の変更は、保存した後に作成した処理から使われます。処理中のジョブは作成時の設定のまま進みます。
+      </p>
       <fieldset className="form-group">
         <legend>音声分割の調整</legend>
         <div className="form-grid">

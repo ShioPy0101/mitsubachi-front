@@ -77,6 +77,8 @@ export const policySchema = z.object({
   ai_enabled: z.boolean(),
   transcription_method: z.enum(["browser", "whisper", "gemini", "none"]),
   cloud_correction: z.boolean(),
+  // 項目を返さない（更新前の）API では無効として扱う。
+  proper_noun_correction: z.boolean().default(false),
   usage_limits_enabled: z.boolean(),
   limits: limitsSchema,
   audio_split_settings: audioSplitSettingsSchema,
@@ -115,6 +117,8 @@ export function policySummary(policy: Policy) {
   if (!policy.ai_enabled) return "AI利用不可";
   const parts = [`文字起こし: ${transcriptionMethods[policy.transcription_method]}`];
   parts.push(policy.cloud_correction ? "クラウド補正あり" : "クラウド補正なし");
+  if (policy.cloud_correction && policy.proper_noun_correction)
+    parts.push("固有名詞補正あり");
   parts.push(policy.usage_limits_enabled ? "利用量制限あり" : "無制限");
   return parts.join(" / ");
 }
