@@ -4759,14 +4759,6 @@ tr.dragging-row .drive-item-info-action {
   padding-top: 0;
   border-top: 0;
 }
-/* AI の初期出力は人の修正と分けて、背景で区別する */
-.audio-transcript-history li[data-origin="ai"] {
-  margin-top: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border-top: 0;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-subtle);
-}
 .audio-transcript-history-meta {
   display: flex;
   flex-wrap: wrap;
@@ -4788,6 +4780,7 @@ tr.dragging-row .drive-item-info-action {
   background: var(--color-primary-soft);
   color: var(--color-primary);
 }
+/* AI の出力は人の修正と同じ配置のまま、ラベルの色で区別する */
 .audio-transcript-history-badge[data-origin="ai"] {
   background: var(--color-info-soft);
   color: var(--color-info);
