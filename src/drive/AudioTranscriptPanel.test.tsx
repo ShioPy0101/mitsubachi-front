@@ -450,7 +450,9 @@ it("文章の本文をその場で編集し、編集履歴の差分からAIの�
 });
 
 describe("文字起こしモデルの生出力", () => {
-  async function openHistory(systemAdmin: boolean, rawText?: string) {
+  type Role = "member" | "organization_admin" | "system_admin";
+
+  async function openHistory(role: Role, rawText?: string) {
     request.mockReset().mockResolvedValue({
       data: {
         sentence_id: 101,
@@ -478,8 +480,8 @@ describe("文字起こしモデルの生出力", () => {
             id: 1,
             email: "user@example.test",
             name: "User",
-            role: systemAdmin ? "system_admin" : "member",
-            system_admin: systemAdmin,
+            role,
+            system_admin: role === "system_admin",
             suspended: false,
             organization: { id: 9, name: "映像制作部" },
             memberships: [],
@@ -520,7 +522,10 @@ describe("文字起こしモデルの生出力", () => {
   }
 
   it("システム管理者には新しい順の最後に、独立した閲覧専用の項目として表示する", async () => {
-    const [latest, original, raw, ...rest] = await openHistory(true, "次は心得です。");
+    const [latest, original, raw, ...rest] = await openHistory(
+      "system_admin",
+      "次は心得です。",
+    );
     expect(rest).toHaveLength(0);
     expect(within(latest).getByText("第1版")).toBeVisible();
     expect(raw.parentElement).toBe(latest.parentElement);
@@ -534,13 +539,38 @@ describe("文字起こしモデルの生出力", () => {
   });
 
   it.each([
-    ["生出力を取得できない", true, undefined],
-    ["生出力が空", true, ""],
-    ["キャッシュに生出力が残っていてもシステム管理者でない", false, "次は心得です。"],
-  ])("%sときは表示しない", async (_name, systemAdmin, rawText) => {
-    const items = await openHistory(systemAdmin, rawText);
+    ["生出力を取得できない", undefined],
+    ["生出力が空", ""],
+  ])("%sときは表示しない", async (_name, rawText) => {
+    const items = await openHistory("system_admin", rawText);
     expect(items).toHaveLength(2);
     expect(screen.queryByText("文字起こしモデルの生出力")).toBeNull();
     expect(within(items[1]).getByText("AIの初期出力")).toBeVisible();
+  });
+
+  // API は返さないが、直前までシステム管理者が使っていたタブのキャッシュには残っていることがある。
+  it.each<[string, Role, string | undefined]>([
+    ["メンバー", "member", undefined],
+    ["組織管理者", "organization_admin", undefined],
+    ["メンバー（キャッシュに生出力あり）", "member", "次は心得です。"],
+    ["組織管理者（キャッシュに生出力あり）", "organization_admin", "次は心得です。"],
+  ])("%sには表示せず、編集と復元は従来どおり使える", async (_name, role, rawText) => {
+    const items = await openHistory(role, rawText);
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByText("第1版")).toBeVisible();
+    expect(within(items[1]).getByText("AIの初期出力")).toBeVisible();
+    expect(screen.queryByText("文字起こしモデルの生出力")).toBeNull();
+    expect(screen.queryByText(/心得/)).toBeNull();
+    expect(screen.getByRole("button", { name: "編集" })).toBeEnabled();
+    fireEvent.click(within(items[1]).getByRole("button", { name: "この版に戻す" }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "/revisions",
+        expect.objectContaining({
+          method: "POST",
+          body: { restore_revision: 0, base_revision: 1 },
+        }),
+      ),
+    );
   });
 });
