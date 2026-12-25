@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
 import { AudioOrganizationSettings } from "../../aiMaterials/AudioOrganizationSettings";
+import { FeatureFlagSettings } from "../../featureFlags/FeatureFlagSettings";
 import { organizationManagementPath } from "../../organizationManagement/paths";
 import { storageDetails } from "../../storage/storageUnits";
 import { OrganizationUploadPolicy } from "./OrganizationUploadPolicy";
@@ -117,6 +118,7 @@ export function AdminOrganizationDetailPage() {
             </div>
             <OrganizationUploadPolicy organizationId={organization.id} />
             <AudioOrganizationSettings organizationId={organization.id} />
+            <FeatureFlagSettings organizationId={organization.id} />
           </AdminFrame>
         );
       }}
