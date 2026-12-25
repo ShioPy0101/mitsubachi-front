@@ -94,6 +94,23 @@ describe("AppLayout organization navigation", () => {
     );
   });
 
+  it.each([
+    { batch: true, shown: true },
+    { batch: false, shown: false },
+  ])("shows the batch page only where it is allowed ($batch)", ({ batch, shown }) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["organization-audio-preferences", 1, 1], {
+      enabled: true,
+      audio_organizing: { detection: "silence", transcription: "cloud", gemini: true },
+      processing_modes: { drive: true, batch },
+    });
+    renderLayout({ queryClient });
+
+    const link = screen.queryByRole("link", { name: "AI一括処理" });
+    if (shown) expect(link).toHaveAttribute("href", "/organizations/1/ai-batch");
+    else expect(link).not.toBeInTheDocument();
+  });
+
   it("toggles and persists the color mode", () => {
     renderLayout();
 
@@ -112,24 +129,24 @@ describe("AppLayout organization navigation", () => {
 function renderLayout({
   initialEntry = "/organizations/1/drive",
   user = authUser(),
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 }: {
   initialEntry?: string;
   user?: AuthContextValue["user"];
+  queryClient?: QueryClient;
 } = {}) {
-  return render(renderLayoutElement({ initialEntry, user }));
+  return render(renderLayoutElement({ initialEntry, user, queryClient }));
 }
 
 function renderLayoutElement({
   initialEntry = "/organizations/1/drive",
   user = authUser(),
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 }: {
   initialEntry?: string;
   user?: AuthContextValue["user"];
+  queryClient?: QueryClient;
 } = {}) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>

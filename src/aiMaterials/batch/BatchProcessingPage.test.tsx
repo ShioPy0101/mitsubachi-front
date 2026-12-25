@@ -1,0 +1,294 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { apiRequest } from "../../api/client";
+import { AuthContext, type AuthContextValue } from "../../auth/AuthContext";
+import { ToastProvider } from "../../components/ToastProvider";
+import { uploadFile } from "../../drive/api";
+import { BatchProcessingPage } from "./BatchProcessingPage";
+
+vi.mock("../../api/client");
+vi.mock("../../drive/api", async (original) => ({
+  ...(await original<typeof import("../../drive/api")>()),
+  uploadFile: vi.fn(),
+}));
+
+const org = "/api/v1/organizations/13";
+const submissionsPath = `${org}/ai_audio_submissions`;
+const audio = (id: number, name: string, parent_id: number | null = null) => ({
+  id,
+  name,
+  item_type: "file" as const,
+  extension: "mp3",
+  content_type: "audio/mpeg",
+  file_size: 1_000_000,
+  parent_id,
+});
+const job = (id: number, source: number, extra = {}) => ({
+  id,
+  source_id: source,
+  source_name: `音声${source}`,
+  processing_mode: "batch",
+  state: "running",
+  error_code: null,
+  output_folder_id: null,
+  processing_options: { transcription: "cloud", gemini: true },
+  ...extra,
+});
+const submission = (id: string, extra = {}) => ({
+  submission_id: id,
+  processing_mode: "batch",
+  started_at: "2026-12-20T03:00:00Z",
+  state: "processing",
+  source_count: 2,
+  completed_count: 0,
+  failed_count: 0,
+  ...extra,
+});
+
+let modes: { drive: boolean; batch: boolean };
+let usage: { limit: number | null; used: number; remaining: number | null };
+let history: ReturnType<typeof submission>[];
+let jobs: ReturnType<typeof job>[];
+let onStart: (body: { source_ids: number[]; submission_id: string }) => unknown;
+
+const starts = () =>
+  vi
+    .mocked(apiRequest)
+    .mock.calls.filter(
+      ([url, init]) => url === submissionsPath && init?.method === "POST",
+    )
+    .map(([, init]) => init!.body as Record<string, unknown>);
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  modes = { drive: false, batch: true };
+  usage = { limit: 5, used: 2, remaining: 3 };
+  history = [];
+  jobs = [];
+  onStart = (body) => {
+    jobs = body.source_ids.map((id) => job(id + 100, id));
+    return { data: { ...submission(body.submission_id), jobs } };
+  };
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  };
+  vi.mocked(uploadFile).mockReset();
+  vi.mocked(apiRequest)
+    .mockReset()
+    .mockImplementation(async (url, init) => {
+      await Promise.resolve();
+      if (init?.method === "POST" && url === submissionsPath)
+        return onStart(init.body as never);
+      if (init?.method === "POST") return {};
+      if (url.endsWith("/audio_preferences"))
+        return {
+          data: {
+            enabled: true,
+            audio_organizing: {
+              detection: "silence",
+              transcription: "cloud",
+              gemini: true,
+            },
+            processing_modes: modes,
+            batch_max_sources: 3,
+          },
+        };
+      if (url.startsWith(`${submissionsPath}/`))
+        return { data: { ...history[0], jobs } };
+      if (url.startsWith(submissionsPath))
+        return {
+          data: history,
+          meta: { next_before: null },
+          usage: { ...usage, resets_at: "2026-12-26T00:00:00Z" },
+        };
+      if (url.includes("/ai_audio_jobs")) return { data: jobs };
+      if (url === `${org}/drive_items?parent_id=7`) return [];
+      if (url.startsWith(`${org}/drive_items`))
+        return [
+          { id: 7, name: "整理先", item_type: "directory" },
+          audio(41, "朝"),
+          audio(42, "昼"),
+          { ...audio(43, "写真"), extension: "png", content_type: "image/png" },
+        ];
+      throw new Error(`unexpected ${url}`);
+    });
+});
+
+function renderPage() {
+  return render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ToastProvider>
+        <AuthContext.Provider
+          value={
+            {
+              status: "authenticated",
+              user: { id: 1, memberships: [] },
+            } as unknown as AuthContextValue
+          }
+        >
+          <MemoryRouter initialEntries={["/organizations/13/ai-batch"]}>
+            <Routes>
+              <Route
+                path="/organizations/:organizationId/ai-batch"
+                element={<BatchProcessingPage />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+}
+
+async function pickFromDrive(names: string[]) {
+  fireEvent.click(await screen.findByRole("button", { name: "ドライブから選ぶ" }));
+  const dialog = await screen.findByRole("dialog");
+  for (const name of names)
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name }));
+  expect(within(dialog).queryByText("写真.png")).not.toBeInTheDocument();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: `${names.length}件を追加` }),
+  );
+}
+
+const startButton = () => screen.findByRole("button", { name: /一括処理を開始/ });
+
+it("sends nothing until the start button, then starts every remaining source once", async () => {
+  renderPage();
+  expect(await startButton()).toBeDisabled();
+  await pickFromDrive(["朝.mp3", "昼.mp3"]);
+  expect(starts()).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "昼.mp3を一覧から外す" }));
+  fireEvent.click(await startButton());
+
+  await waitFor(() => expect(starts()).toHaveLength(1));
+  expect(starts()[0]).toMatchObject({
+    source_ids: [41],
+    settings: { scope: "full", folder_mode: "none", keep_names: true },
+  });
+  expect(starts()[0]).not.toHaveProperty("destination_id");
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("list", { name: "処理する音声" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(
+    await screen.findByRole("region", { name: "AI素材整理の進捗" }),
+  ).toBeInTheDocument();
+});
+
+it("collects the sources in the chosen folder before starting", async () => {
+  renderPage();
+  await pickFromDrive(["朝.mp3"]);
+  fireEvent.click(screen.getByRole("radio", { name: "1つのフォルダに集める" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(await within(dialog).findByRole("button", { name: "整理先を開く" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "「整理先」に保存する" }));
+  fireEvent.click(await startButton());
+  await waitFor(() => expect(starts()).toHaveLength(1));
+  const posts = vi
+    .mocked(apiRequest)
+    .mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(posts[0]).toEqual([
+    `${org}/drive_items/bulk_move`,
+    { method: "POST", body: { drive_item_ids: [41], parent_id: 7 } },
+  ]);
+});
+
+it("reuses the submission id when a lost reply is sent again", async () => {
+  const reply = onStart;
+  onStart = () => {
+    throw new Error("通信に失敗しました。");
+  };
+  renderPage();
+  await pickFromDrive(["朝.mp3"]);
+  fireEvent.click(await startButton());
+  await waitFor(() => expect(starts()).toHaveLength(1));
+  // 失敗しても、選んだ音声は残る。
+  expect(screen.getByText("朝.mp3")).toBeInTheDocument();
+  await waitFor(async () => expect(await startButton()).toBeEnabled());
+  onStart = reply;
+  fireEvent.click(await startButton());
+  await waitFor(() => expect(starts()).toHaveLength(2));
+  expect(starts()[1].submission_id).toBe(starts()[0].submission_id);
+});
+
+it.each([
+  { limit: 2, used: 2, remaining: 0, text: /2 \/ 2 回（残り 0 回/, enabled: false },
+  { limit: 0, used: 0, remaining: 0, text: /0 \/ 0 回/, enabled: false },
+  { limit: null, used: 9, remaining: null, text: /9 回（上限なし）/, enabled: true },
+])("shows the tenant's runs for limit $limit", async ({ text, enabled, ...value }) => {
+  usage = value;
+  renderPage();
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  await pickFromDrive(["朝.mp3"]);
+  expect(await startButton()).toHaveProperty("disabled", !enabled);
+});
+
+it("keeps history but offers no start when the batch entry is closed", async () => {
+  modes = { drive: true, batch: false };
+  history = [submission("a", { state: "completed_with_errors", failed_count: 1 })];
+  jobs = [job(1, 41, { state: "completed", generated_count: 0, output_folder_id: 9 })];
+  renderPage();
+  expect(await screen.findByText("一部失敗")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /一括処理を開始/ }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /詳細を表示/ }));
+  expect(await screen.findByRole("link", { name: "生成先を開く" })).toHaveAttribute(
+    "href",
+    "/organizations/13/drive/folder/9",
+  );
+});
+
+it("restores running work and the unsent selection after a reload", async () => {
+  const first = renderPage();
+  await pickFromDrive(["朝.mp3"]);
+  await screen.findByRole("list", { name: "処理する音声" });
+  first.unmount();
+  jobs = [
+    job(1, 42, {
+      state: "completed",
+      generated_count: 1,
+      analysis_running: true,
+      waiting_for_submission: true,
+    }),
+  ];
+  history = [submission("a")];
+  renderPage();
+  expect(await screen.findByText("朝.mp3")).toBeInTheDocument();
+  const progress = await screen.findByRole("region", { name: "AI素材整理の進捗" });
+  expect(within(progress).getByText("ほかの音声の準備待ち")).toBeInTheDocument();
+  expect(apiRequest).toHaveBeenCalledWith(
+    `${org}/ai_audio_jobs?processing_mode=batch`,
+    expect.anything(),
+  );
+});
+
+it("blocks the start on a failed upload until it is retried", async () => {
+  vi.mocked(uploadFile)
+    .mockRejectedValueOnce(new Error("保存容量の上限を超えています"))
+    .mockResolvedValueOnce(audio(50, "端末"));
+  renderPage();
+  fireEvent.change(await screen.findByLabelText("一括処理する音声ファイル"), {
+    target: {
+      files: [new File(["a"], "端末.mp3"), new File(["b"], "メモ.txt")],
+    },
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent("保存容量の上限");
+  expect(await startButton()).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "再試行" }));
+  await waitFor(async () => expect(await startButton()).toBeEnabled());
+  expect(uploadFile).toHaveBeenCalledTimes(2);
+  expect(starts()).toHaveLength(0);
+});
