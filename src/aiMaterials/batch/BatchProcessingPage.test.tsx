@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { apiRequest } from "../../api/client";
@@ -122,6 +122,10 @@ beforeEach(() => {
     });
 });
 
+function LocationProbe() {
+  return <p>移動先 {useLocation().pathname}</p>;
+}
+
 function renderPage() {
   return render(
     <QueryClientProvider
@@ -142,6 +146,7 @@ function renderPage() {
                 path="/organizations/:organizationId/ai-batch"
                 element={<BatchProcessingPage />}
               />
+              <Route path="*" element={<LocationProbe />} />
             </Routes>
           </MemoryRouter>
         </AuthContext.Provider>
@@ -244,11 +249,32 @@ it("keeps history but offers no start when the batch entry is closed", async () 
   expect(
     screen.queryByRole("button", { name: /一括処理を開始/ }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /詳細を表示/ }));
+  // 最新の1件は、開かなくても結果へのリンクが出ている。
   expect(await screen.findByRole("link", { name: "生成先を開く" })).toHaveAttribute(
     "href",
     "/organizations/13/drive/folder/9",
   );
+  fireEvent.click(screen.getByRole("button", { name: /詳細を閉じる/ }));
+  expect(screen.queryByRole("link", { name: "生成先を開く" })).not.toBeInTheDocument();
+});
+
+it.each([
+  { parent: 7, path: "/organizations/13/drive/folder/7" },
+  { parent: null, path: "/organizations/13/drive" },
+])("opens the audio's current folder $path from the history", async (place) => {
+  history = [submission("a", { state: "completed" })];
+  jobs = [job(1, 41, { state: "completed", generated_count: 0 })];
+  const reply = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation(async (url, init) =>
+    url === `${org}/drive_items/41` ? audio(41, "朝", place.parent) : reply(url, init),
+  );
+  renderPage();
+  expect(await screen.findByRole("link", { name: "音声を開く" })).toHaveAttribute(
+    "href",
+    "/organizations/13/drive?audioPreview=41",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "フォルダを開く" }));
+  expect(await screen.findByText(`移動先 ${place.path}`)).toBeInTheDocument();
 });
 
 it("restores running work and the unsent selection after a reload", async () => {

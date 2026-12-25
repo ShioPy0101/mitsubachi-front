@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
+import { ToastProvider } from "../components/ToastProvider";
 import { AudioOrganizingProgress } from "./AudioOrganizingProgress";
 import type { AudioJob } from "./audioJobs";
 import type { useAudioOrganizing } from "./useAudioOrganizing";
@@ -274,4 +276,31 @@ it("leaves proper noun correction out of the stages when the policy has it off",
   rerender(disabled({ ...running, text_completed: true, station_names: "skipped" }));
   expect(current()).toBe("5/5 素材整理・命名反映");
   expect(screen.queryByText(/固有名詞/)).toBeNull();
+});
+
+it("links to a finished recording that was organized in place", () => {
+  const inPlace = { ...done(1), output_folder_id: null };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <MemoryRouter>
+          <AudioOrganizingProgress
+            organizationId={13}
+            controller={controller([inPlace, job(2, { output_folder_id: null })])}
+            capability="available"
+            uploads={[]}
+            onDismissInactiveUploads={() => {}}
+            showFinished
+          />
+        </MemoryRouter>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  // 処理中の音声には出さない。
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "音声を開く" })).toHaveAttribute(
+    "href",
+    "/organizations/13/drive?audioPreview=1001",
+  );
+  expect(screen.getByRole("button", { name: "フォルダを開く" })).toBeInTheDocument();
 });

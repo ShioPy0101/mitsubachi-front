@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/Button";
 import { ErrorState } from "../components/ErrorState";
+import { OrganizedAudioLinks } from "./OrganizedAudioLinks";
 import { AudioTranscriptionTimeline } from "./AudioTranscriptionTimeline";
 import {
   audioModel,
@@ -234,11 +235,14 @@ export function AudioOrganizingProgress({
   capability,
   uploads,
   onDismissInactiveUploads,
+  showFinished = false,
 }: {
   organizationId: number;
   capability: BrowserCapability;
   uploads: { id: string; fileName: string; status: string }[];
   onDismissInactiveUploads: () => void;
+  // 完了した音声を最初から表示する。結果の一覧が別に無い画面で、開くリンクを隠さないため。
+  showFinished?: boolean;
   controller: ReturnType<typeof useAudioOrganizing>;
 }) {
   const {
@@ -267,7 +271,7 @@ export function AudioOrganizingProgress({
   const [resumeModels, setResumeModels] = useState<Record<number, AudioModel>>({});
   // 開いた詳細。ポーリングで再描画されても保たれる（行の key はジョブID）。
   const [opened, setOpened] = useState<Record<number, boolean>>({});
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(showFinished);
   const total = jobs.length + pendingItems.length + uploads.length;
   if (total === 0) return null;
 
@@ -383,6 +387,7 @@ export function AudioOrganizingProgress({
     failure,
     unmanaged,
     cancelled,
+    finished,
   }: (typeof entries)[number]) => {
     const interrupted = job.browser_run_state === "interrupted";
     const ended = job.browser_run_state === "ended";
@@ -485,6 +490,9 @@ export function AudioOrganizingProgress({
                   : (reviewMessage ?? naming);
     const actions = (
       <>
+        {finished && !job.output_folder_id && (
+          <OrganizedAudioLinks organizationId={organizationId} job={job} />
+        )}
         {job.output_folder_id && (
           <Link
             to={`/organizations/${organizationId}/drive/folder/${job.output_folder_id}`}
