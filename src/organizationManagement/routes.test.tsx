@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -87,11 +87,11 @@ describe("組織管理のルーティング", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("未所属のシステム管理者は対象を選べて、組織間でキャッシュを共有しない", async () => {
+  it("未所属のシステム管理者は各組織を開けて、組織間でキャッシュを共有しない", async () => {
     mockApi({ ...fixtureUser, system_admin: true });
-    const { router, queryClient } = renderRoute(organizationManagementHome);
-    expect(await screen.findByRole("link", { name: "組織10" })).toBeInTheDocument();
-    await act(() => router.navigate(`${organizationManagementPath(10)}/members`));
+    const { router, queryClient } = renderRoute(
+      `${organizationManagementPath(10)}/members`,
+    );
     expect(await screen.findByText("メンバー10")).toBeInTheDocument();
     await act(() => router.navigate(`${organizationManagementPath(20)}/members`));
     expect(await screen.findByText("メンバー20")).toBeInTheDocument();
@@ -109,6 +109,57 @@ describe("組織管理のルーティング", () => {
     ).toHaveLength(2);
     expect(localStorage.getItem(driveSelectionKey)).toBeNull();
   });
+
+  it.each([
+    {
+      name: "選択中の組織の管理者",
+      user: {
+        memberships: [
+          membership(10, "organization_admin"),
+          membership(20, "organization_admin"),
+        ],
+      },
+      to: organizationManagementPath(20),
+    },
+    {
+      name: "選択中の組織に所属するシステム管理者",
+      user: { system_admin: true, memberships: [membership(20, "member")] },
+      to: organizationManagementPath(20),
+    },
+    {
+      name: "未所属のシステム管理者",
+      user: { system_admin: true },
+      to: "/system-admin/organizations",
+    },
+    {
+      name: "選択していない組織だけの管理者",
+      user: {
+        memberships: [membership(10, "organization_admin"), membership(20, "member")],
+      },
+      to: "/",
+    },
+    {
+      name: "管理者として有効な所属がない利用者",
+      user: {
+        memberships: [
+          membership(10, "organization_admin", "suspended"),
+          membership(20, "member"),
+        ],
+      },
+      to: "/403",
+    },
+  ])("旧一覧 URL を開いた$nameを $to へ送る", async ({ user, to }) => {
+    localStorage.setItem(driveSelectionKey, "20");
+    const fetch = mockApi({ ...fixtureUser, ...user });
+    const { router } = renderRoute(organizationManagementHome);
+    await waitFor(() => expect(router.state.location.pathname).toBe(to));
+    // 廃止した一覧 API は呼ばない。
+    expect(
+      fetch.mock.calls.filter(([url]) =>
+        url.split("?")[0].endsWith("/organization_management/organizations"),
+      ),
+    ).toHaveLength(0);
+  });
 });
 
 function membership(
@@ -125,8 +176,6 @@ function mockApi(user: CurrentUser) {
     const path = new URL(url, window.location.origin).pathname;
     if (path === "/api/v1/me") return json({ data: user });
     if (path === "/api/v1/csrf_token") return json({ csrf_token: "csrf" });
-    if (path.endsWith("/organizations"))
-      return json({ data: [{ id: 10, name: "組織10" }], meta });
     const id = Number(path.split("/")[5]);
     if (path.endsWith("/members")) {
       return json({
@@ -158,6 +207,8 @@ function renderRoute(initialEntry: string) {
     [
       { element: <RequireAuth />, children: [organizationManagementRoute] },
       { path: "/403", element: <h1>403</h1> },
+      { path: "/", element: <h1>共有ドライブ</h1> },
+      { path: "/system-admin/organizations", element: <h1>システム管理の組織一覧</h1> },
     ],
     { initialEntries: [initialEntry] },
   );
