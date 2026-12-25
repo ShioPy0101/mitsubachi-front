@@ -7,6 +7,7 @@ import {
 
 import { QueryClientProvider } from "@tanstack/react-query";
 
+import { BatchProcessingPage } from "../aiMaterials/batch/BatchProcessingPage";
 import { createAppQueryClient } from "../api/queryClient";
 import { AuthProvider } from "../auth/AuthProvider";
 import { LoginPage } from "../auth/LoginPage";
@@ -56,6 +57,10 @@ const router = createBrowserRouter([
           {
             path: "/organizations/:organizationId/drive/folder/:folderId",
             element: <DrivePage />,
+          },
+          {
+            path: "/organizations/:organizationId/ai-batch",
+            element: <BatchProcessingPage />,
           },
           {
             path: "/organizations/:organizationId/trash",

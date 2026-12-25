@@ -4,6 +4,7 @@ import {
   Moon,
   PlusCircle,
   Shield,
+  Sparkles,
   Sun,
   Trash2,
   UploadCloud,
@@ -14,6 +15,10 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import {
+  canStartOrganizing,
+  useAudioPreferences,
+} from "../aiMaterials/audioPreferences";
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
 import { canManageOrganization, canUseSystemAdmin } from "../auth/permissions";
@@ -218,6 +223,11 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
+  // 一括処理型を許可した組織にだけ入口を出す。確認できるまでは出さない。
+  const canBatch = canStartOrganizing(
+    useAudioPreferences(organizationId).data,
+    "batch",
+  );
   const canOpenOrganizationManagement =
     organizationId !== null &&
     auth.user?.memberships.some(
@@ -245,6 +255,15 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <NavLink to={drivePath} onClick={onNavigate}>
           共有ドライブ
         </NavLink>
+        {canBatch && (
+          <NavLink
+            to={`/organizations/${organizationId}/ai-batch`}
+            onClick={onNavigate}
+          >
+            <Sparkles size={18} aria-hidden="true" />
+            AI一括処理
+          </NavLink>
+        )}
         <NavLink to={trashPath} onClick={onNavigate}>
           <Trash2 size={18} aria-hidden="true" />
           ゴミ箱

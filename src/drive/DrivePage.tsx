@@ -46,6 +46,7 @@ import { AudioRunSettingsPanel } from "../aiMaterials/AudioRunSettingsPanel";
 import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress";
 import { audioJobFailure } from "../aiMaterials/audioJobFailure";
 import {
+  audioRunDoesNothing,
   normalizeAudioRunSettings,
   useBrowserCapability,
   useStoredAudioRunSettings,
@@ -124,6 +125,7 @@ import {
 import { AudioFilePreview } from "./AudioFilePreview";
 import { TranscriptSearchResults } from "./TranscriptSearchResults";
 import { useTranscriptSearch } from "./transcriptSearch";
+import { UPLOAD_PARALLEL_LIMIT, runWithConcurrency } from "./runWithConcurrency";
 import { storageUsageKey } from "../storage/storageUnits";
 import { UploadObservation } from "./uploadObservation";
 
@@ -132,7 +134,6 @@ const DRIVE_OPEN_DISTANCE_THRESHOLD = 5;
 const FILE_LIST_INITIAL_VIEWPORT_HEIGHT = 640;
 const MENU_VIEWPORT_PADDING = 8;
 const MENU_OFFSET = 6;
-const UPLOAD_PARALLEL_LIMIT = 4;
 const UPLOAD_PROGRESS_FLUSH_MS = 120;
 
 function driveUiPath(organizationId: number | null, suffix = "") {
@@ -253,13 +254,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const startOrganizing = organizing.start;
   const organizeSelection = useCallback(
     (items: DriveItem[]) => {
-      if (
-        !audioSettings ||
-        (audioSettings.scope === "split" &&
-          audioSettings.output === "rename" &&
-          audioSettings.folderMode === "none")
-      )
-        return;
+      if (!audioSettings || audioRunDoesNothing(audioSettings)) return;
       startOrganizing(
         items,
         true,
@@ -1228,11 +1223,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const uploadFiles = useCallback(
     async (files: File[], existingBatchId?: string, organizeAfterUpload = false) => {
       if (mode !== "drive" || files.length === 0) return;
-      if (
-        audioSettings?.scope === "split" &&
-        audioSettings.output === "rename" &&
-        audioSettings.folderMode === "none"
-      )
+      if (audioSettings && audioRunDoesNothing(audioSettings))
         organizeAfterUpload = false;
       if (organizeAfterUpload && files.length > audioLimits.max_sources) {
         toast.show({
@@ -4370,22 +4361,6 @@ function isUploadBatchCompleted(batch: UploadBatch, tasks: UploadTask[]) {
   return (
     succeededCount + failedCount + conflictCount + cancelledCount === batch.totalCount
   );
-}
-
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-) {
-  let nextIndex = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (nextIndex < items.length) {
-      const item = items[nextIndex];
-      nextIndex += 1;
-      await worker(item);
-    }
-  });
-  await Promise.all(workers);
 }
 
 function restorePreviewPayload(
