@@ -354,6 +354,37 @@ it("turns proper noun correction on only together with cloud correction", async 
   );
 });
 
+it("turns automatic tagging on only together with proper noun correction", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({
+    ...list,
+    data: list.data.map((policy) => ({ ...policy, auto_tagging: false })),
+  });
+  renderPage();
+  await screen.findByRole("rowheader", { name: /Gemini/ });
+  fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
+  const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
+  const properNouns = within(dialog).getByRole("checkbox", { name: /固有名詞補正）/ });
+  const tagging = within(dialog).getByRole("checkbox", { name: /自動タグ付与/ });
+  expect(tagging).toBeDisabled();
+  fireEvent.click(properNouns);
+  fireEvent.click(tagging);
+  expect(tagging).toBeChecked();
+  fireEvent.click(properNouns);
+  expect(tagging).toBeDisabled();
+  expect(tagging).not.toBeChecked();
+  fireEvent.click(properNouns);
+  fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを保存" }));
+  await vi.waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(`${path}/3`, {
+      method: "PATCH",
+      body: expect.objectContaining({
+        proper_noun_correction: true,
+        auto_tagging: true,
+      }) as unknown,
+    }),
+  );
+});
+
 const batchSettings = {
   max_sources: 20,
   request_max_audio_ms: 3_599_000,
