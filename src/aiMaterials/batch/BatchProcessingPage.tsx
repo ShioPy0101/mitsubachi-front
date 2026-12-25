@@ -123,6 +123,7 @@ function BatchWorkspace({
         capability={capability}
         uploads={[]}
         onDismissInactiveUploads={() => {}}
+        showFinished
       />
       {controller.hasHiddenProgress && (
         <Button type="button" variant="ghost" onClick={controller.showProgress}>
