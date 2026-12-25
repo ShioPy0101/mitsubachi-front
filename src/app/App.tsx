@@ -18,6 +18,7 @@ import { ToastProvider } from "../components/ToastProvider";
 import { selectedOrganizationIdFor } from "../drive/organizationSelection";
 import { organizationManagementRoute } from "../organizationManagement/routes";
 import { DrivePage } from "../drive/DrivePage";
+import { EmailChangeApprovePage } from "../EmailChangeApprovePage";
 import { EmailChangeVerifyPage } from "../EmailChangeVerifyPage";
 import { PublicSharePage } from "../externalShares/PublicSharePage";
 import { GroupDashboardPage } from "../GroupDashboardPage";
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
   { path: "/login", element: <LegacyLoginRoute /> },
   { path: "/privacy", element: <PrivacyPolicyPage /> },
   { path: "/auth/verify", element: <VerifyPage /> },
+  { path: "/settings/email-change/approve", element: <EmailChangeApprovePage /> },
   { path: "/settings/email-change/verify", element: <EmailChangeVerifyPage /> },
   { path: "/share/:token", element: <PublicSharePage /> },
   {
@@ -89,8 +91,15 @@ const router = createBrowserRouter([
 ]);
 
 function LegacyLoginRoute() {
-  const state: unknown = useLocation().state;
-  return <Navigate to="/sign-in" state={state} replace />;
+  const location = useLocation();
+  const state: unknown = location.state;
+  return (
+    <Navigate
+      to={{ pathname: "/sign-in", search: location.search }}
+      state={state}
+      replace
+    />
+  );
 }
 
 export function App() {

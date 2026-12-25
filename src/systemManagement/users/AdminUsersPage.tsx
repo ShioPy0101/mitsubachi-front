@@ -19,7 +19,7 @@ export function AdminUsersPage() {
     <AdminFrame title="ユーザー">
       <AdminSearch
         fields={[
-          { name: "q", label: "検索" },
+          { name: "q", label: "名前・メール検索" },
           { name: "organization_id", label: "組織ID" },
           {
             name: "role",
@@ -39,6 +39,7 @@ export function AdminUsersPage() {
           },
         ]}
       />
+      <p className="field-hint">メールアドレスは完全一致で検索します。</p>
       <PaginatedState query={query}>
         {(data) => (
           <div
@@ -57,7 +58,7 @@ export function AdminUsersPage() {
                     メールアドレス
                   </th>
                   <th scope="col" className="admin-table-primary">
-                    名前
+                    表示名
                   </th>
                   <th scope="col" className="admin-table-compact">
                     システム権限
@@ -74,8 +75,10 @@ export function AdminUsersPage() {
                 {data.data.map((user) => (
                   <tr key={user.id}>
                     <td className="admin-table-number">{user.id}</td>
-                    <td className="admin-table-primary">{user.email}</td>
-                    <td className="admin-table-primary">{user.name ?? "—"}</td>
+                    <td className="admin-table-primary">{user.email ?? "—"}</td>
+                    <td className="admin-table-primary">
+                      {user.display_name ?? user.name ?? `ユーザー #${user.id}`}
+                    </td>
                     <td>
                       {(user.system_admin ?? user.role === "system_admin")
                         ? "システム管理者"
