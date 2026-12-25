@@ -3060,7 +3060,18 @@ tr.dragging-row .drive-item-info-action {
 }
 
 .drive-search-with-target {
-  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(160px, 200px));
+  grid-template-columns: minmax(0, 1fr) 216px 184px;
+}
+
+/* 選択欄を並べると検索欄が狭くなりすぎる幅では、検索欄だけを 1 段目に広げる。 */
+@media (max-width: 900px) {
+  .drive-search.drive-search-with-target {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .drive-search-with-target .drive-search-field {
+    grid-column: 1 / -1;
+  }
 }
 
 .search-status {
@@ -3256,7 +3267,7 @@ tr.dragging-row .drive-item-info-action {
 
 .transcript-matches mark {
   color: inherit;
-  background: var(--color-warning-soft);
+  background: color-mix(in srgb, var(--color-warning) 26%, transparent);
   border-radius: 2px;
   font-weight: 600;
 }
@@ -3731,15 +3742,6 @@ tr.dragging-row .drive-item-info-action {
 @media (max-width: 760px) {
   .drive-search {
     grid-template-columns: 1fr;
-  }
-
-  /* 選択欄を 2 つとも縦に積むと検索欄が画面を占めるので、横に並べて元の高さに収める。 */
-  .drive-search-with-target {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .drive-search-with-target .drive-search-field {
-    grid-column: 1 / -1;
   }
 }
 
