@@ -2031,6 +2031,34 @@ describe("DrivePage drag and drop upload", () => {
     expect(screen.getByRole("button", { name: "更新" })).toBeVisible();
   });
 
+  it("keeps running work visible but offers no way to start when the Drive entry is closed", async () => {
+    const job = {
+      id: 71,
+      source_id: 41,
+      source_name: "放送",
+      state: "running",
+      error_code: null,
+      output_folder_id: null,
+      processing_options: { transcription: "none", gemini: false },
+    };
+    mocks.fetchAudioJobs.mockResolvedValue([job]);
+    const { queryClient } = renderDrivePage("/organizations/13/drive");
+    queryClient.setQueryData(["organization-audio-preferences", undefined, 13], {
+      enabled: true,
+      audio_organizing: { detection: "silence", transcription: "none", gemini: false },
+      processing_modes: { drive: false, batch: true },
+    });
+    expect(
+      await screen.findByRole("region", { name: "AI素材整理の進捗" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "AI素材アップロード" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "AI素材整理の設定" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("uses the same saved AI run settings for every audio file in the upload", async () => {
     const key = "drive-audio-settings:13:undefined";
     localStorage.setItem(

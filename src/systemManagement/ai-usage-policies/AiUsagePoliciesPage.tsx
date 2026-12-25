@@ -10,6 +10,8 @@ import { invalidateAllAudioPreferences } from "../../aiMaterials/audioPreference
 import { AiSystemSettingsPanel } from "./AiSystemSettingsPanel";
 import {
   assignPolicy,
+  batchSettingFields,
+  batchSettingNames,
   defaultAudioSplitSettings,
   detectionMethods,
   fetchPolicies,
@@ -21,6 +23,8 @@ import {
   policySummary,
   transcriptionMethods,
   type AudioSplitSettings,
+  type BatchSettingName,
+  type BatchSettings,
   type Limits,
   type Policy,
   type PolicyList,
@@ -30,6 +34,9 @@ import {
 type Draft = {
   name: string;
   ai_enabled: boolean;
+  drive_processing_enabled: boolean;
+  batch_processing_enabled: boolean;
+  batch_settings?: Record<BatchSettingName, string>;
   transcription_method: TranscriptionMethod;
   cloud_correction: boolean;
   proper_noun_correction: boolean;
@@ -58,11 +65,25 @@ function splitDraft(settings: AudioSplitSettings): Draft["audio_split_settings"]
   };
 }
 
-function draftFrom(policy?: Policy): Draft {
+// 設定を返さない API では編集しない（送ると不明な項目として拒まれる）。
+function batchDraft(settings?: BatchSettings): Draft["batch_settings"] {
+  if (!settings) return undefined;
+  return Object.fromEntries(
+    batchSettingNames.map((name) => [
+      name,
+      String(settings[name] / batchSettingFields[name].scale),
+    ]),
+  ) as Draft["batch_settings"];
+}
+
+function draftFrom(policy?: Policy, defaults?: BatchSettings): Draft {
   if (!policy) {
     return {
       name: "",
       ai_enabled: true,
+      drive_processing_enabled: true,
+      batch_processing_enabled: false,
+      batch_settings: batchDraft(defaults),
       transcription_method: "browser",
       cloud_correction: true,
       proper_noun_correction: false,
@@ -74,6 +95,9 @@ function draftFrom(policy?: Policy): Draft {
   return {
     name: policy.name,
     ai_enabled: policy.ai_enabled,
+    drive_processing_enabled: policy.drive_processing_enabled,
+    batch_processing_enabled: policy.batch_processing_enabled,
+    batch_settings: batchDraft(policy.batch_settings),
     transcription_method: policy.transcription_method,
     cloud_correction: policy.cloud_correction,
     proper_noun_correction: policy.proper_noun_correction,
@@ -90,16 +114,23 @@ function draftFrom(policy?: Policy): Draft {
 
 function PolicyForm({
   policy,
-  maximums,
+  list,
   onDone,
 }: {
   policy?: Policy;
-  maximums: Record<string, number>;
+  list: PolicyList;
   onDone: () => void;
 }) {
   const client = useQueryClient();
-  const [draft, setDraft] = useState(() => draftFrom(policy));
+  const { maximums } = list;
+  const [draft, setDraft] = useState(() =>
+    draftFrom(policy, list.batch_setting_defaults),
+  );
+  const batchSettings = draft.batch_settings;
   const [confirming, setConfirming] = useState(false);
+  const shownLimits = limitNames.filter(
+    (name) => batchSettings || limitFields[name].kind !== "batch",
+  );
   const save = useMutation({
     mutationFn: async () => {
       const correction =
@@ -107,6 +138,16 @@ function PolicyForm({
       const body = {
         name: draft.name,
         ai_enabled: draft.ai_enabled,
+        ...(batchSettings && {
+          drive_processing_enabled: draft.drive_processing_enabled,
+          batch_processing_enabled: draft.batch_processing_enabled,
+          batch_settings: Object.fromEntries(
+            batchSettingNames.map((name) => [
+              name,
+              Math.round(Number(batchSettings[name]) * batchSettingFields[name].scale),
+            ]),
+          ),
+        }),
         transcription_method: draft.transcription_method,
         cloud_correction: correction,
         proper_noun_correction: correction && draft.proper_noun_correction,
@@ -120,7 +161,7 @@ function PolicyForm({
         },
         // 使わない項目の上限も値は保持する（方式を戻したときに再び使う）。
         limits: Object.fromEntries(
-          limitNames.map((name) => {
+          shownLimits.map((name) => {
             const raw = draft.limits[name].trim();
             return [
               name,
@@ -145,12 +186,14 @@ function PolicyForm({
       onDone();
     },
   });
-  const used = (kind: "transcription" | "correction") =>
+  const used = (kind: "transcription" | "correction" | "batch") =>
     draft.ai_enabled &&
-    (kind === "transcription"
-      ? draft.transcription_method === "whisper" ||
-        draft.transcription_method === "gemini"
-      : draft.transcription_method !== "none" && draft.cloud_correction);
+    (kind === "batch"
+      ? draft.batch_processing_enabled
+      : kind === "transcription"
+        ? draft.transcription_method === "whisper" ||
+          draft.transcription_method === "gemini"
+        : draft.transcription_method !== "none" && draft.cloud_correction);
   const affected = policy?.organization_count ?? 0;
 
   return (
@@ -179,6 +222,35 @@ function PolicyForm({
         />
         <span>AI素材整理を許可する</span>
       </label>
+      {batchSettings && (
+        <>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={draft.drive_processing_enabled}
+              disabled={!draft.ai_enabled}
+              onChange={(event) =>
+                setDraft({ ...draft, drive_processing_enabled: event.target.checked })
+              }
+            />
+            <span>ドライブ統合型のAI素材整理を許可する</span>
+          </label>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={draft.batch_processing_enabled}
+              disabled={!draft.ai_enabled}
+              onChange={(event) =>
+                setDraft({ ...draft, batch_processing_enabled: event.target.checked })
+              }
+            />
+            <span>一括処理型のAI素材整理を許可する</span>
+          </label>
+          <p className="field-hint">
+            どちらも無効にすると新しい処理は始められませんが、過去の結果の閲覧と編集はできます。
+          </p>
+        </>
+      )}
       <label className="field">
         <span>文字起こし方式</span>
         <select
@@ -308,6 +380,44 @@ function PolicyForm({
           ))}
         </div>
       </fieldset>
+      {batchSettings && (
+        <fieldset
+          className="form-group"
+          disabled={!draft.ai_enabled || !draft.batch_processing_enabled}
+        >
+          <legend>一括処理の調整</legend>
+          <p className="field-hint">
+            1回の一括処理の音声は、準備がそろってから、この範囲でなるべく少ないリクエストにまとめて文字起こしします。変更は次に開始した処理から使われます。
+          </p>
+          <div className="form-grid">
+            {batchSettingNames.map((name) => {
+              const { label, scale } = batchSettingFields[name];
+              const range = list.batch_setting_ranges[name];
+              return (
+                <label className="field" key={name}>
+                  <span>{label}</span>
+                  <input
+                    type="number"
+                    required
+                    min={range && Math.ceil(range.minimum / scale)}
+                    max={range && range.maximum / scale}
+                    value={batchSettings[name]}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        batch_settings: {
+                          ...batchSettings,
+                          [name]: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
       <fieldset className="form-group">
         <legend>利用量制限</legend>
         <label className="checkbox-field">
@@ -324,7 +434,7 @@ function PolicyForm({
           無効にしても上限値は保存されます。空欄の項目は上限なしです。期間はUTCで区切ります（日次は毎日9:00に切り替わります）。
         </p>
         <div className="form-grid">
-          {limitNames.map((name) => (
+          {shownLimits.map((name) => (
             <label className="field" key={name}>
               <span>{limitFields[name].label}</span>
               <input
@@ -737,7 +847,7 @@ export function AiUsagePoliciesPage() {
                 <PolicyForm
                   key={editing === "new" ? "new" : editing.id}
                   policy={editing === "new" ? undefined : editing}
-                  maximums={list.maximums}
+                  list={list}
                   onDone={() => setEditing(null)}
                 />
               )}

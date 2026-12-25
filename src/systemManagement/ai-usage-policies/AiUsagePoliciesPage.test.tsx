@@ -353,3 +353,84 @@ it("turns proper noun correction on only together with cloud correction", async 
     }),
   );
 });
+
+const batchSettings = {
+  max_sources: 20,
+  request_max_audio_ms: 3_599_000,
+  request_max_recordings: 20,
+  preparation_timeout_ms: 3_600_000,
+};
+const batchList = {
+  ...list,
+  data: [
+    {
+      ...unused,
+      drive_processing_enabled: true,
+      batch_processing_enabled: false,
+      batch_settings: batchSettings,
+      limits: { ...noLimits, batch_daily_submission_limit: null },
+    },
+  ],
+  batch_setting_defaults: batchSettings,
+  batch_setting_ranges: {
+    max_sources: { minimum: 1, maximum: 2 ** 31 - 1 },
+    request_max_audio_ms: { minimum: 60_000, maximum: 3_599_000 },
+    request_max_recordings: { minimum: 1, maximum: 100 },
+    preparation_timeout_ms: { minimum: 60_000, maximum: 86_400_000 },
+  },
+};
+
+it("allows both entry points at once and sends batch limits in the server's units", async () => {
+  vi.mocked(apiRequest).mockImplementation((url) =>
+    Promise.resolve(
+      url === path ? batchList : url === settingsPath ? settings : { data: {} },
+    ),
+  );
+  renderPage();
+  await screen.findByRole("rowheader", { name: /Gemini/ });
+  fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
+  const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
+  const batch = within(dialog).getByRole("checkbox", { name: /一括処理型/ });
+  expect(
+    within(dialog).getByRole("checkbox", { name: /ドライブ統合型/ }),
+  ).toBeChecked();
+  expect(batch).not.toBeChecked();
+  const wait = within(dialog).getByRole("spinbutton", {
+    name: "進展のない素材を待つ時間（分）",
+  });
+  expect(wait).toBeDisabled();
+  fireEvent.click(batch);
+  expect(wait).toHaveValue(60);
+  fireEvent.change(wait, { target: { value: "30" } });
+  fireEvent.click(
+    within(dialog).getByRole("checkbox", { name: "利用量制限を有効にする" }),
+  );
+  fireEvent.change(
+    within(dialog).getByRole("spinbutton", { name: "一括処理の実行回数 日次（回）" }),
+    { target: { value: "0" } },
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを保存" }));
+
+  await vi.waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(
+      `${path}/3`,
+      expect.objectContaining({ method: "PATCH" }),
+    ),
+  );
+  const call = vi.mocked(apiRequest).mock.calls.find(([url]) => url === `${path}/3`);
+  expect(call?.[1]?.body).toMatchObject({
+    drive_processing_enabled: true,
+    batch_processing_enabled: true,
+    batch_settings: { ...batchSettings, preparation_timeout_ms: 1_800_000 },
+    limits: { batch_daily_submission_limit: 0 },
+  });
+});
+
+it("does not offer or send batch settings to a server without them", async () => {
+  renderPage();
+  await screen.findByRole("rowheader", { name: /Gemini/ });
+  fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
+  const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
+  expect(within(dialog).queryByRole("checkbox", { name: /一括処理型/ })).toBeNull();
+  expect(within(dialog).queryByRole("spinbutton", { name: /実行回数/ })).toBeNull();
+});

@@ -15,9 +15,24 @@ const schema = z.object({
         gemini: z.boolean(),
       })
       .nullable(),
+    // 新しい処理を始められる入口（canStartOrganizing で読む）。
+    processing_modes: z.object({ drive: z.boolean(), batch: z.boolean() }).optional(),
+    batch_max_sources: z.number().int().positive().nullish(),
     limits: limitsSchema.nullish(),
   }),
 });
+
+export type ProcessingMode = "drive" | "batch";
+
+// 閲覧・編集の可否（enabled）とは別に、新しい処理を始められるかを決める。
+// 入口を返さない（更新前の）API では、許可された組織はドライブからだけ始められる。
+export function canStartOrganizing(
+  preferences: z.infer<typeof schema>["data"] | undefined,
+  mode: ProcessingMode,
+) {
+  if (!preferences?.audio_organizing) return false;
+  return preferences.processing_modes?.[mode] ?? mode === "drive";
+}
 
 const audioPreferencesKey = "organization-audio-preferences";
 

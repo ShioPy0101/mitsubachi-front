@@ -10,6 +10,7 @@ import { adminKeys } from "../systemManagement/api";
 import {
   assignPolicy,
   detectionMethods,
+  entryPoints,
   fetchPolicies,
   formatLimit,
   limitFields,
@@ -26,7 +27,7 @@ const reply = z.object({
   data: z.object({
     ai_usage_policy: policySchema,
     // 古い API は返さない。上限と同じ名前・同じ数え方の、今の期間（UTC の日・月）の実績。
-    usage: z.record(z.enum(limitNames), z.number()).nullish(),
+    usage: z.partialRecord(z.enum(limitNames), z.number()).nullish(),
   }),
 });
 type Usage = Partial<Record<LimitName, number>>;
@@ -59,6 +60,7 @@ function effectiveRows(
   if (!policy.ai_enabled) return [...rows, ...used];
   return [
     ...rows,
+    ["新しい処理を始められる画面", entryPoints(policy)],
     ["文字起こし方式", transcriptionMethods[policy.transcription_method]],
     ["区間の検出方式", detectionMethods[policy.audio_split_settings.detection]],
     ["MP3ビットレート", `${policy.audio_split_settings.bitrate_kbps} kbps`],
