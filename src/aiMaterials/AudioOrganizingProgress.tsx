@@ -417,17 +417,19 @@ export function AudioOrganizingProgress({
             ? ["終了", "idle"]
             : quotaWaiting
               ? ["利用枠の回復待ち", "waiting"]
-              : processingHere
-                ? ["処理中", "running"]
-                : waitingForBrowser && running
-                  ? ["ブラウザ処理の状態を確認中", "waiting"]
-                  : running &&
-                      (job.state === "queued" ||
-                        (interruptible && job.state === "completed"))
-                    ? ["待機中", "waiting"]
-                    : running
-                      ? ["処理中", "running"]
-                      : ["完了", "done"];
+              : running && job.waiting_for_submission
+                ? ["ほかの音声の準備待ち", "waiting"]
+                : processingHere
+                  ? ["処理中", "running"]
+                  : waitingForBrowser && running
+                    ? ["ブラウザ処理の状態を確認中", "waiting"]
+                    : running &&
+                        (job.state === "queued" ||
+                          (interruptible && job.state === "completed"))
+                      ? ["待機中", "waiting"]
+                      : running
+                        ? ["処理中", "running"]
+                        : ["完了", "done"];
     const reviewMessage =
       job.processing_options?.keep_names && job.collection_review?.state === "running"
         ? "素材の内容を解析しています。"
@@ -478,7 +480,9 @@ export function AudioOrganizingProgress({
               ? "利用枠の回復待ちを取り消しました。完了した工程と作成済みの素材はそのまま残ります。再開すると続きから処理します。"
               : quotaWaiting
                 ? quotaMessage
-                : (reviewMessage ?? naming);
+                : running && job.waiting_for_submission
+                  ? "この一括処理の音声の準備がそろうと、まとめて文字起こしを始めます。"
+                  : (reviewMessage ?? naming);
     const actions = (
       <>
         {job.output_folder_id && (

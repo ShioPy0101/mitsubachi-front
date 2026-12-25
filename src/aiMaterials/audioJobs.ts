@@ -6,6 +6,7 @@ import type { BrowserRunFailure } from "./browserTranscription";
 
 import { audioMode, audioModel } from "./audioRunSettings";
 import { limitsSchema } from "./audioLimits";
+import type { ProcessingMode } from "./audioPreferences";
 
 export const DRIVE_ITEM_MIME = "application/x-mitsubachi-drive-items";
 const audioExtensions = /^(mp3|wav|flac)$/i;
@@ -24,9 +25,14 @@ export function isAudioItem(item: DriveItem) {
   );
 }
 
-const jobSchema = z.object({
+export const jobSchema = z.object({
   id: z.number(),
   source_id: z.number(),
+  // 1回の開始操作と、それを始めた画面。返さない（更新前の）API のジョブはドライブから始めたもの。
+  submission_id: z.string().nullish(),
+  processing_mode: z.enum(["drive", "batch"]).optional(),
+  // 一括処理で、ほかの音声の準備がそろうのを待っている。
+  waiting_for_submission: z.boolean().optional(),
   source_name: z.string().optional(),
   state: z.enum(["queued", "running", "completed", "failed"]),
   error_code: z.string().nullable(),
@@ -152,10 +158,12 @@ export async function fetchAudioJobs(
   organizationId: number,
   submission?: string,
   signal?: AbortSignal,
+  mode: ProcessingMode = "drive",
 ) {
-  const query = submission ? `?submission_id=${encodeURIComponent(submission)}` : "";
+  const params = new URLSearchParams({ processing_mode: mode });
+  if (submission) params.set("submission_id", submission);
   const reply = await apiRequest<unknown>(
-    `/api/v1/organizations/${organizationId}/ai_audio_jobs${query}`,
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs?${params}`,
     { signal },
   );
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;

@@ -17,6 +17,8 @@ import {
   type AudioJob,
   type AudioOrganizingOptions,
 } from "./audioJobs";
+import type { ProcessingMode } from "./audioPreferences";
+import { startAudioSubmission } from "./audioSubmissions";
 import {
   driveAudioAnalysesKey,
   fetchDriveAudioAnalyses,
@@ -137,11 +139,22 @@ async function browserStep<T>(
   }
 }
 
+// 画面ごとに進捗を分ける。ドライブの鍵は一括処理の鍵の先頭なので、無効化は両方に届く。
+function organizingKey(
+  org: number | null,
+  actor: number | undefined,
+  mode: ProcessingMode,
+) {
+  const key = ["audio-organizing", org, actor];
+  return mode === "drive" ? key : [...key, mode];
+}
+
 export function useAudioOrganizing(
   org: number | null,
   actor: number | undefined,
   options: AudioOrganizingOptions | null | undefined,
   limits: VadLimits = fallbackAudioLimits,
+  processingMode: ProcessingMode = "drive",
 ) {
   const client = useQueryClient();
   const toast = useToast();
@@ -214,7 +227,7 @@ export function useAudioOrganizing(
       dismissedFailures.ids,
     );
   }, [dismissedFailures]);
-  const key = ["audio-organizing", org, actor];
+  const key = organizingKey(org, actor, processingMode);
   useEffect(() => {
     const abort = new AbortController();
     scope.current = abort;
@@ -241,7 +254,7 @@ export function useAudioOrganizing(
       uniqueJobs(
         (
           await browserStep(signal, browserRequestTimeout, (requestSignal) =>
-            fetchAudioJobs(org!, undefined, requestSignal),
+            fetchAudioJobs(org!, undefined, requestSignal, processingMode),
           )
         ).filter((job) => !!job.processing_options),
       ),
@@ -394,7 +407,9 @@ export function useAudioOrganizing(
       signal,
       run,
       destination,
+      submissionId,
     }: {
+      submissionId?: string;
       run?: AudioRunSettings;
       destination: number | null;
       items: DriveItem[];
@@ -423,23 +438,30 @@ export function useAudioOrganizing(
             ? { keep_names: true as const }
             : {}),
         };
-        const submission = crypto.randomUUID();
+        const submission = submissionId ?? crypto.randomUUID();
+        const ids = items.map(({ id }) => id);
         const submitted = await browserStep(
           signal,
           browserRequestTimeout,
           (requestSignal) =>
-            queueAudioJobs(
-              org,
-              items.map(({ id }) => id),
-              destination,
-              submission,
-              undefined,
-              true,
-              request,
-              lease,
-              false,
-              requestSignal,
-            ),
+            processingMode === "batch" && request
+              ? startAudioSubmission(
+                  org,
+                  { ids, submission, settings: request, browserLease: lease },
+                  requestSignal,
+                )
+              : queueAudioJobs(
+                  org,
+                  ids,
+                  destination,
+                  submission,
+                  undefined,
+                  true,
+                  request,
+                  lease,
+                  false,
+                  requestSignal,
+                ),
         ).catch(async (error: unknown) => {
           signal.throwIfAborted();
           if (error instanceof ApiError) throw error;
@@ -447,7 +469,8 @@ export function useAudioOrganizing(
           const registered = await browserStep(
             signal,
             browserRequestTimeout,
-            (requestSignal) => fetchAudioJobs(org, submission, requestSignal),
+            (requestSignal) =>
+              fetchAudioJobs(org, submission, requestSignal, processingMode),
           ).catch(() => []);
           if (!registered.length) throw error;
           return registered;
@@ -496,27 +519,47 @@ export function useAudioOrganizing(
     },
   });
 
-  const submit = start.mutate;
-  const startOrganizing = useCallback(
-    (
+  const submit = start.mutateAsync;
+  const begin = useCallback(
+    async (
       items: DriveItem[],
-      show = true,
+      show: boolean,
       run?: AudioRunSettings,
       destination: number | null = null,
+      submissionId?: string,
     ) => {
       const signal = scope.current?.signal;
-      if (org === null || !options || !signal || signal.aborted) return;
+      if (org === null || !options || !signal || signal.aborted) return false;
       const next = items.filter(({ id }) => !starting.current.has(id));
-      if (!next.length) return;
+      if (!next.length) return false;
       for (const { id } of next) starting.current.add(id);
       setPendingSources((previous) => ({
         org,
         items: [...(previous?.org === org ? previous.items : []), ...next],
       }));
       if (show) beginProgress();
-      submit({ items: next, signal, run, destination });
+      // 失敗は start の onError で知らせる。
+      return submit({ items: next, signal, run, destination, submissionId }).then(
+        () => true,
+        () => false,
+      );
     },
     [org, options, beginProgress, submit],
+  );
+  const startOrganizing = useCallback(
+    (
+      items: DriveItem[],
+      show = true,
+      run?: AudioRunSettings,
+      destination: number | null = null,
+    ) => void begin(items, show, run, destination),
+    [begin],
+  );
+  // 選んだ音声すべてを1回の一括処理として始める。応答を失って送り直すときは、同じ submissionId を渡す。
+  const startSubmission = useCallback(
+    (items: DriveItem[], run: AudioRunSettings, submissionId: string) =>
+      begin(items, true, run, null, submissionId),
+    [begin],
   );
 
   const pauseBrowser = useCallback(
@@ -534,7 +577,7 @@ export function useAudioOrganizing(
       setBrowserLease(id);
       if (activeRun.current?.jobId === id) activeRun.current.abort.abort();
       if (reason) setLocalFailures((previous) => ({ ...previous, [id]: reason }));
-      const key = ["audio-organizing", organization, actor];
+      const key = organizingKey(organization, actor, processingMode);
       try {
         const updated = await browserStep(
           signal,
@@ -570,7 +613,7 @@ export function useAudioOrganizing(
         }
       }
     },
-    [actor, client, setBrowserLease],
+    [actor, client, processingMode, setBrowserLease],
   );
 
   const runVad = async (organization: number, job: AudioJob, signal: AbortSignal) => {
@@ -835,7 +878,7 @@ export function useAudioOrganizing(
           setDetecting(undefined);
           browserBusy.current = false;
           void client.invalidateQueries({
-            queryKey: ["audio-organizing", organization, actor],
+            queryKey: organizingKey(organization, actor, processingMode),
           });
         }
       }
@@ -1095,6 +1138,8 @@ export function useAudioOrganizing(
     transition: lifecycle.mutateAsync,
     pendingItems,
     start: startOrganizing,
+    startSubmission,
+    starting: start.isPending,
     activeSources: new Set([
       ...(pendingSources?.org === org
         ? (pendingSources?.items ?? []).map(({ id }) => id)
