@@ -94,3 +94,31 @@ it("keeps an invalid original transcript out of the file details", async () => {
   ).toBeInTheDocument();
   expect(screen.queryByText("東経です")).not.toBeInTheDocument();
 });
+
+it("shows the current sentences with human edits instead of the AI's corrected text", async () => {
+  renderAnalysis({
+    ...correctedResult,
+    collection_transcription: "次は心得です。終点です。",
+    sentences: [
+      {
+        start_ms: 5_000,
+        end_ms: 7_000,
+        text: "次は新得です。",
+        revision: 1,
+        precise: true,
+      },
+      {
+        start_ms: 65_000,
+        end_ms: 66_000,
+        text: "終点です。",
+        revision: 0,
+        precise: true,
+      },
+    ],
+  });
+
+  expect(await screen.findByText("次は新得です。")).toBeInTheDocument();
+  expect(screen.getByText(/0:05\.0 – 0:07\.0.*編集済み/)).toBeInTheDocument();
+  expect(screen.getByText("終点です。")).toBeInTheDocument();
+  expect(screen.queryByText(/心得/)).not.toBeInTheDocument();
+});

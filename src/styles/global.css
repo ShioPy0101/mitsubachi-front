@@ -3059,6 +3059,21 @@ tr.dragging-row .drive-item-info-action {
   border-radius: var(--radius-md);
 }
 
+.drive-search-with-target {
+  grid-template-columns: minmax(0, 1fr) 216px 184px;
+}
+
+/* 選択欄を並べると検索欄が狭くなりすぎる幅では、検索欄だけを 1 段目に広げる。 */
+@media (max-width: 900px) {
+  .drive-search.drive-search-with-target {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .drive-search-with-target .drive-search-field {
+    grid-column: 1 / -1;
+  }
+}
+
 .search-status {
   grid-column: 1 / -1;
   margin: 0;
@@ -3165,6 +3180,146 @@ tr.dragging-row .drive-item-info-action {
   font-size: var(--font-size-xs);
   text-decoration: underline;
   cursor: pointer;
+}
+
+.transcript-results,
+.transcript-matches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transcript-results {
+  border-top: 1px solid var(--color-border);
+}
+
+.transcript-results > li {
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.transcript-result-file {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.transcript-result-file > svg {
+  color: var(--color-text-secondary);
+}
+
+.transcript-result-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  color: var(--color-text-primary);
+  background: transparent;
+  border: 0;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.transcript-result-name:hover {
+  text-decoration: underline;
+}
+
+/* 一覧と違い、狭い画面にも所属フォルダーを出すほかの列が無い。 */
+.transcript-result-file .file-location {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transcript-result-count {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript-matches {
+  margin-top: var(--space-1);
+  padding-left: calc(20px + var(--space-2));
+}
+
+.transcript-matches > li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.transcript-matches p {
+  margin: 0;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+}
+
+.transcript-matches mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--color-warning) 26%, transparent);
+  border-radius: 2px;
+  font-weight: 600;
+}
+
+.transcript-match-play {
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript-matches-more {
+  min-height: 32px;
+  margin-left: calc(20px + var(--space-2));
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.transcript-matches-error {
+  margin: 0 0 0 calc(20px + var(--space-2));
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}
+
+.transcript-results-more {
+  padding: var(--space-3) var(--space-2);
+}
+
+@media (max-width: 767px) {
+  .transcript-matches {
+    padding-left: 0;
+  }
+
+  .transcript-matches > li {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .transcript-match-play,
+  .transcript-matches-more {
+    min-height: 44px;
+  }
+
+  .transcript-matches p {
+    padding: 11px 0;
+  }
+
+  .transcript-matches-more,
+  .transcript-matches-error {
+    margin-left: 0;
+  }
 }
 
 .upload-progress {
@@ -4653,6 +4808,12 @@ tr.dragging-row .drive-item-info-action {
 }
 .audio-transcript-sentences > li[data-open="true"] {
   background: var(--color-surface-subtle);
+}
+.audio-analysis-sentence {
+  display: grid;
+  gap: 0.2rem;
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
 }
 .audio-transcript-sentence {
   display: flex;

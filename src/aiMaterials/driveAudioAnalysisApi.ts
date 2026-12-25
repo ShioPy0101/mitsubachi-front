@@ -28,6 +28,18 @@ const analysis = z.object({
   error_code: z.string().nullable(),
   transcribed_at: z.string().nullish(),
   summarized_at: z.string().nullish(),
+  // 人の編集を含む今の本文。時刻はファイルの先頭から。ファイルの解析情報（ai_analysis）だけが返す。
+  sentences: z
+    .array(
+      z.object({
+        start_ms: z.number(),
+        end_ms: z.number(),
+        text: z.string(),
+        revision: z.number(),
+        precise: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 const segment = z.object({
   id: z.number(),
