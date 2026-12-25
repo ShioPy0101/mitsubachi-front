@@ -1,0 +1,49 @@
+import type { DriveItem } from "../api/schemas";
+import "./tags.css";
+
+export type FileTag = NonNullable<DriveItem["tags"]>[number];
+
+// ファイルに付いているタグ。選ぶと、そのタグの検索に切り替える。
+export function TagChips({
+  tags,
+  max = Infinity,
+  onSelect,
+}: {
+  tags: FileTag[] | undefined;
+  max?: number;
+  onSelect: (tag: FileTag) => void;
+}) {
+  if (!tags?.length) return null;
+  const hidden = tags.slice(max);
+  return (
+    // 一覧の行は全体が「開く」ボタンとドラッグの対象なので、タグの操作を行に渡さない。
+    <span className="tag-chips" data-no-drag>
+      {tags.slice(0, max).map((tag) => (
+        <button
+          key={tag.id}
+          type="button"
+          className="tag-chip"
+          data-no-drag
+          title={tag.name}
+          aria-label={`タグ「${tag.name}」で検索`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect(tag);
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <span>{tag.name}</span>
+        </button>
+      ))}
+      {hidden.length > 0 && (
+        <span
+          className="tag-chip-more"
+          title={hidden.map(({ name }) => name).join("、")}
+        >
+          <span aria-hidden="true">+{hidden.length}</span>
+          <span className="visually-hidden">ほか{hidden.length}件のタグ</span>
+        </span>
+      )}
+    </span>
+  );
+}

@@ -1,0 +1,173 @@
+.tag-chips,
+.tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 12rem;
+  min-height: 22px;
+  padding: 0 var(--space-2);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.tag-chip:hover {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+}
+
+.tag-chip:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.tag-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-chip > small,
+.tag-chip-more {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.file-row .tag-chips {
+  margin-top: 2px;
+}
+
+.tag-suggestions {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.tag-suggestions .tag-chip {
+  min-height: 28px;
+}
+
+.preview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.tag-assign-list {
+  max-height: min(320px, 45vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.tag-assign-list label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+}
+
+.tag-assign-list label:hover {
+  background: var(--color-surface-hover);
+}
+
+.tag-assign-list label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-assign-list small {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.tags-page-search {
+  max-width: 420px;
+  margin-bottom: var(--space-3);
+}
+
+.tags-page-list {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.tags-page-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: 0 var(--space-3);
+}
+
+.tags-page-list > li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.tags-page-list > li:hover {
+  background: var(--color-surface-hover);
+}
+
+.tags-page-list a {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-3) 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tags-page-count {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.tags-page-actions {
+  display: flex;
+  flex: none;
+}
+
+@media (max-width: 639px) {
+  .tag-suggestions .tag-chip,
+  .preview-tags .tag-chip,
+  .tag-assign-list label {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 767px) {
+  /* 狭い画面の一覧は行全体を 1 つのグリッドにするので、補助情報の下の段に置く。 */
+  .file-row .tag-chips {
+    grid-column: 2 / 4;
+    grid-row: 3;
+  }
+}
