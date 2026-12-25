@@ -1,6 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { Link } from "react-router-dom";
 
 import { errorMessage } from "../../api/errors";
 import { useAuth } from "../../auth/useAuth";
@@ -11,6 +10,7 @@ import { formatDateTime } from "../../components/auditFormat";
 import { audioJobFailure } from "../audioJobFailure";
 import type { AudioJob } from "../audioJobs";
 import { quotaResumeLabel } from "../audioJobs";
+import { OrganizedAudioLinks } from "../OrganizedAudioLinks";
 import {
   audioSubmissionKeys,
   fetchAudioSubmission,
@@ -68,9 +68,11 @@ export function SubmissionHistory({
   query: ReturnType<typeof useSubmissions>;
   controller: ReturnType<typeof useAudioOrganizing>;
 }) {
-  const [opened, setOpened] = useState<string | null>(null);
+  // undefined は、まだ人が開閉していない状態。結果へすぐ飛べるよう、最新の1件を開いておく。
+  const [opened, setOpened] = useState<string | null>();
   const titleId = useId();
   const submissions = query.data?.pages.flatMap(({ data }) => data) ?? [];
+  const openedId = opened === undefined ? submissions[0]?.submission_id : opened;
   return (
     <section className="batch-history" aria-labelledby={titleId}>
       <h2 id={titleId}>履歴</h2>
@@ -86,7 +88,7 @@ export function SubmissionHistory({
       ) : (
         <ul>
           {submissions.map((submission) => {
-            const open = opened === submission.submission_id;
+            const open = openedId === submission.submission_id;
             const started = formatDateTime(submission.started_at);
             return (
               <li key={submission.submission_id}>
@@ -181,7 +183,6 @@ function SubmissionDetail({
         onRetry={() => void query.refetch()}
       />
     );
-  const drive = `/organizations/${organizationId}/drive`;
   return (
     <ul className="batch-history-jobs">
       {query.data.jobs.map((job) => (
@@ -189,10 +190,7 @@ function SubmissionDetail({
           <span className="batch-source-name">{job.source_name ?? "音声"}</span>
           <span className="batch-source-state">{jobStatus(job)}</span>
           <span className="batch-history-links">
-            <Link to={`${drive}?audioPreview=${job.source_id}`}>音声を開く</Link>
-            {job.output_folder_id && (
-              <Link to={`${drive}/folder/${job.output_folder_id}`}>生成先を開く</Link>
-            )}
+            <OrganizedAudioLinks organizationId={organizationId} job={job} />
             {(audioJobFailure(job)?.retryable || job.quota_wait_cancelled) && (
               <Button
                 type="button"
