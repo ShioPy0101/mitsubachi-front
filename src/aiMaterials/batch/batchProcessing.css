@@ -142,30 +142,159 @@
   font-variant-numeric: tabular-nums;
 }
 
-.batch-history-row,
-.batch-history-jobs > li {
+.batch-disclosure {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
   min-height: 44px;
+  padding: var(--space-2);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
 }
 
-.batch-history-row > .button {
-  margin-inline-start: auto;
+button.batch-disclosure {
+  cursor: pointer;
+}
+
+button.batch-disclosure:hover {
+  background: var(--color-surface-hover);
+}
+
+.batch-disclosure > svg {
+  flex: none;
+  margin-block-start: 0.25em;
+  color: var(--color-text-secondary);
+  transition: transform 160ms ease;
+}
+
+.batch-disclosure[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+
+/* 開閉の無い行でも、シェブロンの幅だけ空けて名前の位置を揃える。 */
+div.batch-disclosure {
+  padding-inline-start: calc(var(--space-2) * 2 + 16px);
+}
+
+.batch-history-summary {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
 }
 
 .batch-history .batch-history-jobs {
   margin-block-end: var(--space-3);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 2px solid var(--color-border);
+  padding-inline-start: var(--space-5);
+}
+
+.batch-job-heading {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.batch-job-name {
+  overflow-wrap: anywhere;
 }
 
 .batch-history-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-4);
+  padding-inline-start: calc(var(--space-2) * 2 + 16px);
+  font-size: var(--font-size-sm);
+}
+
+/* 補助的な操作なので、リンクとボタンを同じ控えめな見た目に揃える。 */
+.batch-history-links > a,
+.batch-history-links > .button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: inherit;
+  font-weight: normal;
+  text-decoration: underline;
+}
+
+/* 縦線は元音声のシェブロンの真下に置き、素材がその音声のものだと分かるようにする。 */
+.batch-materials {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  margin-block: var(--space-1) var(--space-2);
+  margin-inline-start: calc(var(--space-2) + 8px);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.batch-materials > ul {
+  width: 100%;
+  max-height: min(18rem, 45vh);
+  overflow-y: auto;
+}
+
+.batch-materials li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 36px;
+  padding-inline-end: var(--space-2);
+}
+
+.batch-material-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-secondary);
+}
+
+.batch-material-name > svg {
+  flex: none;
+}
+
+.batch-material-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 開けない素材も、アイコンの幅だけ空けて名前の位置を揃える。 */
+span.batch-material-name {
+  padding-inline-start: calc(14px + var(--space-2));
+}
+
+button.batch-material-name {
+  min-height: 36px;
+  padding: 0;
+  color: var(--color-primary);
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+button.batch-material-name:hover > span {
+  text-decoration: underline;
+}
+
+.batch-materials .batch-source-state {
+  flex: none;
 }
 
 .batch-page .move-candidate.batch-picker-audio {
@@ -187,9 +316,17 @@
     padding-block: var(--space-1);
   }
 
-  .batch-history-links a {
-    display: inline-flex;
-    align-items: center;
+  .batch-materials li,
+  button.batch-material-name {
+    min-height: 44px;
+  }
+
+  .batch-history .batch-history-jobs {
+    padding-inline-start: var(--space-2);
+  }
+
+  .batch-history-links > a,
+  .batch-history-links > .button {
     min-height: 44px;
   }
 }

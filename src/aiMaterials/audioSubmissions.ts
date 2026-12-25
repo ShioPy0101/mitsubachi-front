@@ -18,10 +18,32 @@ const submissionSchema = z.object({
   source_count: z.number(),
   completed_count: z.number(),
   failed_count: z.number(),
+  // 生成した素材の件数（後から削除した分も含む）。返さない（更新前の）API では、素材の入口を出さない。
+  material_count: z.number().optional(),
 });
 export type AudioSubmission = z.infer<typeof submissionSchema>;
 
-const detailSchema = submissionSchema.extend({ jobs: z.array(jobSchema) });
+const detailSchema = submissionSchema.extend({
+  jobs: z.array(jobSchema.extend({ material_count: z.number().optional() })),
+});
+export type SubmissionJob = z.infer<typeof detailSchema>["jobs"][number];
+
+const materialSchema = z.object({
+  id: z.number(),
+  // deleted（完全削除）と unavailable（別の組織へ移動）では、ファイルのIDと名前は届かない。
+  drive_item_id: z.number().nullable(),
+  name: z.string().nullable(),
+  position: z.number(),
+  start_ms: z.number(),
+  end_ms: z.number(),
+  state: z.enum(["available", "trashed", "deleted", "unavailable"]),
+});
+export type SubmissionMaterial = z.infer<typeof materialSchema>;
+
+const materialPageSchema = z.object({
+  data: z.array(materialSchema),
+  meta: z.object({ next_after: z.number().nullable() }),
+});
 
 // 回数はテナント全体の値。limit が null なら上限なし、0 なら実行できない。
 const usageSchema = z.object({
@@ -44,6 +66,12 @@ export const audioSubmissionKeys = {
     [...audioSubmissionKeys.all(org, actor), "list"] as const,
   detail: (org: number, actor: number | undefined, submission: string) =>
     [...audioSubmissionKeys.all(org, actor), "detail", submission] as const,
+  materials: (
+    org: number,
+    actor: number | undefined,
+    submission: string,
+    job: number,
+  ) => [...audioSubmissionKeys.all(org, actor), "materials", submission, job] as const,
 };
 
 const path = (org: number) => `/api/v1/organizations/${org}/ai_audio_submissions`;
@@ -68,6 +96,19 @@ export async function fetchAudioSubmission(
 ) {
   const reply = await apiRequest(`${path(org)}/${submission}`, { signal });
   return z.object({ data: detailSchema }).parse(reply).data;
+}
+
+export async function fetchSubmissionMaterials(
+  org: number,
+  submission: string,
+  job: number,
+  after: number,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({ job_id: String(job), after: String(after) });
+  return materialPageSchema.parse(
+    await apiRequest(`${path(org)}/${submission}/materials?${query}`, { signal }),
+  );
 }
 
 export async function startAudioSubmission(

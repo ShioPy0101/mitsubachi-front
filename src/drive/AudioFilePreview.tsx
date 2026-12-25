@@ -321,7 +321,7 @@ export function AudioFilePreview({
                     : `/organizations/${organizationId}/drive/folder/${activeRun.folder.id}`
                 }
               >
-                生成先を開く
+                保存先フォルダを開く
               </Link>
             )}
           </div>
