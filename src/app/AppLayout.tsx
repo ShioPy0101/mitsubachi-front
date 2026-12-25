@@ -324,7 +324,7 @@ function Sidebar({
           </button>
         )}
         <NavLink to={drivePath} onClick={onNavigate}>
-          共有ドライブ
+          ドライブ
         </NavLink>
         {canBatch && (
           <NavLink

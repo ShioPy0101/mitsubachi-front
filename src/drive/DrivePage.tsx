@@ -498,7 +498,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     });
   }, [visibleItemIds]);
   const breadcrumbs = useMemo<Breadcrumb[]>(
-    () => folderQuery.data?.breadcrumbs ?? [{ id: null, name: "共有ドライブ" }],
+    () => folderQuery.data?.breadcrumbs ?? [{ id: null, name: "ドライブ" }],
     [folderQuery.data?.breadcrumbs],
   );
   const pageLabel = breadcrumbs.map((crumb) => crumb.name).join(" / ");
@@ -1795,9 +1795,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             {draggingIds.length}件を移動中
           </p>
         ) : null}
-        <h1>
-          {mode === "trash" ? "ゴミ箱" : (folderQuery.data?.name ?? "共有ドライブ")}
-        </h1>
+        <h1>{mode === "trash" ? "ゴミ箱" : (folderQuery.data?.name ?? "ドライブ")}</h1>
       </div>
       {mode === "drive" ? (
         <form
@@ -3619,7 +3617,7 @@ function MoveDestinationDialog({
   onMove: (id: number | null, name: string) => void;
 }) {
   const [filter, setFilter] = useState("");
-  const breadcrumbs = destination?.breadcrumbs ?? [{ id: null, name: "共有ドライブ" }];
+  const breadcrumbs = destination?.breadcrumbs ?? [{ id: null, name: "ドライブ" }];
   const disabledReason = moveDestinationDisabledReason(
     movingItems,
     destinationId,
@@ -3629,7 +3627,7 @@ function MoveDestinationDialog({
     candidate.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
   );
   const parentCrumb = breadcrumbs.at(-2);
-  const destinationName = destination?.name ?? "共有ドライブ";
+  const destinationName = destination?.name ?? "ドライブ";
 
   return (
     <div className="move-dialog" data-no-drag>
@@ -3664,7 +3662,7 @@ function MoveDestinationDialog({
           一つ上へ
         </Button>
         <Button type="button" variant="ghost" onClick={() => onDestinationChange(null)}>
-          共有ドライブへ
+          ドライブへ
         </Button>
       </div>
       <label className="field">
@@ -3766,8 +3764,7 @@ function NameForm({
                 <div>
                   <strong>{file.name}</strong>
                   <span>
-                    保存先:{" "}
-                    {file.deleted ? "ごみ箱" : (file.parent_name ?? "共有ドライブ")}
+                    保存先: {file.deleted ? "ごみ箱" : (file.parent_name ?? "ドライブ")}
                   </span>
                   {file.owner_display_name ? (
                     <span>アップロード者: {file.owner_display_name}</span>
@@ -4101,7 +4098,7 @@ function RestorePreviewDialog({
                   </option>
                 ) : null}
                 {item.conflictType.includes("missing_parent") ? (
-                  <option value="restore_to_root">共有ドライブのルートに復元</option>
+                  <option value="restore_to_root">ドライブのルートに復元</option>
                 ) : null}
                 <option value="select_destination">別のフォルダを選択</option>
                 <option value="skip">この項目をスキップ</option>
@@ -4401,7 +4398,7 @@ function restoreResolutionLabel(resolution: RestoreConflictResolution) {
   if (resolution === "trash_existing") return "現在の同名項目をゴミ箱へ移して復元";
   if (resolution === "restore") return "そのまま復元";
   if (resolution === "select_destination") return "別のフォルダを選択";
-  if (resolution === "restore_to_root") return "共有ドライブのルートに復元";
+  if (resolution === "restore_to_root") return "ドライブのルートに復元";
   if (resolution === "skip") return "この項目をスキップ";
   return "自動リネームして復元";
 }

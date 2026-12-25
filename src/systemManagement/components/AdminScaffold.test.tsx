@@ -14,7 +14,7 @@ describe("system administration navigation", () => {
       "href",
       "/system-admin/organizations",
     );
-    expect(screen.getByRole("link", { name: "共有ドライブへ戻る" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "ドライブへ戻る" })).toHaveAttribute(
       "href",
       "/",
     );
