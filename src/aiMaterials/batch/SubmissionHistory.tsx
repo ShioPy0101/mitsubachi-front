@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 
 import { errorMessage } from "../../api/errors";
 import { useAuth } from "../../auth/useAuth";
@@ -73,14 +74,11 @@ export function SubmissionHistory({
   query: ReturnType<typeof useSubmissions>;
   controller: ReturnType<typeof useAudioOrganizing>;
 }) {
-  // undefined は、まだ人が開閉していない状態。結果へすぐ飛べるよう、最新の1件を開いておく。
-  const [opened, setOpened] = useState<string | null>();
-  // 「素材を表示」で開いた履歴。
-  const [materialsOf, setMaterialsOf] = useState<string | null>(null);
+  // 人が開閉した履歴だけを持つ。結果へすぐ飛べるよう、触っていなければ最新の1件を開いておく。
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<{ id: number; name: string } | null>(null);
   const titleId = useId();
   const submissions = query.data?.pages.flatMap(({ data }) => data) ?? [];
-  const openedId = opened === undefined ? submissions[0]?.submission_id : opened;
   return (
     <section className="batch-history" aria-labelledby={titleId}>
       <h2 id={titleId}>履歴</h2>
@@ -95,76 +93,47 @@ export function SubmissionHistory({
         <p>まだ一括処理を行っていません。</p>
       ) : (
         <ul>
-          {submissions.map((submission) => {
-            const open = openedId === submission.submission_id;
-            const materials = submissionActive(submission)
-              ? 0
-              : (submission.material_count ?? 0);
-            const showsMaterials = open && materialsOf === submission.submission_id;
-            const started = formatDateTime(submission.started_at);
+          {submissions.map((submission, index) => {
+            const id = submission.submission_id;
+            const open = toggled[id] ?? index === 0;
             return (
-              <li key={submission.submission_id}>
-                <div className="batch-history-row">
-                  <span
-                    className="upload-progress-status"
-                    data-tone={
-                      submissionActive(submission)
-                        ? "running"
-                        : submission.state === "completed"
-                          ? "done"
-                          : submission.state === "interrupted"
-                            ? "attention"
-                            : "failed"
-                    }
-                  >
-                    {stateLabels[submission.state]}
-                  </span>
-                  <span>{started}</span>
-                  <span>
-                    {submission.completed_count} / {submission.source_count} 件完了
-                    {submission.failed_count > 0 &&
-                      `・失敗 ${submission.failed_count} 件`}
-                    {materials > 0 && `・素材 ${materials} 件`}
-                  </span>
-                  <span className="batch-history-actions">
-                    {materials > 0 && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        aria-expanded={showsMaterials}
-                        aria-label={`${started}に開始した一括処理の素材を${showsMaterials ? "隠す" : "表示"}`}
-                        onClick={() => {
-                          setOpened(submission.submission_id);
-                          setMaterialsOf(
-                            showsMaterials ? null : submission.submission_id,
-                          );
-                        }}
-                      >
-                        {showsMaterials ? "素材を隠す" : "素材を表示"}
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      aria-expanded={open}
-                      aria-label={`${started}に開始した一括処理の詳細を${open ? "閉じる" : "表示"}`}
-                      onClick={() => {
-                        setOpened(open ? null : submission.submission_id);
-                        setMaterialsOf(null);
-                      }}
+              <li key={id}>
+                <Disclosure
+                  open={open}
+                  onToggle={() => setToggled((before) => ({ ...before, [id]: !open }))}
+                >
+                  <span className="batch-history-summary">
+                    <span
+                      className="upload-progress-status"
+                      data-tone={
+                        submissionActive(submission)
+                          ? "running"
+                          : submission.state === "completed"
+                            ? "done"
+                            : submission.state === "interrupted"
+                              ? "attention"
+                              : "failed"
+                      }
                     >
-                      {open ? "閉じる" : "詳細"}
-                    </Button>
+                      {stateLabels[submission.state]}
+                    </span>
+                    <span>{formatDateTime(submission.started_at)}</span>
+                    <span className="batch-source-state">
+                      {submission.completed_count} / {submission.source_count} 件完了
+                      {submission.failed_count > 0 &&
+                        `・失敗 ${submission.failed_count} 件`}
+                      {/* 処理中は件数がまだ増えるので、終わってから出す。 */}
+                      {!submissionActive(submission) &&
+                        submission.material_count !== undefined &&
+                        `・素材 ${submission.material_count} 件`}
+                    </span>
                   </span>
-                </div>
+                </Disclosure>
                 {open && (
                   <SubmissionDetail
-                    // 開き方が変わったら、元音声ごとの開閉も最初に戻す。
-                    key={String(showsMaterials)}
-                    showMaterials={showsMaterials}
                     onOpenMaterial={setPreview}
                     organizationId={organizationId}
-                    submissionId={submission.submission_id}
+                    submissionId={id}
                     controller={controller}
                   />
                 )}
@@ -192,6 +161,29 @@ export function SubmissionHistory({
   );
 }
 
+// 履歴と元音声の2階層で共通の開閉。行のどこを押しても開閉できるよう、見出し全体をボタンにする。
+function Disclosure({
+  open,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="batch-disclosure"
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      <ChevronRight size={16} aria-hidden="true" />
+      {children}
+    </button>
+  );
+}
+
 function jobStatus(job: SubmissionJob) {
   const failure = audioJobFailure(job);
   if (failure) return `${failure.label}に失敗しました：${failure.message}`;
@@ -209,12 +201,10 @@ function SubmissionDetail({
   organizationId,
   submissionId,
   controller,
-  showMaterials,
   onOpenMaterial,
 }: {
   organizationId: number;
   submissionId: string;
-  showMaterials: boolean;
   onOpenMaterial: OpenMaterial;
   controller: ReturnType<typeof useAudioOrganizing>;
 }) {
@@ -233,10 +223,6 @@ function SubmissionDetail({
         onRetry={() => void query.refetch()}
       />
     );
-  // 素材は元音声ごとに読む。録音が多い処理で一斉に読まないよう、最初の1つだけを開いておく。
-  const first = showMaterials
-    ? query.data.jobs.find((job) => job.material_count && !audioJobActive(job))?.id
-    : undefined;
   return (
     <ul className="batch-history-jobs">
       {query.data.jobs.map((job) => (
@@ -245,7 +231,8 @@ function SubmissionDetail({
           organizationId={organizationId}
           submissionId={submissionId}
           job={job}
-          initiallyOpen={job.id === first}
+          // 録音が多い処理で素材を一斉に読まないよう、最初から開くのは1つだけのときに限る。
+          initiallyOpen={query.data.jobs.length === 1}
           busy={controller.busy}
           onRetry={() =>
             controller.retry(job, { onSettled: () => void query.refetch() })
@@ -274,42 +261,44 @@ function JobRow({
   onRetry: () => void;
   onOpenMaterial: OpenMaterial;
 }) {
-  const [toggled, setToggled] = useState<boolean>();
-  const open = toggled ?? initiallyOpen;
+  const [open, setOpen] = useState(initiallyOpen);
   const name = job.source_name ?? "音声";
   // 処理中は素材の名前や場所がまだ変わるので、終わってから見せる。
-  const materials = audioJobActive(job) ? 0 : (job.material_count ?? 0);
+  const materials = audioJobActive(job) ? undefined : job.material_count;
+  const heading = (
+    <span className="batch-job-heading">
+      <span className="batch-job-name">{name}</span>
+      <span className="batch-source-state">
+        {materials !== undefined && `素材 ${materials} 件・`}
+        {jobStatus(job)}
+      </span>
+    </span>
+  );
   return (
     <li>
-      <span className="batch-source-name" title={name}>
-        {name}
-      </span>
-      <span className="batch-source-state">{jobStatus(job)}</span>
-      <span className="batch-history-links">
-        {materials > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            aria-expanded={open}
-            aria-label={`${name}の素材 ${materials} 件を${open ? "隠す" : "表示"}`}
-            onClick={() => setToggled(!open)}
-          >
-            {`素材 ${materials} 件を${open ? "隠す" : "表示"}`}
-          </Button>
-        )}
+      {materials ? (
+        <Disclosure open={open} onToggle={() => setOpen(!open)}>
+          {heading}
+        </Disclosure>
+      ) : (
+        // 開くものが無いときは開閉を出さず、名前の位置だけを揃える。
+        <div className="batch-disclosure">{heading}</div>
+      )}
+      <div className="batch-history-links">
         <OrganizedAudioLinks organizationId={organizationId} job={job} />
         {(audioJobFailure(job)?.retryable || job.quota_wait_cancelled) && (
           <Button type="button" variant="ghost" disabled={busy} onClick={onRetry}>
             {job.quota_wait_cancelled ? "再開" : "再試行"}
           </Button>
         )}
-      </span>
-      {open && materials > 0 && (
+      </div>
+      {open && !!materials && (
         <SubmissionMaterials
           organizationId={organizationId}
           submissionId={submissionId}
           jobId={job.id}
           sourceName={name}
+          total={materials}
           onOpen={onOpenMaterial}
         />
       )}

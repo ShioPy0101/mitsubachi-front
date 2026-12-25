@@ -258,7 +258,12 @@ it("keeps history but offers no start when the batch entry is closed", async () 
   expect(
     await screen.findByRole("link", { name: "保存先フォルダを開く" }),
   ).toHaveAttribute("href", "/organizations/13/drive/folder/9");
-  fireEvent.click(screen.getByRole("button", { name: /詳細を閉じる/ }));
+  const row = screen.getByRole("button", {
+    name: /一部失敗.*0 \/ 2 件完了・失敗 1 件/,
+  });
+  expect(row).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(row);
+  expect(row).toHaveAttribute("aria-expanded", "false");
   expect(
     screen.queryByRole("link", { name: "保存先フォルダを開く" }),
   ).not.toBeInTheDocument();
@@ -306,9 +311,9 @@ function replyMaterials(reply: (query: URLSearchParams) => unknown) {
 }
 
 it("lists a batch's materials by recording and previews one without leaving the page", async () => {
-  history = [submission("a", { state: "completed", material_count: 5 })];
+  history = [submission("a", { state: "completed", material_count: 6 })];
   jobs = [
-    job(1, 41, { state: "completed", material_count: 4 }),
+    job(1, 41, { state: "completed", material_count: 5 }),
     job(2, 42, { state: "completed", material_count: 1 }),
   ];
   const requested: string[] = [];
@@ -323,30 +328,31 @@ it("lists a batch's materials by recording and previews one without leaving the 
         }
       : {
           data: [
-            material(4, { state: "unavailable", drive_item_id: null, name: null }),
+            material(4, { state: "deleted", drive_item_id: null, name: null }),
+            material(5, { state: "unavailable", drive_item_id: null, name: null }),
           ],
           meta: { next_after: null },
         };
   });
   renderPage();
-  expect(await screen.findByText(/素材 5 件/)).toBeInTheDocument();
+  expect(await screen.findByText(/素材 6 件/)).toBeInTheDocument();
   // 押すまでは素材を読まない。
-  await screen.findByRole("button", { name: "音声41の素材 4 件を表示" });
+  const source = await screen.findByRole("button", { name: /音声41.*素材 5 件/ });
+  expect(source).toHaveAttribute("aria-expanded", "false");
   expect(requested).toEqual([]);
 
-  fireEvent.click(screen.getByRole("button", { name: /一括処理の素材を表示/ }));
+  fireEvent.click(source);
   const first = await screen.findByRole("list", { name: "音声41から生成した素材" });
   expect(requested).toEqual(["job_id=1&after=0"]);
-  fireEvent.click(screen.getByRole("button", { name: "素材をさらに表示" }));
+  fireEvent.click(screen.getByRole("button", { name: "さらに表示（残り 2 件）" }));
   expect(await within(first).findByText("素材 4")).toBeInTheDocument();
-  expect(within(first).getByText("ゴミ箱にあります")).toBeInTheDocument();
-  expect(
-    within(first).getByText("完全削除、または別の組織へ移動済み"),
-  ).toBeInTheDocument();
+  expect(within(first).getByText("ゴミ箱・0:02〜0:03")).toBeInTheDocument();
+  expect(within(first).getByText("完全に削除済み・0:03〜0:04")).toBeInTheDocument();
+  expect(within(first).getByText("別の組織へ移動済み・0:04〜0:05")).toBeInTheDocument();
   // 開けるのは、利用できる素材だけ。
   expect(within(first).getAllByRole("button")).toHaveLength(2);
 
-  fireEvent.click(screen.getByRole("button", { name: "音声42の素材 1 件を表示" }));
+  fireEvent.click(screen.getByRole("button", { name: /音声42.*素材 1 件/ }));
   expect(
     within(
       await screen.findByRole("list", { name: "音声42から生成した素材" }),
@@ -379,7 +385,29 @@ it.each([
   ];
   renderPage();
   expect(await screen.findByRole("link", { name: "元音声を開く" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /素材.*表示/ })).not.toBeInTheDocument();
+  const past = screen.getByRole("region", { name: "履歴" });
+  expect(
+    within(past).queryByRole("button", { name: /音声41/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("opens batches independently, and a single recording's materials with its batch", async () => {
+  history = [
+    submission("a", { state: "completed", material_count: 1 }),
+    submission("b", { state: "failed", material_count: 0 }),
+  ];
+  jobs = [job(1, 41, { state: "completed", material_count: 1 })];
+  replyMaterials(() => ({ data: [material(1)], meta: { next_after: null } }));
+  renderPage();
+  // 開く前でも、状態と件数が分かる。
+  const second = await screen.findByRole("button", { name: /失敗.*素材 0 件/ });
+  expect(second).toHaveAttribute("aria-expanded", "false");
+  expect(await screen.findByRole("button", { name: "素材1.mp3" })).toBeInTheDocument();
+  fireEvent.click(second);
+  expect(second).toHaveAttribute("aria-expanded", "true");
+  expect(
+    screen.getByRole("button", { name: /完了.*素材 1 件/, expanded: true }),
+  ).not.toBe(second);
 });
 
 it("restores running work and the unsent selection after a reload", async () => {

@@ -25,12 +25,15 @@ export function SubmissionMaterials({
   submissionId,
   jobId,
   sourceName,
+  total,
   onOpen,
 }: {
   organizationId: number;
   submissionId: string;
   jobId: number;
   sourceName: string;
+  // このジョブで生成した件数（削除した分も含む）。一覧も削除した行を含むので、差が未表示の件数になる。
+  total: number;
   onOpen: OpenMaterial;
 }) {
   const { user } = useAuth();
@@ -54,14 +57,13 @@ export function SubmissionMaterials({
         onRetry={() => void query.refetch()}
       />
     );
+  const materials = query.data.pages.flatMap(({ data }) => data);
   return (
     <div className="batch-materials">
       <ul aria-label={`${sourceName}から生成した素材`}>
-        {query.data.pages
-          .flatMap(({ data }) => data)
-          .map((material) => (
-            <MaterialRow key={material.id} material={material} onOpen={onOpen} />
-          ))}
+        {materials.map((material) => (
+          <MaterialRow key={material.id} material={material} onOpen={onOpen} />
+        ))}
       </ul>
       {query.hasNextPage && (
         <Button
@@ -70,7 +72,7 @@ export function SubmissionMaterials({
           loading={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          素材をさらに表示
+          {`さらに表示（残り ${Math.max(1, total - materials.length)} 件）`}
         </Button>
       )}
       {query.isFetchNextPageError && (
@@ -79,6 +81,13 @@ export function SubmissionMaterials({
     </div>
   );
 }
+
+const stateLabels: Record<SubmissionMaterial["state"], string | null> = {
+  available: null,
+  trashed: "ゴミ箱",
+  deleted: "完全に削除済み",
+  unavailable: "別の組織へ移動済み",
+};
 
 function MaterialRow({
   material: { drive_item_id: itemId, name, position, start_ms, end_ms, state },
@@ -106,11 +115,8 @@ function MaterialRow({
         </span>
       )}
       <span className="batch-source-state">
-        {state === "trashed"
-          ? "ゴミ箱にあります"
-          : state === "unavailable"
-            ? "完全削除、または別の組織へ移動済み"
-            : `${formatAudioTime(start_ms, 0)}〜${formatAudioTime(end_ms, 0)}`}
+        {stateLabels[state] && `${stateLabels[state]}・`}
+        {`${formatAudioTime(start_ms, 0)}〜${formatAudioTime(end_ms, 0)}`}
       </span>
     </li>
   );

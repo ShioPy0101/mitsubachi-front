@@ -30,13 +30,13 @@ export type SubmissionJob = z.infer<typeof detailSchema>["jobs"][number];
 
 const materialSchema = z.object({
   id: z.number(),
-  // unavailable（完全削除、または別の組織へ移動）では、ファイルのIDと名前は届かない。
+  // deleted（完全削除）と unavailable（別の組織へ移動）では、ファイルのIDと名前は届かない。
   drive_item_id: z.number().nullable(),
   name: z.string().nullable(),
   position: z.number(),
   start_ms: z.number(),
   end_ms: z.number(),
-  state: z.enum(["available", "trashed", "unavailable"]),
+  state: z.enum(["available", "trashed", "deleted", "unavailable"]),
 });
 export type SubmissionMaterial = z.infer<typeof materialSchema>;
 
