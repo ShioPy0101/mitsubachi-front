@@ -75,6 +75,12 @@
   list-style: none;
 }
 
+/* 長いファイル名で列が広がり、狭い画面で横にはみ出すのを防ぐ。 */
+.batch-page,
+.batch-history ul {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .batch-sources {
   max-height: min(24rem, 50vh);
   overflow-y: auto;
