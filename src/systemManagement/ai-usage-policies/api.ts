@@ -37,6 +37,12 @@ export const limitFields = {
     scale: 1,
     kind: "correction",
   },
+  // 1回の操作で始めた一括処理を1と数える。素材の数や再試行は影響しない。
+  batch_daily_submission_limit: {
+    label: "一括処理の実行回数 日次（回）",
+    scale: 1,
+    kind: "batch",
+  },
 } as const;
 export type LimitName = keyof typeof limitFields;
 export const limitNames = Object.keys(limitFields) as LimitName[];
@@ -47,8 +53,29 @@ const limitsSchema = z.object({
   cloud_audio_monthly_ms: limit,
   summary_daily_requests: limit,
   summary_monthly_requests: limit,
+  batch_daily_submission_limit: limit.default(null),
 });
 export type Limits = z.infer<typeof limitsSchema>;
+
+// 一括処理型の設定。既定値と範囲はサーバーが返す（batch_setting_defaults / batch_setting_ranges）。
+export const batchSettingFields = {
+  max_sources: { label: "1回に選べる音声の数", scale: 1 },
+  request_max_audio_ms: { label: "1リクエストにまとめる音声の長さ（秒）", scale: 1000 },
+  request_max_recordings: { label: "1リクエストにまとめる録音の数", scale: 1 },
+  preparation_timeout_ms: {
+    label: "進展のない素材を待つ時間（分）",
+    scale: 60_000,
+  },
+} as const;
+export type BatchSettingName = keyof typeof batchSettingFields;
+export const batchSettingNames = Object.keys(batchSettingFields) as BatchSettingName[];
+const batchSettingsSchema = z.object({
+  max_sources: z.number(),
+  request_max_audio_ms: z.number(),
+  request_max_recordings: z.number(),
+  preparation_timeout_ms: z.number(),
+});
+export type BatchSettings = z.infer<typeof batchSettingsSchema>;
 
 export const detectionMethods = {
   silence: "FFmpeg 無音検出",
@@ -75,12 +102,16 @@ export const policySchema = z.object({
   id: z.number(),
   name: z.string(),
   ai_enabled: z.boolean(),
+  // 入口の項目を返さない（更新前の）API は、ドライブ統合型だけが使える。
+  drive_processing_enabled: z.boolean().default(true),
+  batch_processing_enabled: z.boolean().default(false),
   transcription_method: z.enum(["browser", "whisper", "gemini", "none"]),
   cloud_correction: z.boolean(),
   // 項目を返さない（更新前の）API では無効として扱う。
   proper_noun_correction: z.boolean().default(false),
   usage_limits_enabled: z.boolean(),
   limits: limitsSchema,
+  batch_settings: batchSettingsSchema.optional(),
   audio_split_settings: audioSplitSettingsSchema,
   default_policy: z.boolean(),
   lock_version: z.number(),
@@ -98,6 +129,10 @@ const listSchema = z.object({
     }),
   ),
   maximums: z.record(z.string(), z.number()),
+  batch_setting_defaults: batchSettingsSchema.optional(),
+  batch_setting_ranges: z
+    .record(z.string(), z.object({ minimum: z.number(), maximum: z.number() }))
+    .default({}),
 });
 export type PolicyList = z.infer<typeof listSchema>;
 
@@ -115,7 +150,12 @@ export async function assignPolicy(organizationIds: number[], policyId: number) 
 // 一覧の要約に使う短い説明。
 export function policySummary(policy: Policy) {
   if (!policy.ai_enabled) return "AI利用不可";
-  const parts = [`文字起こし: ${transcriptionMethods[policy.transcription_method]}`];
+  const entries = [
+    policy.drive_processing_enabled && "ドライブ統合型",
+    policy.batch_processing_enabled && "一括処理型",
+  ].filter(Boolean);
+  const parts = [entries.length ? entries.join("・") : "新しい処理は不可"];
+  parts.push(`文字起こし: ${transcriptionMethods[policy.transcription_method]}`);
   parts.push(policy.cloud_correction ? "クラウド補正あり" : "クラウド補正なし");
   if (policy.cloud_correction && policy.proper_noun_correction)
     parts.push("固有名詞補正あり");
