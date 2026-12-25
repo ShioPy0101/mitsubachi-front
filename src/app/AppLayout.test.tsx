@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthContext, type AuthContextValue } from "../auth/AuthContext";
 import { ToastProvider } from "../components/ToastProvider";
+import { useSidebarUpload } from "../drive/sidebarUpload";
 import { AppLayout } from "./AppLayout";
 
 describe("AppLayout organization navigation", () => {
@@ -111,6 +112,52 @@ describe("AppLayout organization navigation", () => {
     else expect(link).not.toBeInTheDocument();
   });
 
+  const uploadInput = () => screen.getByLabelText("アップロードするファイル");
+  const chooseFiles = () =>
+    fireEvent.change(uploadInput(), { target: { files: [new File(["a"], "a.txt")] } });
+
+  it.each([
+    ["/organizations/2/drive", "/organizations/2/drive", null],
+    ["/organizations/2/drive/folder/99", "/organizations/2/drive/folder/99", 99],
+    ["/organizations/2/ai-batch", "/organizations/2/drive", null],
+    ["/organizations/2/trash", "/organizations/2/drive", null],
+    // 組織が URL に無い画面では、選択中の組織を使う。
+    ["/settings/user", "/organizations/1/drive", null],
+  ])("uploads from %s to %s", (initialEntry, path, folderId) => {
+    renderLayout({ initialEntry });
+    const open = vi.spyOn(HTMLInputElement.prototype, "click");
+    fireEvent.click(screen.getByRole("button", { name: "新規アップロード" }));
+    expect(open.mock.contexts[0]).toBe(uploadInput());
+    open.mockRestore();
+    // 選ぶのをやめても、今の画面から離れない。
+    expect(screen.getByTestId("location")).toHaveTextContent(initialEntry);
+
+    chooseFiles();
+    expect(screen.getByTestId("location").textContent).toBe(path);
+    expect(screen.getByTestId("upload")).toHaveTextContent(
+      JSON.stringify({
+        organizationId: Number(path.split("/")[2]),
+        folderId,
+        files: ["a.txt"],
+      }),
+    );
+  });
+
+  it("keeps the file chooser available after the mobile menu closes", () => {
+    renderLayout();
+    fireEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+    const menu = screen.getByRole("complementary", { name: "モバイルメニュー" });
+    fireEvent.click(within(menu).getByRole("button", { name: "新規アップロード" }));
+    expect(menu).not.toBeInTheDocument();
+    chooseFiles();
+    expect(screen.getByTestId("upload")).toHaveTextContent("a.txt");
+  });
+
+  it("offers no upload to a user who belongs to no organization", () => {
+    renderLayout({ user: authUser({ memberships: [] }) });
+    expect(screen.queryByRole("button", { name: "新規アップロード" })).toBeNull();
+  });
+
   it("toggles and persists the color mode", () => {
     renderLayout();
 
@@ -154,14 +201,7 @@ function renderLayoutElement({
           <MemoryRouter initialEntries={[initialEntry]}>
             <Routes>
               <Route element={<AppLayout />}>
-                <Route
-                  path="/organizations/:organizationId/drive"
-                  element={<LocationProbe />}
-                />
-                <Route
-                  path="/organizations/:organizationId/drive/folder/:folderId"
-                  element={<LocationProbe />}
-                />
+                <Route path="*" element={<LocationProbe />} />
               </Route>
             </Routes>
           </MemoryRouter>
@@ -211,5 +251,17 @@ function authUser(
 
 function LocationProbe() {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname}</div>;
+  const { sidebarUpload } = useSidebarUpload();
+  return (
+    <>
+      <div data-testid="location">{location.pathname}</div>
+      <div data-testid="upload">
+        {sidebarUpload &&
+          JSON.stringify({
+            ...sidebarUpload,
+            files: sidebarUpload.files.map(({ name }) => name),
+          })}
+      </div>
+    </>
+  );
 }
