@@ -3,6 +3,7 @@
 interface ImportMetaEnv {
   readonly VITE_GIT_COMMIT_SHA?: string;
   readonly VITE_API_BASE_URL: string;
+  readonly VITE_LP_ORIGIN?: string;
 }
 
 interface ImportMeta {
