@@ -70,6 +70,28 @@ describe("OrganizationInvitationPage", () => {
       "/organizations/12/drive",
     );
   });
+
+  it("explains that accepting a reservation creates the tenant", async () => {
+    mocks.fetchOrganizationInvitation.mockResolvedValue({
+      ...invitation(),
+      kind: "tenant_creation",
+      organization: { id: null, name: "新しい制作部" },
+      role: "organization_admin",
+    });
+    renderInvitation();
+
+    expect(await screen.findByText(/あなたが最初の管理者になります/)).toHaveTextContent(
+      "新しい制作部",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "テナントを作成する" }));
+    expect(
+      await screen.findByRole("heading", { name: "テナントを作成しました" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("この組織を開く")).toHaveAttribute(
+      "href",
+      "/organizations/12/drive",
+    );
+  });
 });
 
 describe("JoinOrganizationPage", () => {

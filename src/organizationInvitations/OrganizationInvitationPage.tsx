@@ -30,14 +30,18 @@ export function OrganizationInvitationPage() {
     mutationFn: () => acceptOrganizationInvitation(token),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: authKeys.me });
-      toast.show({ tone: "success", message: "組織に参加しました。" });
+      toast.show({
+        tone: "success",
+        message: createsTenant ? "テナントを作成しました。" : "組織に参加しました。",
+      });
       void navigate(`/organization-invitations/${encodeURIComponent(token)}/joined`, {
         replace: true,
-        state: { membership: result.membership },
+        state: { membership: result.membership, createsTenant },
       });
     },
   });
   const invitation = invitationQuery.data;
+  const createsTenant = invitation?.kind === "tenant_creation";
   const emailMismatch =
     Boolean(invitation?.email && auth.user?.email) &&
     invitation?.email?.toLowerCase() !== auth.user?.email.toLowerCase();
@@ -130,8 +134,14 @@ export function OrganizationInvitationPage() {
   }
 
   return (
-    <InvitationShell title="組織への招待">
+    <InvitationShell title={createsTenant ? "テナントの作成" : "組織への招待"}>
       <InvitationDetails invitation={invitation} currentEmail={auth.user?.email} />
+      {createsTenant ? (
+        <p>
+          「{invitation.organization.name}
+          」を新しく作成し、あなたが最初の管理者になります。名前は作成した後に変更できます。
+        </p>
+      ) : null}
       {acceptMutation.isError ? (
         <div className="notice-panel danger" role="alert">
           <AlertTriangle size={20} aria-hidden="true" />
@@ -149,7 +159,7 @@ export function OrganizationInvitationPage() {
           loading={acceptMutation.isPending}
         >
           <Users size={16} aria-hidden="true" />
-          この組織に参加する
+          {createsTenant ? "テナントを作成する" : "この組織に参加する"}
         </Button>
         <Link className="button button-ghost" to="/drive">
           キャンセル
@@ -161,17 +171,16 @@ export function OrganizationInvitationPage() {
 
 export function OrganizationInvitationJoinedPage() {
   const location = useLocation();
-  const membership = (
-    location.state as {
-      membership?: { organization?: { id: number; name: string } };
-    } | null
-  )?.membership;
-  const organization = membership?.organization;
+  const state = location.state as {
+    membership?: { organization?: { id: number; name: string } };
+    createsTenant?: boolean;
+  } | null;
+  const organization = state?.membership?.organization;
 
   return (
     <main className="state-page invitation-success">
       <CheckCircle2 size={40} aria-hidden="true" />
-      <h1>組織に参加しました</h1>
+      <h1>{state?.createsTenant ? "テナントを作成しました" : "組織に参加しました"}</h1>
       <div className="action-row">
         <Link
           className="button button-primary"
