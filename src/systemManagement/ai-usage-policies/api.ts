@@ -148,13 +148,17 @@ export async function assignPolicy(organizationIds: number[], policyId: number) 
 }
 
 // 一覧の要約に使う短い説明。
-export function policySummary(policy: Policy) {
-  if (!policy.ai_enabled) return "AI利用不可";
-  const entries = [
+export function entryPoints(policy: Policy) {
+  const names = [
     policy.drive_processing_enabled && "ドライブ統合型",
     policy.batch_processing_enabled && "一括処理型",
   ].filter(Boolean);
-  const parts = [entries.length ? entries.join("・") : "新しい処理は不可"];
+  return names.length ? names.join("・") : "なし";
+}
+
+export function policySummary(policy: Policy) {
+  if (!policy.ai_enabled) return "AI利用不可";
+  const parts = [entryPoints(policy)];
   parts.push(`文字起こし: ${transcriptionMethods[policy.transcription_method]}`);
   parts.push(policy.cloud_correction ? "クラウド補正あり" : "クラウド補正なし");
   if (policy.cloud_correction && policy.proper_noun_correction)
