@@ -255,6 +255,19 @@ it("複数のファイルのタグをまとめて変え、触れていないタ�
   await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
 });
 
+it("AI が付けたタグを、手動のタグと読み分けられる", async () => {
+  listed = [file(1, "放送", { tags: [{ ...keihan, source: "automatic" }, onboard] })];
+  openDrive(drive);
+  expect(
+    await screen.findByRole("button", {
+      name: "タグ「京阪本線」で検索（AIが付けたタグ）",
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "タグ「車内放送」で検索" }),
+  ).toBeInTheDocument();
+});
+
 it("フォルダーだけを選んだときは、タグを変えられない", async () => {
   openDrive(drive);
   fireEvent.click(await screen.findByRole("checkbox", { name: "フォルダーを選択" }));

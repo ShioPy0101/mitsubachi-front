@@ -82,6 +82,11 @@ function TagList({
       ) : tags.data?.data.length === 0 ? (
         <EmptyState
           title={search.query ? "一致するタグはありません。" : "タグはまだありません。"}
+          description={
+            search.query
+              ? undefined
+              : "タグは、AI素材整理の自動タグ付与で作られます。使うには、システム管理者による設定が必要です。"
+          }
         />
       ) : tags.data ? (
         <>
@@ -232,7 +237,7 @@ function DeleteDialog({
     <ConfirmDialog
       open={tag !== undefined}
       title="タグを削除"
-      message={`「${tag?.name ?? ""}」を削除しますか？ ${tag?.file_count ?? 0}件のファイルから外れます。ファイルは削除されません。削除したタグは元に戻せません。`}
+      message={`「${tag?.name ?? ""}」を削除しますか？ ${tag?.file_count ?? 0}件のファイルから外れます。ファイルは削除されません。削除したタグは元に戻せず、AIも同じ名前では作り直しません。`}
       confirmLabel="削除"
       danger
       loading={remove.isPending}

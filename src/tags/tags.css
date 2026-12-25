@@ -40,6 +40,10 @@
   white-space: nowrap;
 }
 
+.tag-chip > svg {
+  flex: none;
+}
+
 .tag-chip > small,
 .tag-chip-more {
   color: var(--color-text-muted);

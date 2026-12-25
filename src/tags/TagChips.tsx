@@ -1,3 +1,5 @@
+import { Sparkles } from "lucide-react";
+
 import type { DriveItem } from "../api/schemas";
 import "./tags.css";
 
@@ -24,14 +26,19 @@ export function TagChips({
           type="button"
           className="tag-chip"
           data-no-drag
-          title={tag.name}
-          aria-label={`タグ「${tag.name}」で検索`}
+          title={
+            tag.source === "automatic" ? `${tag.name}（AIが付けたタグ）` : tag.name
+          }
+          aria-label={`タグ「${tag.name}」で検索${
+            tag.source === "automatic" ? "（AIが付けたタグ）" : ""
+          }`}
           onClick={(event) => {
             event.stopPropagation();
             onSelect(tag);
           }}
           onKeyDown={(event) => event.stopPropagation()}
         >
+          {tag.source === "automatic" && <Sparkles size={12} aria-hidden="true" />}
           <span>{tag.name}</span>
         </button>
       ))}
