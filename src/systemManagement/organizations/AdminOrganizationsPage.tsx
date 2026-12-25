@@ -34,7 +34,7 @@ export function AdminOrganizationsPage() {
               className="button button-secondary"
               to="/system-admin/organization-reservations"
             >
-              テナント作成予約
+              組織作成予約
             </Link>
             <Link
               className="button button-primary"

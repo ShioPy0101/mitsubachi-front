@@ -8,9 +8,10 @@ const path = "/api/v1/system_admin/organization_reservations";
 
 const reservationSchema = z.object({
   id: z.number(),
-  // 管理画面だけの呼び名。利用者には organization_name（作成時のテナント名）だけが見える。
+  // 管理画面だけの呼び名。利用者には organization_name（作成時の組織名）だけが見える。
   admin_name: z.string(),
-  organization_name: z.string(),
+  // null は指定なし。作成した人の表示名から「〇〇の組織」になる。
+  organization_name: z.string().nullable(),
   ai_usage_policy: z.object({ id: z.number(), name: z.string() }),
   audio_only_uploads: z.boolean(),
   status: z.enum(["pending", "completed", "cancelled"]),
@@ -46,6 +47,8 @@ export const inviteStatuses: Record<
   revoked: "失効",
 };
 
+export const defaultOrganizationName = "（表示名）の組織";
+
 export const reservationKeys = {
   all: [...adminKeys.all, "organization-reservations"] as const,
   list: (query: string) => [...reservationKeys.all, "list", query] as const,
@@ -69,7 +72,7 @@ export type InviteInput = { email?: string; expires_at?: string };
 export async function createReservation(
   input: InviteInput & {
     admin_name: string;
-    organization_name: string;
+    organization_name?: string;
     ai_usage_policy_id: number;
     audio_only_uploads: boolean;
   },

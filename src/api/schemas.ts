@@ -14,9 +14,9 @@ export const membershipSchema = z.object({
 
 export const organizationInvitationSchema = z.object({
   token: z.string(),
-  // tenant_creation は、承諾するとこの名前のテナントを作り、本人を管理者にする招待。まだ id が無い。
+  // tenant_creation は、承諾するとこの名前の組織を作り、本人を管理者にする招待。まだ id が無い。
   kind: z.enum(["membership", "tenant_creation"]).default("membership"),
-  organization: organizationSchema.extend({ id: z.number().nullable() }),
+  organization: z.object({ id: z.number().nullable(), name: z.string().nullable() }),
   invited_by: z
     .object({
       id: z.number(),

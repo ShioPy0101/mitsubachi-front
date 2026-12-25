@@ -9,6 +9,7 @@ import {
   adminQueryString,
 } from "../components/AdminScaffold";
 import {
+  defaultOrganizationName,
   fetchReservations,
   inviteStatuses,
   reservationKeys,
@@ -24,7 +25,7 @@ export function OrganizationReservationsPage() {
   });
   return (
     <AdminFrame
-      title="テナント作成予約"
+      title="組織作成予約"
       actions={
         <>
           <Link className="button button-ghost" to="/system-admin/organizations">
@@ -40,7 +41,7 @@ export function OrganizationReservationsPage() {
       }
     >
       <p>
-        招待コードで認証した人が、最初の管理者になってテナントを作成します。作成されるまで、組織一覧には表示されません。
+        招待コードで認証した人が、最初の管理者になって組織を作成します。作成されるまで、組織一覧には表示されません。
       </p>
       <AdminSearch
         fields={[
@@ -59,7 +60,7 @@ export function OrganizationReservationsPage() {
           <div
             className="admin-table-scroll"
             role="region"
-            aria-label="テナント作成予約の一覧"
+            aria-label="組織作成予約の一覧"
             tabIndex={0}
           >
             <table className="admin-table">
@@ -68,7 +69,7 @@ export function OrganizationReservationsPage() {
                   <th scope="col" className="admin-table-primary">
                     管理用の名称
                   </th>
-                  <th scope="col">作成するテナント名</th>
+                  <th scope="col">最初の組織名</th>
                   <th scope="col">AI利用ポリシー</th>
                   <th scope="col">状態</th>
                   <th scope="col">招待コード</th>
@@ -86,7 +87,7 @@ export function OrganizationReservationsPage() {
                         {reservation.admin_name}
                       </Link>
                     </td>
-                    <td>{reservation.organization_name}</td>
+                    <td>{reservation.organization_name ?? defaultOrganizationName}</td>
                     <td>{reservation.ai_usage_policy.name}</td>
                     <td>{reservationStatuses[reservation.status]}</td>
                     <td>

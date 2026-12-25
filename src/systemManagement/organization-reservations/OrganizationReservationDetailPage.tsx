@@ -15,6 +15,7 @@ import {
 import { InviteLinks } from "../organizations/InviteLinks";
 import {
   cancelReservation,
+  defaultOrganizationName,
   fetchReservation,
   inviteStatuses,
   reissueInvite,
@@ -48,7 +49,10 @@ export function OrganizationReservationDetailPage() {
           <DetailList
             items={[
               { label: "状態", value: reservationStatuses[reservation.status] },
-              { label: "作成するテナント名", value: reservation.organization_name },
+              {
+                label: "最初の組織名",
+                value: reservation.organization_name ?? defaultOrganizationName,
+              },
               { label: "AI利用ポリシー", value: reservation.ai_usage_policy.name },
               {
                 label: "アップロード",
@@ -60,7 +64,7 @@ export function OrganizationReservationDetailPage() {
               ...(reservation.organization
                 ? [
                     {
-                      label: "作成されたテナント",
+                      label: "作成された組織",
                       value: (
                         <Link
                           to={`/system-admin/organizations/${reservation.organization.id}`}

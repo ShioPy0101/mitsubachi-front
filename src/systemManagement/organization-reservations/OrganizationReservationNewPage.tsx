@@ -6,7 +6,7 @@ import { ErrorState } from "../../components/ErrorState";
 import { useToast } from "../../components/ToastProvider";
 import { fetchPolicies, policyKeys, policySummary } from "../ai-usage-policies/api";
 import { AdminFrame, QueryState, errorMessage } from "../components/AdminScaffold";
-import { createReservation, reservationKeys } from "./api";
+import { createReservation, defaultOrganizationName, reservationKeys } from "./api";
 import { InviteFields, inviteInput } from "./InviteFields";
 
 export function OrganizationReservationNewPage() {
@@ -27,7 +27,7 @@ export function OrganizationReservationNewPage() {
   });
   return (
     <AdminFrame
-      title="テナント作成予約の追加"
+      title="組織作成予約の追加"
       actions={
         <Link
           className="button button-ghost"
@@ -50,7 +50,9 @@ export function OrganizationReservationNewPage() {
               };
               create.mutate({
                 admin_name: text("admin_name"),
-                organization_name: text("organization_name"),
+                ...(text("organization_name")
+                  ? { organization_name: text("organization_name") }
+                  : {}),
                 ai_usage_policy_id: Number(text("ai_usage_policy_id")),
                 audio_only_uploads: form.has("audio_only_uploads"),
                 ...inviteInput(event.currentTarget),
@@ -65,10 +67,10 @@ export function OrganizationReservationNewPage() {
               </small>
             </label>
             <label className="field">
-              <span>作成するテナント名</span>
-              <input name="organization_name" required pattern=".*\S.*" />
+              <span>最初の組織名（任意）</span>
+              <input name="organization_name" placeholder={defaultOrganizationName} />
               <small className="field-hint">
-                招待された人に表示され、作成時の組織名になります。作成した後に変更できます。
+                空欄なら、作成した人の表示名から「〇〇の組織」になります。作成した後に組織管理画面で変更できます。
               </small>
             </label>
             <label className="field">
@@ -84,7 +86,7 @@ export function OrganizationReservationNewPage() {
                 ))}
               </select>
               <small className="field-hint">
-                利用できるAI機能と保存容量は、テナントを作成した時点のポリシーの内容で決まります。
+                利用できるAI機能と保存容量は、組織を作成した時点のポリシーの内容で決まります。
               </small>
             </label>
             <label className="checkbox-field">

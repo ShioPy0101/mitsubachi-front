@@ -115,6 +115,12 @@ function renderAt(entry: string) {
   );
 }
 
+it("shows the default name when none was fixed", async () => {
+  reservation = { ...pending, organization_name: null };
+  renderAt("/5");
+  expect(await screen.findByText("（表示名）の組織")).toBeInTheDocument();
+});
+
 it("lists the admin name and the tenant name separately", async () => {
   renderAt("");
   expect(await screen.findByRole("link", { name: "A社 トライアル" })).toHaveAttribute(
@@ -132,8 +138,8 @@ it("reserves a tenant and shows the same invitation links as an ordinary invite"
   fireEvent.change(await screen.findByLabelText(/管理用の名称/), {
     target: { value: " A社 トライアル " },
   });
-  fireEvent.change(screen.getByLabelText(/作成するテナント名/), {
-    target: { value: "A社" },
+  fireEvent.change(screen.getByLabelText(/最初の組織名/), {
+    target: { value: " " },
   });
   const select = screen.getByLabelText(/AI利用ポリシー/);
   expect(select).toHaveValue("1");
@@ -148,7 +154,6 @@ it("reserves a tenant and shows the same invitation links as an ordinary invite"
     method: "POST",
     body: {
       admin_name: "A社 トライアル",
-      organization_name: "A社",
       ai_usage_policy_id: 2,
       audio_only_uploads: false,
     },
