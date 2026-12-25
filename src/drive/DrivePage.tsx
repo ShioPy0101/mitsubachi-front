@@ -119,6 +119,8 @@ import {
   type RestorePreviewResponse,
 } from "./api";
 import { AudioFilePreview } from "./AudioFilePreview";
+import { TranscriptSearchResults } from "./TranscriptSearchResults";
+import { useTranscriptSearch } from "./transcriptSearch";
 import { UploadObservation } from "./uploadObservation";
 
 type DriveMode = "drive" | "trash";
@@ -382,6 +384,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       folderId ? fetchDriveItem(organizationId, folderId) : Promise.resolve(null),
     enabled: hasOrganization && mode === "drive" && folderId !== null,
   });
+  // 文字起こしの検索は、組織に所属していて AI 機能が有効なときだけ使える（サーバーも同じ条件で拒否する）。
+  // 使えるか分かるまでは、URL で指定されていてもファイル名の検索に切り替えない。
+  const transcriptSearchAvailable = audioPreferences?.enabled === true;
+  const transcriptRequested = searchParams.get("target") === "transcript";
+  const searchTargetPending = transcriptRequested && audioPreferencesQuery.isLoading;
+  const transcriptMode =
+    transcriptRequested && (transcriptSearchAvailable || searchTargetPending);
   const searchQuery = useQuery({
     queryKey: [
       "drive-items",
@@ -396,8 +405,17 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         parentId: folderId,
         scope: searchScope,
       }),
-    enabled: hasOrganization && mode === "drive" && searchTerm.length > 0,
+    enabled:
+      hasOrganization && mode === "drive" && searchTerm.length > 0 && !transcriptMode,
   });
+  const transcriptSearch = useTranscriptSearch({
+    organizationId,
+    folderId,
+    scope: searchScope,
+    query: searchTerm,
+    enabled: mode === "drive" && transcriptMode && transcriptSearchAvailable,
+  });
+  const transcriptResults = transcriptSearch.data?.pages.flatMap(({ data }) => data);
   const moveDestinationQuery = useQuery({
     queryKey: moveDialog?.destinationId
       ? driveKeys.detail(organizationId, moveDialog.destinationId)
@@ -437,11 +455,30 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     return () => window.clearTimeout(timeout);
   }, [isSearchComposing, searchInput, searchParams, searchScope, setSearchParams]);
 
-  const visibleQuery = searchTerm ? searchQuery : listQuery;
+  const showsTranscripts = transcriptMode && searchTerm.length > 0;
+  const visibleQuery = showsTranscripts
+    ? transcriptSearch
+    : searchTerm
+      ? searchQuery
+      : listQuery;
+  // 続きのページだけの失敗は、読めている結果を残して一覧の末尾で知らせる。
+  const visibleQueryFailed =
+    visibleQuery.isError &&
+    !(showsTranscripts && transcriptSearch.isFetchNextPageError);
+  const visibleQueryLoading =
+    visibleQuery.isLoading || (showsTranscripts && searchTargetPending);
   const items = useMemo(
-    () => (searchTerm ? searchQuery.data?.data : listQuery.data) ?? [],
-    [listQuery.data, searchQuery.data, searchTerm],
+    () =>
+      (showsTranscripts
+        ? undefined
+        : searchTerm
+          ? searchQuery.data?.data
+          : listQuery.data) ?? [],
+    [listQuery.data, searchQuery.data, searchTerm, showsTranscripts],
   );
+  const visibleCount = showsTranscripts
+    ? (transcriptResults?.length ?? 0)
+    : items.length;
   const selectedItems = useMemo(
     () => items.filter((item) => selectedIds.includes(item.id)),
     [items, selectedIds],
@@ -464,9 +501,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   );
   const pageLabel = breadcrumbs.map((crumb) => crumb.name).join(" / ");
   const visibleQueryUnauthorized =
-    visibleQuery.isError && isUnauthorizedError(visibleQuery.error);
+    visibleQueryFailed && isUnauthorizedError(visibleQuery.error);
   const visibleQueryError =
-    visibleQuery.isError && !visibleQueryUnauthorized
+    visibleQueryFailed && !visibleQueryUnauthorized
       ? normalizeAppError(visibleQuery.error, {
           operation: searchTerm ? "検索" : "一覧取得",
           page: pageLabel,
@@ -866,6 +903,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     }
     setActiveItem(item);
     setDialog("preview");
+  };
+
+  // 検索条件（q・scope・target）を URL に残したままプレビューを重ねる。閉じるとこの 2 つだけを消す。
+  const openAudioResult = (item: DriveItem, startMs?: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("audioPreview", String(item.id));
+    if (startMs === undefined) next.delete("audioAt");
+    else next.set("audioAt", String(startMs));
+    setSearchParams(next);
   };
 
   const updateUploadTask = useCallback((id: string, patch: Partial<UploadTask>) => {
@@ -1740,7 +1786,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       </div>
       {mode === "drive" ? (
         <form
-          className="drive-search"
+          className={`drive-search${transcriptSearchAvailable ? " drive-search-with-target" : ""}`}
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
@@ -1753,7 +1799,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           }}
         >
           <label className="field drive-search-field">
-            <span>ファイル・フォルダーを検索</span>
+            <span>
+              {transcriptMode ? "文字起こしを検索" : "ファイル・フォルダーを検索"}
+            </span>
             <div className="search-input">
               <Search size={16} aria-hidden="true" />
               <input
@@ -1764,7 +1812,11 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   setIsSearchComposing(false);
                   setSearchInput(event.currentTarget.value);
                 }}
-                placeholder="ファイル名、拡張子、作成者名"
+                placeholder={
+                  transcriptMode
+                    ? "文字起こしに含まれる言葉"
+                    : "ファイル名、拡張子、作成者名"
+                }
               />
               {searchInput ? (
                 <IconButton label="検索を解除" onClick={() => setSearchInput("")}>
@@ -1773,6 +1825,24 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               ) : null}
             </div>
           </label>
+          {transcriptSearchAvailable ? (
+            <label className="field scope-field">
+              <span>検索対象</span>
+              <select
+                value={transcriptMode ? "transcript" : "files"}
+                onChange={(event) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (event.target.value === "transcript")
+                    next.set("target", "transcript");
+                  else next.delete("target");
+                  setSearchParams(next);
+                }}
+              >
+                <option value="files">ファイル・フォルダー</option>
+                <option value="transcript">文字起こし</option>
+              </select>
+            </label>
+          ) : null}
           <label className="field scope-field">
             <span>検索範囲</span>
             <select
@@ -1789,9 +1859,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           </label>
           <p className="search-status" role="status" aria-live="polite">
             {searchTerm
-              ? searchQuery.isFetching
-                ? "検索しています"
-                : `${searchQuery.data?.meta.total_count ?? items.length}件見つかりました`
+              ? showsTranscripts
+                ? visibleQueryLoading
+                  ? "検索しています"
+                  : `${transcriptSearch.data?.pages[0]?.meta.total_count ?? 0}件のファイルで見つかりました`
+                : searchQuery.isFetching
+                  ? "検索しています"
+                  : `${searchQuery.data?.meta.total_count ?? items.length}件見つかりました`
               : "現在のフォルダーを表示中"}
           </p>
         </form>
@@ -2118,19 +2192,22 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         <ErrorReportPanel
           error={visibleError}
           onRetry={() => {
-            if (visibleError.operation?.includes("検索")) void searchQuery.refetch();
+            if (visibleError.operation?.includes("検索") && !showsTranscripts)
+              void searchQuery.refetch();
             else void visibleQuery.refetch();
           }}
         />
       ) : null}
-      {!visibleQuery.isLoading && visibleQuery.isFetching ? (
+      {!visibleQuery.isLoading &&
+      visibleQuery.isFetching &&
+      !(showsTranscripts && transcriptSearch.isFetchingNextPage) ? (
         <div className="list-refresh-status" role="status" aria-live="polite">
           <RefreshCw className="spin" size={14} aria-hidden="true" />
           一覧を更新しています
         </div>
       ) : null}
-      {visibleQuery.isLoading ? <FileListSkeleton /> : null}
-      {visibleQuery.isError ? (
+      {visibleQueryLoading ? <FileListSkeleton /> : null}
+      {visibleQueryFailed ? (
         visibleQueryUnauthorized ? (
           <ErrorState
             title="セッションの有効期限が切れました"
@@ -2146,7 +2223,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           />
         )
       ) : null}
-      {!visibleQuery.isLoading && !visibleQuery.isError && items.length === 0 ? (
+      {!visibleQueryLoading && !visibleQueryFailed && visibleCount === 0 ? (
         <EmptyState
           title={
             searchTerm
@@ -2156,9 +2233,30 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 : "このフォルダは空です。"
           }
           description={
-            mode === "drive"
-              ? "フォルダ作成またはアップロードから始められます。"
-              : undefined
+            showsTranscripts
+              ? "言葉や検索範囲を変えてお試しください。補正中の音声は、完了すると検索できます。"
+              : mode === "drive"
+                ? "フォルダ作成またはアップロードから始められます。"
+                : undefined
+          }
+        />
+      ) : null}
+      {showsTranscripts && organizationId !== null && transcriptResults?.length ? (
+        <TranscriptSearchResults
+          organizationId={organizationId}
+          query={searchTerm}
+          results={transcriptResults}
+          hasMore={transcriptSearch.hasNextPage}
+          loadingMore={transcriptSearch.isFetchingNextPage}
+          loadMoreFailed={transcriptSearch.isFetchNextPageError}
+          onLoadMore={() => void transcriptSearch.fetchNextPage()}
+          onOpen={openAudioResult}
+          onOpenFolder={(parentId) =>
+            void navigate(
+              parentId === null
+                ? driveRootPath
+                : driveUiPath(organizationId, `/folder/${parentId}`),
+            )
           }
         />
       ) : null}

@@ -11,6 +11,7 @@ import {
   type MaterialSelection,
 } from "./materialSelection";
 import { SentenceRow } from "./SentenceRevisions";
+import { useInvalidateTranscripts } from "./transcriptSearch";
 import { revisionsPath } from "./transcriptRevisions";
 
 export type TranscriptSpan = {
@@ -43,6 +44,12 @@ type MaterialPage = {
   transcription?: string;
   summary?: string;
 };
+
+// 素材の本文は AI の補正結果のままなので、人が直した文章があれば文章区間の本文を見出しに使う。
+const currentText = ({ sentences, text }: Material) =>
+  sentences.some(({ revision }) => !!revision)
+    ? sentences.map((sentence) => sentence.text).join("")
+    : text;
 
 // 素材の一覧の 1 ページの件数（サーバーの TranscriptQuery::PAGE_SIZE と同じ）。
 const materialsPageSize = 100;
@@ -79,6 +86,7 @@ export function AudioTranscriptPanel({
 }) {
   const path = transcriptPath(organizationId, itemId);
   const client = useQueryClient();
+  const invalidateTranscripts = useInvalidateTranscripts(organizationId);
   const [runId, setRunId] = useState<number>();
   const [page, setPage] = useState(1);
   const [material, setMaterial] = useState<Material>();
@@ -347,7 +355,7 @@ export function AudioTranscriptPanel({
                     {formatAudioTime(entry.start_ms, 1)} –{" "}
                     {formatAudioTime(entry.end_ms, 1)}
                   </span>
-                  <span>{entry.title || entry.text.slice(0, 100)}</span>
+                  <span>{entry.title || currentText(entry).slice(0, 100)}</span>
                 </button>
               </li>
             ))}
@@ -387,6 +395,7 @@ export function AudioTranscriptPanel({
                   }}
                   onSaved={() => {
                     void client.invalidateQueries({ queryKey: [path, actor, run.id] });
+                    invalidateTranscripts();
                   }}
                 />
               ))}
