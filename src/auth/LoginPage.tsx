@@ -89,20 +89,15 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         form.setError("inviteCode", { message: error.message });
         return;
       }
-      if (error instanceof ApiError && error.status === 409) {
-        toast.show({
-          tone: "danger",
-          message:
-            "この招待コードでは、すでに登録手続きが進行中です。先に送信されたメールを確認してください。",
-        });
-        return;
-      }
       toast.show({
         tone: "danger",
         message: error instanceof Error ? error.message : "送信に失敗しました。",
       });
     },
   });
+  // ログインでは、登録の有無を推測できないようサーバーが常に同じ応答を返すため、送信済みとは示さない。
+  const sentEmail =
+    mode === "register" && mutation.isSuccess ? mutation.variables.email : null;
   const returnPath = invitationReturnPathFrom(navigationState);
 
   useEffect(() => {
@@ -217,8 +212,16 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
             disabled={urlInvite !== null && !inviteCheck.data}
           >
             <Mail size={16} aria-hidden="true" />
-            メールを送信
+            {sentEmail ? "メールを再送信" : "メールを送信"}
           </Button>
+          {sentEmail ? (
+            <p role="status">
+              {sentEmail}{" "}
+              に確認メールを送信しました。届かない場合や入力を間違えた場合は、
+              メールアドレスを直して再送信できます。招待コードは、登録が完了するまで使用済みになりません。
+              有効なのは、最後に送信したメールのリンクだけです。
+            </p>
+          ) : null}
         </form>
         <Link
           to={mode === "login" ? "/sign-up" : "/sign-in"}
