@@ -3,6 +3,11 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../../auth/useAuth";
 import { canUseSystemAdmin } from "../../auth/permissions";
+import {
+  formatStorage,
+  formatStorageLimit,
+  formatStoragePercent,
+} from "../../storage/storageUnits";
 import { adminKeys, fetchOrganizations } from "../api";
 import {
   AdminFrame,
@@ -72,7 +77,13 @@ export function AdminOrganizationsPage() {
                     有効な所属数
                   </th>
                   <th scope="col" className="admin-table-number">
-                    使用容量（バイト）
+                    使用容量
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    保存容量の上限
+                  </th>
+                  <th scope="col" className="admin-table-number">
+                    使用率
                   </th>
                 </tr>
               </thead>
@@ -92,7 +103,20 @@ export function AdminOrganizationsPage() {
                       {organization.users_count ?? "—"}
                     </td>
                     <td className="admin-table-number">
-                      {organization.storage_bytes?.toLocaleString("ja-JP") ?? "—"}
+                      {organization.storage_bytes === undefined
+                        ? "—"
+                        : formatStorage(organization.storage_bytes)}
+                    </td>
+                    <td className="admin-table-number">
+                      {organization.storage_limit_bytes === undefined
+                        ? "—"
+                        : formatStorageLimit(organization.storage_limit_bytes)}
+                    </td>
+                    <td className="admin-table-number">
+                      {formatStoragePercent(
+                        organization.storage_bytes,
+                        organization.storage_limit_bytes,
+                      )}
                     </td>
                   </tr>
                 ))}

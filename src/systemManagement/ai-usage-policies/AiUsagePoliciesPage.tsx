@@ -7,6 +7,11 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { AdminFrame, QueryState, errorMessage } from "../components/AdminScaffold";
 import { invalidateAllAudioPreferences } from "../../aiMaterials/audioPreferences";
+import {
+  bytesToGigabytes,
+  formatStorageLimit,
+  gigabytesToBytes,
+} from "../../storage/storageUnits";
 import { AiSystemSettingsPanel } from "./AiSystemSettingsPanel";
 import {
   assignPolicy,
@@ -42,6 +47,8 @@ type Draft = {
   proper_noun_correction: boolean;
   usage_limits_enabled: boolean;
   limits: Record<keyof Limits, string>;
+  storage_unlimited: boolean;
+  storage_gigabytes: string;
   audio_split_settings: {
     detection: AudioSplitSettings["detection"];
     bitrate_kbps: string;
@@ -89,6 +96,8 @@ function draftFrom(policy?: Policy, defaults?: BatchSettings): Draft {
       proper_noun_correction: false,
       usage_limits_enabled: false,
       limits: emptyLimits,
+      storage_unlimited: true,
+      storage_gigabytes: "",
       audio_split_settings: splitDraft(defaultAudioSplitSettings),
     };
   }
@@ -102,6 +111,11 @@ function draftFrom(policy?: Policy, defaults?: BatchSettings): Draft {
     cloud_correction: policy.cloud_correction,
     proper_noun_correction: policy.proper_noun_correction,
     usage_limits_enabled: policy.usage_limits_enabled,
+    storage_unlimited: policy.storage_limit_bytes == null,
+    storage_gigabytes:
+      policy.storage_limit_bytes == null
+        ? ""
+        : String(bytesToGigabytes(policy.storage_limit_bytes)),
     audio_split_settings: splitDraft(policy.audio_split_settings),
     limits: Object.fromEntries(
       limitNames.map((name) => {
@@ -127,6 +141,7 @@ function PolicyForm({
     draftFrom(policy, list.batch_setting_defaults),
   );
   const batchSettings = draft.batch_settings;
+  const maximumStorage = maximums.storage_limit_bytes;
   const [confirming, setConfirming] = useState(false);
   const shownLimits = limitNames.filter(
     (name) => batchSettings || limitFields[name].kind !== "batch",
@@ -147,6 +162,11 @@ function PolicyForm({
               Math.round(Number(batchSettings[name]) * batchSettingFields[name].scale),
             ]),
           ),
+        }),
+        ...(maximumStorage !== undefined && {
+          storage_limit_bytes: draft.storage_unlimited
+            ? null
+            : gigabytesToBytes(Number(draft.storage_gigabytes)),
         }),
         transcription_method: draft.transcription_method,
         cloud_correction: correction,
@@ -214,6 +234,42 @@ function PolicyForm({
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
         />
       </label>
+      {maximumStorage !== undefined && (
+        <fieldset className="form-group">
+          <legend>保存容量</legend>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={draft.storage_unlimited}
+              onChange={(event) =>
+                setDraft({ ...draft, storage_unlimited: event.target.checked })
+              }
+            />
+            <span>保存容量を無制限にする</span>
+          </label>
+          <label className="field">
+            <span>保存容量の上限（GB）</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={bytesToGigabytes(maximumStorage)}
+              step="any"
+              required={!draft.storage_unlimited}
+              disabled={draft.storage_unlimited}
+              value={draft.storage_gigabytes}
+              onChange={(event) =>
+                setDraft({ ...draft, storage_gigabytes: event.target.value })
+              }
+            />
+          </label>
+          <p className="field-hint">
+            所属する組織それぞれに適用します。1 GB
+            は10億バイトで、ゴミ箱のファイルも含みます。0
+            は保存できません。AI素材整理の許可や利用量制限とは関係なく効きます。使用量が上限を超えている組織のファイルは削除されず、新しい保存だけができなくなります。
+          </p>
+        </fieldset>
+      )}
       <label className="checkbox-field">
         <input
           type="checkbox"
@@ -537,6 +593,11 @@ function PolicyTable({
                   <div>{detectionMethods[policy.audio_split_settings.detection]}</div>
                 </td>
                 <td>
+                  {policy.storage_limit_bytes !== undefined && (
+                    <div>
+                      保存容量: {formatStorageLimit(policy.storage_limit_bytes)}
+                    </div>
+                  )}
                   {policy.usage_limits_enabled
                     ? limitNames.map((name) => (
                         <div key={name}>
@@ -544,7 +605,7 @@ function PolicyTable({
                           {formatLimit(name, policy.limits[name])}
                         </div>
                       ))
-                    : "—"}
+                    : policy.storage_limit_bytes === undefined && "—"}
                 </td>
                 <td>
                   <button

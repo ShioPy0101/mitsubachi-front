@@ -124,6 +124,7 @@ import {
 import { AudioFilePreview } from "./AudioFilePreview";
 import { TranscriptSearchResults } from "./TranscriptSearchResults";
 import { useTranscriptSearch } from "./transcriptSearch";
+import { storageUsageKey } from "../storage/storageUnits";
 import { UploadObservation } from "./uploadObservation";
 
 type DriveMode = "drive" | "trash";
@@ -540,6 +541,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         mode === "trash"
           ? driveKeys.trash(organizationId)
           : driveKeys.list(organizationId, folderId),
+    });
+    // 左ナビの使用量。一覧の更新を待たせない。
+    void queryClient.invalidateQueries({
+      queryKey: storageUsageKey(organizationId),
     });
   }, [folderId, mode, organizationId, queryClient]);
 

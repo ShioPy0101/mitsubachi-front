@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { AudioOrganizationSettings } from "../../aiMaterials/AudioOrganizationSettings";
 import { organizationManagementPath } from "../../organizationManagement/paths";
+import { storageDetails } from "../../storage/storageUnits";
 import { OrganizationUploadPolicy } from "./OrganizationUploadPolicy";
 import { adminKeys, fetchOrganization } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
@@ -51,6 +52,10 @@ export function AdminOrganizationDetailPage() {
                       label: "作成日時",
                       value: formatDateTime(organization.created_at),
                     },
+                    ...storageDetails({
+                      ...organization,
+                      storage_used_bytes: organization.storage_bytes,
+                    }),
                   ]}
                 />
                 <Link

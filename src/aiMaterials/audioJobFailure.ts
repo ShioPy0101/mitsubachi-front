@@ -11,6 +11,8 @@ const errorMessages: Record<string, string> = {
   retry_limit: "再試行の上限に達しました。素材と組織の設定を確認してください。",
   gateway_authentication_failed:
     "AIサービスの認証に失敗しました。システム管理者に連絡してください。",
+  storage_limit_exceeded:
+    "テナントの保存容量の上限に達したため、結果を保存できませんでした。不要なファイルを完全に削除してから再試行してください。",
   analysis_limit:
     "AI利用上限に達しました。上限がリセットされてから再試行してください。",
   worker_timeout:

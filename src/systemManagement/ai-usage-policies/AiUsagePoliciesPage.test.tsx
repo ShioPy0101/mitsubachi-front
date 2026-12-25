@@ -434,3 +434,49 @@ it("does not offer or send batch settings to a server without them", async () =>
   expect(within(dialog).queryByRole("checkbox", { name: /一括処理型/ })).toBeNull();
   expect(within(dialog).queryByRole("spinbutton", { name: /実行回数/ })).toBeNull();
 });
+
+it.each([
+  { saved: null, unlimited: true, input: "15", sent: 15_000_000_000 },
+  { saved: 0, unlimited: false, input: null, sent: 0 },
+  { saved: 15_000_000_000, unlimited: false, input: null, sent: 15_000_000_000 },
+])(
+  "edits the storage limit in GB independently of AI (saved: $saved)",
+  async ({ saved, unlimited, input, sent }) => {
+    vi.mocked(apiRequest).mockImplementation((url) =>
+      Promise.resolve(
+        url === path
+          ? {
+              ...list,
+              data: [{ ...unused, ai_enabled: false, storage_limit_bytes: saved }],
+              maximums: { ...list.maximums, storage_limit_bytes: 2 ** 53 - 1 },
+            }
+          : url === settingsPath
+            ? settings
+            : { data: {} },
+      ),
+    );
+    renderPage();
+    await screen.findByRole("rowheader", { name: /Gemini/ });
+    fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
+    const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
+    const toggle = within(dialog).getByRole("checkbox", {
+      name: "保存容量を無制限にする",
+    });
+    const field = within(dialog).getByRole("spinbutton", {
+      name: "保存容量の上限（GB）",
+    });
+    expect(toggle).toHaveProperty("checked", unlimited);
+    expect(field).toHaveProperty("disabled", unlimited);
+    if (input) {
+      fireEvent.click(toggle);
+      fireEvent.change(field, { target: { value: input } });
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを保存" }));
+    await vi.waitFor(() => {
+      const call = vi
+        .mocked(apiRequest)
+        .mock.calls.find(([url]) => url === `${path}/3`);
+      expect(call?.[1]?.body).toMatchObject({ storage_limit_bytes: sent });
+    });
+  },
+);

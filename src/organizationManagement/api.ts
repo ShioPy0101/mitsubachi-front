@@ -1,11 +1,13 @@
 import { z } from "zod";
 
 import { apiRequest } from "../api/client";
+import { storageUsageSchema } from "../storage/storageUnits";
 import { adminMetaSchema, membershipSchema, organizationSchema } from "../api/schemas";
 
 const path = "/api/v1/organization_management/organizations";
 const organizationDetailsSchema = organizationSchema.extend({
   description: z.string().nullable(),
+  ...storageUsageSchema.partial().shape,
 });
 const roleSchema = membershipSchema.shape.role;
 const memberSchema = z.object({
