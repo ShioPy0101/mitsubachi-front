@@ -151,8 +151,79 @@
   min-height: 44px;
 }
 
-.batch-history-row > .button {
+.batch-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin-inline-start: auto;
+}
+
+.batch-materials {
+  display: grid;
+  flex: 1 0 100%;
+  justify-items: start;
+  min-width: 0;
+  margin-block-end: var(--space-2);
+}
+
+.batch-materials > ul {
+  width: 100%;
+  max-height: min(18rem, 45vh);
+  overflow-y: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.batch-materials li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: var(--space-3);
+}
+
+.batch-materials li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.batch-material-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-secondary);
+}
+
+.batch-material-name > svg {
+  flex: none;
+}
+
+.batch-material-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.batch-material-name {
+  min-height: 40px;
+  padding: 0;
+  color: var(--color-primary);
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+button.batch-material-name:hover > span {
+  text-decoration: underline;
+}
+
+.batch-materials .batch-source-state {
+  flex: none;
 }
 
 .batch-history .batch-history-jobs {
@@ -185,6 +256,11 @@
   .batch-sources > li {
     flex-wrap: wrap;
     padding-block: var(--space-1);
+  }
+
+  .batch-materials li,
+  button.batch-material-name {
+    min-height: 44px;
   }
 
   .batch-history-links a {

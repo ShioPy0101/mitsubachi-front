@@ -15,6 +15,11 @@ vi.mock("../../drive/api", async (original) => ({
   uploadFile: vi.fn(),
 }));
 
+// プレビューの中身は AudioFilePreview のテストで確かめる。
+vi.mock("../../drive/AudioFilePreview", () => ({
+  AudioFilePreview: ({ item }: { item: { id: number } }) => <p>プレビュー {item.id}</p>,
+}));
+
 const org = "/api/v1/organizations/13";
 const submissionsPath = `${org}/ai_audio_submissions`;
 const audio = (id: number, name: string, parent_id: number | null = null) => ({
@@ -276,6 +281,105 @@ it.each([
   );
   fireEvent.click(screen.getByRole("button", { name: "保存先フォルダを開く" }));
   expect(await screen.findByText(`移動先 ${place.path}`)).toBeInTheDocument();
+});
+
+const material = (position: number, extra = {}) => ({
+  id: 900 + position,
+  drive_item_id: 500 + position,
+  name: `素材${position}.mp3`,
+  position,
+  start_ms: (position - 1) * 1000,
+  end_ms: position * 1000,
+  state: "available",
+  ...extra,
+});
+
+function replyMaterials(reply: (query: URLSearchParams) => unknown) {
+  const base = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation(async (url, init) => {
+    if (url.includes("/materials?"))
+      return reply(new URLSearchParams(url.split("?")[1]));
+    if (url === `${org}/drive_items/501`) return audio(501, "素材1");
+    if (url === `${org}/drive_items/502`) throw new Error("not found");
+    return base(url, init);
+  });
+}
+
+it("lists a batch's materials by recording and previews one without leaving the page", async () => {
+  history = [submission("a", { state: "completed", material_count: 5 })];
+  jobs = [
+    job(1, 41, { state: "completed", material_count: 4 }),
+    job(2, 42, { state: "completed", material_count: 1 }),
+  ];
+  const requested: string[] = [];
+  replyMaterials((query) => {
+    requested.push(query.toString());
+    if (query.get("job_id") === "2")
+      return { data: [material(9)], meta: { next_after: null } };
+    return query.get("after") === "0"
+      ? {
+          data: [material(1), material(2), material(3, { state: "trashed" })],
+          meta: { next_after: 3 },
+        }
+      : {
+          data: [
+            material(4, { state: "unavailable", drive_item_id: null, name: null }),
+          ],
+          meta: { next_after: null },
+        };
+  });
+  renderPage();
+  expect(await screen.findByText(/素材 5 件/)).toBeInTheDocument();
+  // 押すまでは素材を読まない。
+  await screen.findByRole("button", { name: "音声41の素材 4 件を表示" });
+  expect(requested).toEqual([]);
+
+  fireEvent.click(screen.getByRole("button", { name: /一括処理の素材を表示/ }));
+  const first = await screen.findByRole("list", { name: "音声41から生成した素材" });
+  expect(requested).toEqual(["job_id=1&after=0"]);
+  fireEvent.click(screen.getByRole("button", { name: "素材をさらに表示" }));
+  expect(await within(first).findByText("素材 4")).toBeInTheDocument();
+  expect(within(first).getByText("ゴミ箱にあります")).toBeInTheDocument();
+  expect(
+    within(first).getByText("完全削除、または別の組織へ移動済み"),
+  ).toBeInTheDocument();
+  // 開けるのは、利用できる素材だけ。
+  expect(within(first).getAllByRole("button")).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole("button", { name: "音声42の素材 1 件を表示" }));
+  expect(
+    within(
+      await screen.findByRole("list", { name: "音声42から生成した素材" }),
+    ).getByRole("button", { name: "素材9.mp3" }),
+  ).toBeInTheDocument();
+
+  fireEvent.click(within(first).getByRole("button", { name: "素材1.mp3" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByText("プレビュー 501")).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: "閉じる" }));
+  expect(screen.queryByText("プレビュー 501")).not.toBeInTheDocument();
+  expect(first).toBeInTheDocument();
+
+  fireEvent.click(within(first).getByRole("button", { name: "素材2.mp3" }));
+  expect(await screen.findByText(/この素材を開けません/)).toBeInTheDocument();
+});
+
+it.each([
+  { label: "an API without counts", extra: {} },
+  { label: "a batch that generated nothing", extra: { material_count: 0 } },
+  { label: "a running batch", extra: { material_count: 3, state: "processing" } },
+])("offers no materials for $label", async ({ extra }) => {
+  history = [submission("a", { state: "completed", ...extra })];
+  jobs = [
+    job(1, 41, {
+      state: "completed",
+      ...extra,
+      ...("state" in extra ? { state: "running" } : {}),
+    }),
+  ];
+  renderPage();
+  expect(await screen.findByRole("link", { name: "元音声を開く" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /素材.*表示/ })).not.toBeInTheDocument();
 });
 
 it("restores running work and the unsent selection after a reload", async () => {
