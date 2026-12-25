@@ -90,6 +90,7 @@ import {
   type AudioLimits,
 } from "../aiMaterials/audioLimits";
 import { selectedOrganizationIdFor } from "./organizationSelection";
+import { useSidebarUpload } from "./sidebarUpload";
 import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
 import {
   bulkMove,
@@ -1357,6 +1358,19 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       organizationId,
     ],
   );
+
+  const { sidebarUpload, takeSidebarUpload } = useSidebarUpload();
+  useEffect(() => {
+    if (
+      mode !== "drive" ||
+      sidebarUpload?.organizationId !== organizationId ||
+      sidebarUpload.folderId !== folderId ||
+      !takeSidebarUpload?.(sidebarUpload)
+    )
+      return;
+    // 受け取りの描画と、アップロードの開始に伴う状態の更新を分ける。
+    queueMicrotask(() => void uploadFiles(sidebarUpload.files));
+  }, [folderId, mode, organizationId, sidebarUpload, takeSidebarUpload, uploadFiles]);
 
   const cancelUploadConflict = useCallback(
     (currentConflict: ConflictState) => {
