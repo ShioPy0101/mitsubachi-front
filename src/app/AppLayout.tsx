@@ -22,6 +22,7 @@ import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
 import { selectedOrganizationIdFor } from "../drive/organizationSelection";
 import { organizationManagementPath } from "../organizationManagement/paths";
+import { SidebarStorageUsage } from "../storage/SidebarStorageUsage";
 import {
   applyColorMode,
   getInitialColorMode,
@@ -276,6 +277,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             システム管理
           </NavLink>
         </div>
+      ) : null}
+      {organizationId !== null ? (
+        <SidebarStorageUsage organizationId={organizationId} />
       ) : null}
     </nav>
   );

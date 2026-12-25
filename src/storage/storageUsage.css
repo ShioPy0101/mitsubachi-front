@@ -1,0 +1,70 @@
+/* 左ナビの下端に置く。カードにせず、ほかのナビの区切りと同じ罫線だけで分ける。 */
+.sidebar-storage {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: auto;
+  padding: var(--space-3) var(--space-3) 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  border-top: 1px solid var(--color-border);
+}
+
+.sidebar-storage h2,
+.sidebar-storage p {
+  margin: 0;
+  font-size: inherit;
+}
+
+.sidebar-storage h2 {
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.sidebar-storage p {
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-storage-bar {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  background: var(--color-border);
+  border-radius: var(--radius-pill);
+}
+
+.sidebar-storage-bar [data-kind="files"] {
+  background: var(--color-primary);
+}
+
+.sidebar-storage-bar [data-kind="trash"] {
+  background: var(--color-text-muted);
+}
+
+/* 本文が長いページでも、画面の下端に出したままにする。低い画面ではナビの項目に重なるので固定しない。 */
+@media (min-height: 700px) {
+  .sidebar-storage {
+    position: sticky;
+    bottom: 0;
+    padding-bottom: var(--space-3);
+    margin-bottom: calc(var(--space-3) * -1);
+    background: inherit;
+  }
+}
+
+/* モバイルのメニューでも下端に置く。項目が収まらない高さではメニュー側をスクロールする。 */
+.mobile-drawer .sidebar {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 幅72pxのナビ。文字は折り返して収め、余白だけを詰める。 */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .sidebar-storage {
+    padding-inline: 0;
+  }
+
+  .sidebar-storage p span {
+    display: none;
+  }
+}
