@@ -73,6 +73,12 @@ function effectiveRows(
       : []),
     ["クラウド補正・自動命名", policy.cloud_correction ? "使う" : "使わない"],
     ["固有名詞補正", policy.proper_noun_correction ? "使う" : "使わない"],
+    ...(policy.auto_tagging === undefined
+      ? []
+      : ([["自動タグ付与", policy.auto_tagging ? "使う" : "使わない"]] as [
+          string,
+          React.ReactNode,
+        ][])),
     [
       "利用量制限",
       policy.usage_limits_enabled

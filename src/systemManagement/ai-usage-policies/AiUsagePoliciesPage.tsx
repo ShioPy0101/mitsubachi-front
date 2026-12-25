@@ -45,6 +45,7 @@ type Draft = {
   transcription_method: TranscriptionMethod;
   cloud_correction: boolean;
   proper_noun_correction: boolean;
+  auto_tagging: boolean;
   usage_limits_enabled: boolean;
   limits: Record<keyof Limits, string>;
   storage_unlimited: boolean;
@@ -94,6 +95,7 @@ function draftFrom(policy?: Policy, defaults?: BatchSettings): Draft {
       transcription_method: "browser",
       cloud_correction: true,
       proper_noun_correction: false,
+      auto_tagging: false,
       usage_limits_enabled: false,
       limits: emptyLimits,
       storage_unlimited: true,
@@ -110,6 +112,7 @@ function draftFrom(policy?: Policy, defaults?: BatchSettings): Draft {
     transcription_method: policy.transcription_method,
     cloud_correction: policy.cloud_correction,
     proper_noun_correction: policy.proper_noun_correction,
+    auto_tagging: policy.auto_tagging ?? false,
     usage_limits_enabled: policy.usage_limits_enabled,
     storage_unlimited: policy.storage_limit_bytes == null,
     storage_gigabytes:
@@ -142,6 +145,8 @@ function PolicyForm({
   );
   const batchSettings = draft.batch_settings;
   const maximumStorage = maximums.storage_limit_bytes;
+  // 項目を返さない（更新前の）API には、表示も送信もしない。標準のポリシーが必ず1つあるので、一覧から分かる。
+  const taggable = list.data.some(({ auto_tagging }) => auto_tagging !== undefined);
   const [confirming, setConfirming] = useState(false);
   const shownLimits = limitNames.filter(
     (name) => batchSettings || limitFields[name].kind !== "batch",
@@ -171,6 +176,10 @@ function PolicyForm({
         transcription_method: draft.transcription_method,
         cloud_correction: correction,
         proper_noun_correction: correction && draft.proper_noun_correction,
+        ...(taggable && {
+          auto_tagging:
+            correction && draft.proper_noun_correction && draft.auto_tagging,
+        }),
         usage_limits_enabled: draft.usage_limits_enabled,
         audio_split_settings: {
           detection: draft.audio_split_settings.detection,
@@ -360,8 +369,38 @@ function PolicyForm({
           補正した文章の駅名を、駅名データベースと意思決定モデルで確かめて直す（固有名詞補正）
         </span>
       </label>
+      {taggable && (
+        <>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={
+                draft.transcription_method !== "none" &&
+                draft.cloud_correction &&
+                draft.proper_noun_correction &&
+                draft.auto_tagging
+              }
+              disabled={
+                !draft.ai_enabled ||
+                draft.transcription_method === "none" ||
+                !draft.cloud_correction ||
+                !draft.proper_noun_correction
+              }
+              onChange={(event) =>
+                setDraft({ ...draft, auto_tagging: event.target.checked })
+              }
+            />
+            <span>
+              固有名詞補正と同じ推論で、素材に合うタグを選んで付ける（自動タグ付与）
+            </span>
+          </label>
+          <p className="field-hint">
+            組織のタグ名を外部のAIに送ります。確かめる駅名がなく、固有名詞補正の推論を行わなかった録音には、タグを付けません。
+          </p>
+        </>
+      )}
       <p className="field-hint">
-        固有名詞補正の変更は、保存した後に作成した処理から使われます。処理中のジョブは作成時の設定のまま進みます。
+        固有名詞補正と自動タグ付与の変更は、保存した後に作成した処理から使われます。処理中のジョブは作成時の設定のまま進みます。
       </p>
       <fieldset className="form-group">
         <legend>音声分割の調整</legend>

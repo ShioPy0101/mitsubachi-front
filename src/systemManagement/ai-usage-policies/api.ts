@@ -109,6 +109,8 @@ export const policySchema = z.object({
   cloud_correction: z.boolean(),
   // 項目を返さない（更新前の）API では無効として扱う。
   proper_noun_correction: z.boolean().default(false),
+  // 項目が無い（更新前の）API では編集も表示もしない。
+  auto_tagging: z.boolean().optional(),
   usage_limits_enabled: z.boolean(),
   limits: limitsSchema,
   batch_settings: batchSettingsSchema.optional(),
@@ -164,7 +166,9 @@ export function policySummary(policy: Policy) {
   parts.push(`文字起こし: ${transcriptionMethods[policy.transcription_method]}`);
   parts.push(policy.cloud_correction ? "クラウド補正あり" : "クラウド補正なし");
   if (policy.cloud_correction && policy.proper_noun_correction)
-    parts.push("固有名詞補正あり");
+    parts.push(
+      policy.auto_tagging ? "固有名詞補正・自動タグ付与あり" : "固有名詞補正あり",
+    );
   parts.push(policy.usage_limits_enabled ? "利用量制限あり" : "無制限");
   return parts.join(" / ");
 }
