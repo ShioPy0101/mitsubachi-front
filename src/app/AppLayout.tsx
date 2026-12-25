@@ -325,6 +325,16 @@ function Sidebar({
             新規アップロード
           </button>
         )}
+        {canBatch && (
+          <NavLink
+            className="nav-create"
+            to={`/organizations/${organizationId}/ai-batch`}
+            onClick={onNavigate}
+          >
+            <Sparkles size={18} aria-hidden="true" />
+            素材整理AI
+          </NavLink>
+        )}
         <NavLink to={drivePath} onClick={onNavigate}>
           ドライブ
         </NavLink>
@@ -332,15 +342,6 @@ function Sidebar({
           <NavLink to={`/organizations/${organizationId}/tags`} onClick={onNavigate}>
             <Tags size={18} aria-hidden="true" />
             タグ
-          </NavLink>
-        )}
-        {canBatch && (
-          <NavLink
-            to={`/organizations/${organizationId}/ai-batch`}
-            onClick={onNavigate}
-          >
-            <Sparkles size={18} aria-hidden="true" />
-            AI一括処理
           </NavLink>
         )}
         <NavLink to={trashPath} onClick={onNavigate}>

@@ -107,9 +107,16 @@ describe("AppLayout organization navigation", () => {
     });
     renderLayout({ queryClient });
 
-    const link = screen.queryByRole("link", { name: "AI一括処理" });
-    if (shown) expect(link).toHaveAttribute("href", "/organizations/1/ai-batch");
-    else expect(link).not.toBeInTheDocument();
+    const link = screen.queryByRole("link", { name: "素材整理AI" });
+    if (!shown) {
+      expect(link).not.toBeInTheDocument();
+      return;
+    }
+    expect(link).toHaveAttribute("href", "/organizations/1/ai-batch");
+    // 新規アップロードのすぐ下に、同じ様式で並べる。
+    const upload = screen.getByRole("button", { name: "新規アップロード" });
+    expect(upload.nextElementSibling).toBe(link);
+    expect(link).toHaveClass("nav-create");
   });
 
   const uploadInput = () => screen.getByLabelText("アップロードするファイル");

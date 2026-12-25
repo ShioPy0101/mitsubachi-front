@@ -46,7 +46,7 @@ export function BatchProcessingPage() {
   return (
     <section className="batch-page">
       <div className="page-header">
-        <h1>AI一括処理</h1>
+        <h1>素材整理AI</h1>
         <p className="field-hint">
           複数の音声をまとめて、発話の検出・文字起こし・整理まで行います。
         </p>

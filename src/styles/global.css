@@ -336,6 +336,11 @@ a {
   border: 1px solid var(--color-border);
 }
 
+/* 作成の入口が続くときは、ひとまとまりに見える間隔にする。 */
+.sidebar .nav-create:has(+ .nav-create) {
+  margin-bottom: var(--space-1);
+}
+
 .sidebar .sidebar-action:disabled {
   color: var(--color-text-muted);
   background: var(--color-surface-subtle);
