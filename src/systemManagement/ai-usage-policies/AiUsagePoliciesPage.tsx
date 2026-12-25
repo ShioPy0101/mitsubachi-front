@@ -390,12 +390,10 @@ function PolicyForm({
                 setDraft({ ...draft, auto_tagging: event.target.checked })
               }
             />
-            <span>
-              固有名詞補正と同じ推論で、素材に合うタグを選んで付ける（自動タグ付与）
-            </span>
+            <span>素材に合うタグを、意思決定モデルで選んで付ける（自動タグ付与）</span>
           </label>
           <p className="field-hint">
-            組織のタグ名を外部のAIに送ります。確かめる駅名がなく、固有名詞補正の推論を行わなかった録音には、タグを付けません。
+            組織のタグ名を外部のAIに送ります。駅名の補正が不要な録音や駅名のない録音でも、タグの候補があれば選びます。
           </p>
         </>
       )}

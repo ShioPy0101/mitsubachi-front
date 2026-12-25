@@ -55,7 +55,7 @@ function audioStepStates(
   const stepLabels = grouped
     ? [labels[0], splitLabel, labels[2], ...collectionStages]
     : [labels[0], splitLabel, ...labels.slice(2)];
-  // 確かめる駅名がない録音は固有名詞補正を行わない。工程としては終わっている。
+  // 確かめる駅名がない録音は固有名詞補正を行わない（自動タグの選択だけを行うことはある）。工程としては終わっている。
   const noNames = job.collection_review?.station_names === "skipped";
   const locations = [
     job.processing_options?.detection === "browser_vad" ? "ブラウザ" : "サーバー",
