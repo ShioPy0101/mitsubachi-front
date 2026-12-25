@@ -366,6 +366,7 @@ it("turns automatic tagging on only together with proper noun correction", async
   const properNouns = within(dialog).getByRole("checkbox", { name: /固有名詞補正）/ });
   const tagging = within(dialog).getByRole("checkbox", { name: /自動タグ付与/ });
   expect(tagging).toBeDisabled();
+  expect(dialog).toHaveTextContent("駅名の補正が不要な録音や駅名のない録音でも");
   fireEvent.click(properNouns);
   fireEvent.click(tagging);
   expect(tagging).toBeChecked();
