@@ -37,8 +37,6 @@ const detailsResponse = z.object({ data: organizationDetailsSchema });
 export const organizationManagementKeys = {
   all: ["organization-management"] as const,
   viewer: (viewerId: number) => [...organizationManagementKeys.all, viewerId] as const,
-  organizations: (viewerId: number, page: string) =>
-    [...organizationManagementKeys.viewer(viewerId), "organizations", page] as const,
   organization: (viewerId: number, organizationId: number) =>
     [...organizationManagementKeys.viewer(viewerId), organizationId] as const,
 };
@@ -59,10 +57,6 @@ async function fetchCollection<T>(
 ) {
   const response = await apiRequest<unknown>(`${url}?${page}`, { signal });
   return z.object({ data: z.array(schema), meta: adminMetaSchema }).parse(response);
-}
-
-export function fetchManagedOrganizations(page: string, signal: AbortSignal) {
-  return fetchCollection(organizationSchema, path, page, signal);
 }
 
 export async function fetchManagedOrganization(
