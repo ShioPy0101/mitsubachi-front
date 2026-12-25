@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import "../aiMaterials/audioOrganizing.css";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform";
@@ -36,6 +36,7 @@ export function AudioFilePreview({
   startMs?: number;
   showAnalysis?: boolean;
 }) {
+  const location = useLocation();
   const player = useRef<HTMLAudioElement>(null);
   const sourceUrl = streamUrl(organizationId, item.id);
   const [duration, setDuration] = useState(0);
@@ -262,6 +263,7 @@ export function AudioFilePreview({
             organizationId,
             relations.data.source.id,
             relations.data.source.start_ms,
+            location,
           )}
         >
           元音声を開く（{relations.data.source.name}・
@@ -335,7 +337,14 @@ export function AudioFilePreview({
                   {formatAudioTime(segment.start_ms)}–{formatAudioTime(segment.end_ms)}{" "}
                   {segment.name}
                 </Button>
-                <Link to={audioPreviewLocation(organizationId, segment.id)}>
+                <Link
+                  to={audioPreviewLocation(
+                    organizationId,
+                    segment.id,
+                    undefined,
+                    location,
+                  )}
+                >
                   素材を開く
                 </Link>
               </li>
