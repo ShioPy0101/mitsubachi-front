@@ -67,6 +67,25 @@ it("shows and copies both URLs for a single issued code", async () => {
   expect(posts).toHaveLength(1);
 });
 
+it("switches only the LP URL between pages without issuing another code", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  await issueInvite();
+  const requests = vi.mocked(apiRequest).mock.calls.length;
+  const select = screen.getByLabelText("LP経由で開くページ");
+  expect(select).toHaveValue("/");
+
+  for (const path of ["/station/", "/rail/", "/train/", "/"]) {
+    const url = `https://info.mitsubachi.shiosalt.com${path}#invite=fixture%2Bcode`;
+    fireEvent.change(select, { target: { value: path } });
+    expect(screen.getByLabelText("LP経由URL")).toHaveValue(url);
+    expect(screen.getByLabelText("直接登録用URL")).toHaveValue(cases[0][1]);
+    fireEvent.click(screen.getByRole("button", { name: "LP経由URLをコピー" }));
+    expect(writeText).toHaveBeenLastCalledWith(url);
+  }
+  expect(vi.mocked(apiRequest).mock.calls).toHaveLength(requests);
+});
+
 it.each(cases)("points to the %s field when copying fails", async (label) => {
   const writeText = vi.fn().mockRejectedValue(new Error("denied"));
   vi.stubGlobal("navigator", { clipboard: { writeText } });
