@@ -268,6 +268,22 @@ it("AI が付けたタグを、手動のタグと読み分けられる", async (
   ).toBeInTheDocument();
 });
 
+it("タグの横の余白を押すとファイルを開き、タグを押したときは開かない", async () => {
+  const router = openDrive(drive);
+  const chip = (
+    await screen.findAllByRole("button", { name: /タグ「京阪本線」で検索/ })
+  )[0];
+  const press = (target: Element) => {
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(target, { clientX: 10, clientY: 10 });
+  };
+  press(chip);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  press(chip.parentElement!);
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  expect(params(router)).toEqual({});
+});
+
 it("フォルダーだけを選んだときは、タグを変えられない", async () => {
   openDrive(drive);
   fireEvent.click(await screen.findByRole("checkbox", { name: "フォルダーを選択" }));
