@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import type { AudioOrganizingOptions } from "./audioJobs";
+import type { ProcessingMode } from "./audioPreferences";
 
 export const audioMode = z.enum(["standard", "fast", "server"]);
 export const audioModel = z.enum(["auto", "small", "medium", "large"]);
@@ -119,25 +120,28 @@ export function normalizeAudioRunSettings(
   };
 }
 
-function audioRunSettingsKey(org: number | null, actor?: number) {
-  return `drive-audio-settings:${org}:${actor}`;
+// 画面ごとに別の設定を覚える。
+function audioRunSettingsKey(mode: ProcessingMode, org: number | null, actor?: number) {
+  return `${mode}-audio-settings:${org}:${actor}`;
 }
 
-function readAudioRunSettings(org: number | null, actor?: number) {
+function readAudioRunSettings(key: string) {
   try {
-    return storedSettings.parse(
-      JSON.parse(localStorage.getItem(audioRunSettingsKey(org, actor)) ?? "null"),
-    );
+    return storedSettings.parse(JSON.parse(localStorage.getItem(key) ?? "null"));
   } catch {
     return undefined;
   }
 }
 
-export function useStoredAudioRunSettings(org: number | null, actor?: number) {
-  const key = audioRunSettingsKey(org, actor);
+export function useStoredAudioRunSettings(
+  org: number | null,
+  actor?: number,
+  mode: ProcessingMode = "drive",
+) {
+  const key = audioRunSettingsKey(mode, org, actor);
   const [latest, setLatest] = useState<{ key: string; settings: AudioRunSettings }>();
   return {
-    saved: latest?.key === key ? latest.settings : readAudioRunSettings(org, actor),
+    saved: latest?.key === key ? latest.settings : readAudioRunSettings(key),
     save: (settings: AudioRunSettings) => {
       setLatest({ key, settings });
       try {
@@ -155,4 +159,13 @@ export function folderModeFor(
 ): "none" | "original" | "ai" {
   if (settings.output === "rename") return "none";
   return settings.scope === "full" && settings.rename ? "ai" : "original";
+}
+
+// 切り出しも解析も改名もしない組み合わせ。始めても何も起きないので、開始できないようにする。
+export function audioRunDoesNothing(settings: AudioRunSettings) {
+  return (
+    settings.scope === "split" &&
+    settings.output === "rename" &&
+    folderModeFor(settings) === "none"
+  );
 }
