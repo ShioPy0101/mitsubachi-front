@@ -29,9 +29,20 @@ export function AdminOrganizationsPage() {
       title="組織"
       actions={
         canUseSystemAdmin(auth.user) ? (
-          <Link className="button button-primary" to="/system-admin/organizations/new">
-            組織作成
-          </Link>
+          <>
+            <Link
+              className="button button-secondary"
+              to="/system-admin/organization-reservations"
+            >
+              組織作成予約
+            </Link>
+            <Link
+              className="button button-primary"
+              to="/system-admin/organizations/new"
+            >
+              組織作成
+            </Link>
+          </>
         ) : null
       }
     >

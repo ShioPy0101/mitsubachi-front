@@ -11,6 +11,7 @@ export function AdminLayout() {
   const section = pathname.split("/")[2];
   const sectionLabel = {
     organizations: "組織",
+    "organization-reservations": "組織作成予約",
     users: "ユーザー",
     "drive-items": "ファイル",
   }[section];

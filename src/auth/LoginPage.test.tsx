@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/ToastProvider";
+import { fetchOrganizationInvitation } from "../organizationInvitations/api";
+import { AuthContext, type AuthContextValue } from "./AuthContext";
 import { LoginPage } from "./LoginPage";
 import { checkRegistrationInvitation, registerByInvite } from "./api";
 
@@ -12,18 +14,29 @@ vi.mock("./api", async (original) => ({
   registerByInvite: vi.fn(),
 }));
 
-function renderAuth(path: string) {
+vi.mock("../organizationInvitations/api", async (original) => ({
+  ...(await original<typeof import("../organizationInvitations/api")>()),
+  fetchOrganizationInvitation: vi.fn(),
+}));
+
+function renderAuth(
+  path: string,
+  status: AuthContextValue["status"] = "unauthenticated",
+) {
   const router = createMemoryRouter(
     [
       { path: "/sign-in", element: <LoginPage key="sign-in" mode="login" /> },
       { path: "/sign-up", element: <LoginPage key="sign-up" mode="register" /> },
+      { path: "/organization-invitations/:token", element: <p>確認画面</p> },
     ],
     { initialEntries: [path] },
   );
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ToastProvider>
-        <RouterProvider router={router} />
+        <AuthContext.Provider value={{ status, user: null } as AuthContextValue}>
+          <RouterProvider router={router} />
+        </AuthContext.Provider>
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -34,6 +47,55 @@ describe("authentication routes", () => {
   beforeEach(() => {
     vi.mocked(checkRegistrationInvitation).mockReset();
     vi.mocked(registerByInvite).mockReset();
+    vi.mocked(fetchOrganizationInvitation)
+      .mockReset()
+      .mockRejectedValue(new Error("招待が見つかりません"));
+  });
+
+  const invitationOf = (kind: "membership" | "tenant_creation") => ({
+    token: "a+b",
+    kind,
+    organization: { id: null, name: null },
+    role: "organization_admin" as const,
+    expires_at: "2026-12-30T00:00:00Z",
+  });
+
+  it("sends a signed-in user of a reservation URL to the confirmation", async () => {
+    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
+      invitationOf("tenant_creation"),
+    );
+    const router = renderAuth("/sign-up?invite=a%2Bb", "authenticated");
+    expect(await screen.findByText("確認画面")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/organization-invitations/a%2Bb");
+  });
+
+  it("lets an existing user sign in from a reservation URL and return to it", async () => {
+    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
+      invitationOf("tenant_creation"),
+    );
+    renderAuth("/sign-up?invite=a%2Bb");
+    // 新規ユーザーには通常の登録と同じ入力だけを求める。
+    expect(screen.queryByLabelText(/組織名/)).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("link", { name: "アカウントをお持ちの方はログイン" }),
+    );
+    expect(
+      await screen.findByText("ログイン後に招待確認画面へ戻ります。"),
+    ).toBeVisible();
+    expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(
+      "/organization-invitations/a%2Bb",
+    );
+  });
+
+  it("keeps the registration form for an ordinary invitation while signed in", async () => {
+    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
+      invitationOf("membership"),
+    );
+    renderAuth("/sign-up?invite=a%2Bb", "authenticated");
+    expect(await screen.findByRole("link", { name: "ログインへ戻る" })).toBeVisible();
   });
   it("opens registration directly", () => {
     renderAuth("/sign-up");

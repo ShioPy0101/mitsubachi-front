@@ -9,6 +9,32 @@ import { RequireAuth } from "./RequireAuth";
 import { VerifyPage } from "./VerifyPage";
 
 describe("VerifyPage", () => {
+  it("opens the organization created by the registration", async () => {
+    // 以前に選んでいた組織と、残っていた戻り先より優先する。
+    localStorage.setItem("mitsubachi.currentOrganizationId", "7");
+    localStorage.setItem("mitsubachi.auth.returnPath", "/organization-invitations/old");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.endsWith("/auth/verify"))
+          return Promise.resolve(
+            jsonResponse({
+              message: "ok",
+              created_organization: { id: 30, name: "丸山の組織" },
+            }),
+          );
+        if (url.endsWith("/csrf_token"))
+          return Promise.resolve(jsonResponse({ csrf_token: "csrf" }));
+        return Promise.resolve(jsonResponse({ data: currentUser() }));
+      }),
+    );
+    renderVerificationRoute();
+    expect(await screen.findByText("Created drive")).toBeInTheDocument();
+    expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBeNull();
+    localStorage.clear();
+  });
+
   it("cancels the initial session check before verifying a magic link", async () => {
     const events: string[] = [];
     let meRequestCount = 0;
@@ -74,6 +100,10 @@ function renderVerificationRoute() {
             <Route path="/auth/verify" element={<VerifyPage />} />
             <Route element={<RequireAuth />}>
               <Route path="/" element={<div>Protected content</div>} />
+              <Route
+                path="/organizations/30/drive"
+                element={<div>Created drive</div>}
+              />
             </Route>
           </Routes>
         </MemoryRouter>

@@ -28,9 +28,27 @@ export function OrganizationInvitationPage() {
   });
   const acceptMutation = useMutation({
     mutationFn: () => acceptOrganizationInvitation(token),
+    onError: async () => {
+      if (!createsTenant) return;
+      // サーバーでは作成が終わっていることがあるので、今の状態を読み直す。
+      await queryClient.invalidateQueries({ queryKey: authKeys.me });
+      await queryClient.invalidateQueries({
+        queryKey: organizationInvitationKeys.detail(token),
+      });
+    },
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: authKeys.me });
-      toast.show({ tone: "success", message: "組織に参加しました。" });
+      toast.show({
+        tone: "success",
+        message: createsTenant ? "組織を作成しました。" : "組織に参加しました。",
+      });
+      if (createsTenant) {
+        // 作成した組織を開くと、その組織に切り替わる。
+        void navigate(`/organizations/${result.membership.organization.id}/drive`, {
+          replace: true,
+        });
+        return;
+      }
       void navigate(`/organization-invitations/${encodeURIComponent(token)}/joined`, {
         replace: true,
         state: { membership: result.membership },
@@ -38,6 +56,7 @@ export function OrganizationInvitationPage() {
     },
   });
   const invitation = invitationQuery.data;
+  const createsTenant = invitation?.kind === "tenant_creation";
   const emailMismatch =
     Boolean(invitation?.email && auth.user?.email) &&
     invitation?.email?.toLowerCase() !== auth.user?.email.toLowerCase();
@@ -89,6 +108,25 @@ export function OrganizationInvitationPage() {
     );
   }
 
+  if (createsTenant && invitation.accepted_at) {
+    // 再読み込みや、応答を失った後の送り直し。もう一度作らずに、作成済みの組織を開く。
+    const created = auth.user?.memberships.find(
+      ({ organization, status }) =>
+        organization.id === invitation.organization.id && status === "active",
+    );
+    return created ? (
+      <Navigate to={`/organizations/${created.organization.id}/drive`} replace />
+    ) : (
+      <main className="state-page">
+        <ErrorState
+          title="この招待は使用できません"
+          message="この招待コードは、すでに使用されています。"
+        />
+        <Link to="/drive">共有ドライブへ</Link>
+      </main>
+    );
+  }
+
   if (emailMismatch) {
     return (
       <InvitationShell title="アカウントが一致しません">
@@ -130,8 +168,14 @@ export function OrganizationInvitationPage() {
   }
 
   return (
-    <InvitationShell title="組織への招待">
+    <InvitationShell title={createsTenant ? "組織の作成" : "組織への招待"}>
       <InvitationDetails invitation={invitation} currentEmail={auth.user?.email} />
+      {createsTenant ? (
+        <p>
+          「{invitation.organization.name}
+          」を新しく作成し、あなたを管理者に設定します。組織名は、作成した後に組織管理画面から変更できます。
+        </p>
+      ) : null}
       {acceptMutation.isError ? (
         <div className="notice-panel danger" role="alert">
           <AlertTriangle size={20} aria-hidden="true" />
@@ -149,7 +193,7 @@ export function OrganizationInvitationPage() {
           loading={acceptMutation.isPending}
         >
           <Users size={16} aria-hidden="true" />
-          この組織に参加する
+          {createsTenant ? "組織を作成する" : "この組織に参加する"}
         </Button>
         <Link className="button button-ghost" to="/drive">
           キャンセル

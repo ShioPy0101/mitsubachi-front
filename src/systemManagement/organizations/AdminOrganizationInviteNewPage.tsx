@@ -17,7 +17,7 @@ import {
   errorMessage,
 } from "../components/AdminScaffold";
 import { formatDateTime } from "../components/logFormat";
-import { directInviteUrl, lpInviteUrl, lpPages } from "./inviteUrls";
+import { InviteLinks } from "./InviteLinks";
 
 export function AdminOrganizationInviteNewPage() {
   const organizationId = Number(useParams().organizationId);
@@ -87,8 +87,6 @@ export function AdminOrganizationInviteNewPage() {
 }
 
 function InviteResult({ invite }: { invite: OrganizationInvite }) {
-  const toast = useToast();
-  const [lpPath, setLpPath] = useState(lpPages[0].path);
   return (
     <section className="system-admin-panel" aria-labelledby="invite-result-title">
       <h3 id="invite-result-title">発行結果</h3>
@@ -100,58 +98,7 @@ function InviteResult({ invite }: { invite: OrganizationInvite }) {
           { label: "発行日時", value: formatDateTime(invite.created_at) },
         ]}
       />
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={() => {
-          void navigator.clipboard.writeText(invite.code).then(() => {
-            toast.show({ tone: "success", message: "招待コードをコピーしました。" });
-          });
-        }}
-      >
-        コピー
-      </Button>
-      <InviteUrlField label="直接登録用URL" url={directInviteUrl(invite.code)} />
-      <label className="field">
-        <span>LP経由で開くページ</span>
-        <select value={lpPath} onChange={(event) => setLpPath(event.target.value)}>
-          {lpPages.map(({ path, name }) => (
-            <option key={path} value={path}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <InviteUrlField label="LP経由URL" url={lpInviteUrl(invite.code, lpPath)} />
+      <InviteLinks code={invite.code} />
     </section>
-  );
-}
-
-function InviteUrlField({ label, url }: { label: string; url: string }) {
-  const toast = useToast();
-  return (
-    <>
-      <label className="field">
-        <span>{label}</span>
-        <input type="url" readOnly value={url} />
-      </label>
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={() => {
-          void navigator.clipboard.writeText(url).then(
-            () =>
-              toast.show({ tone: "success", message: `${label}をコピーしました。` }),
-            () =>
-              toast.show({
-                tone: "danger",
-                message: `${label}欄から手動でコピーしてください。`,
-              }),
-          );
-        }}
-      >
-        {label}をコピー
-      </Button>
-    </>
   );
 }
