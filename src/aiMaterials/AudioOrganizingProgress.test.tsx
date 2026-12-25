@@ -298,9 +298,11 @@ it("links to a finished recording that was organized in place", () => {
   );
   // 処理中の音声には出さない。
   expect(screen.getAllByRole("link")).toHaveLength(1);
-  expect(screen.getByRole("link", { name: "音声を開く" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "元音声を開く" })).toHaveAttribute(
     "href",
     "/organizations/13/drive?audioPreview=1001",
   );
-  expect(screen.getByRole("button", { name: "フォルダを開く" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "保存先フォルダを開く" }),
+  ).toBeInTheDocument();
 });

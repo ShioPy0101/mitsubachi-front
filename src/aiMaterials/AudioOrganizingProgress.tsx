@@ -497,7 +497,7 @@ export function AudioOrganizingProgress({
           <Link
             to={`/organizations/${organizationId}/drive/folder/${job.output_folder_id}`}
           >
-            生成先を開く
+            保存先フォルダを開く
           </Link>
         )}
         {interruptible && (

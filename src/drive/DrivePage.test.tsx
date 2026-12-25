@@ -2686,7 +2686,7 @@ describe("DrivePage drag and drop upload", () => {
       expect.any(Function),
       expect.objectContaining({ max_source_bytes: expect.any(Number) as unknown }),
     );
-    expect(screen.getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "保存先フォルダを開く" })).toHaveAttribute(
       "href",
       "/organizations/13/drive/folder/55",
     );
@@ -3045,10 +3045,9 @@ describe("DrivePage drag and drop upload", () => {
       await within(panel).findByText("素材群全体の表記と命名を補正しています。"),
     ).toBeVisible();
     expect(within(panel).getByText("0 / 1 件完了")).toBeVisible();
-    expect(within(panel).getByRole("link", { name: "生成先を開く" })).toHaveAttribute(
-      "href",
-      "/organizations/13/drive/folder/44",
-    );
+    expect(
+      within(panel).getByRole("link", { name: "保存先フォルダを開く" }),
+    ).toHaveAttribute("href", "/organizations/13/drive/folder/44");
     mocks.fetchAudioJobs.mockResolvedValue([
       {
         ...job,

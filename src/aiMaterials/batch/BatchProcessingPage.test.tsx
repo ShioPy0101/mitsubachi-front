@@ -250,12 +250,13 @@ it("keeps history but offers no start when the batch entry is closed", async () 
     screen.queryByRole("button", { name: /一括処理を開始/ }),
   ).not.toBeInTheDocument();
   // 最新の1件は、開かなくても結果へのリンクが出ている。
-  expect(await screen.findByRole("link", { name: "生成先を開く" })).toHaveAttribute(
-    "href",
-    "/organizations/13/drive/folder/9",
-  );
+  expect(
+    await screen.findByRole("link", { name: "保存先フォルダを開く" }),
+  ).toHaveAttribute("href", "/organizations/13/drive/folder/9");
   fireEvent.click(screen.getByRole("button", { name: /詳細を閉じる/ }));
-  expect(screen.queryByRole("link", { name: "生成先を開く" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "保存先フォルダを開く" }),
+  ).not.toBeInTheDocument();
 });
 
 it.each([
@@ -269,11 +270,11 @@ it.each([
     url === `${org}/drive_items/41` ? audio(41, "朝", place.parent) : reply(url, init),
   );
   renderPage();
-  expect(await screen.findByRole("link", { name: "音声を開く" })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: "元音声を開く" })).toHaveAttribute(
     "href",
     "/organizations/13/drive?audioPreview=41",
   );
-  fireEvent.click(screen.getByRole("button", { name: "フォルダを開く" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存先フォルダを開く" }));
   expect(await screen.findByText(`移動先 ${place.path}`)).toBeInTheDocument();
 });
 

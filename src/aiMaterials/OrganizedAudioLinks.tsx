@@ -33,10 +33,10 @@ export function OrganizedAudioLinks({
       <Link
         to={audioPreviewLocation(organizationId, job.source_id, undefined, location)}
       >
-        音声を開く
+        元音声を開く
       </Link>
       {job.output_folder_id ? (
-        <Link to={`${drive}/folder/${job.output_folder_id}`}>生成先を開く</Link>
+        <Link to={`${drive}/folder/${job.output_folder_id}`}>保存先フォルダを開く</Link>
       ) : (
         <Button
           type="button"
@@ -44,7 +44,7 @@ export function OrganizedAudioLinks({
           loading={openFolder.isPending}
           onClick={() => openFolder.mutate()}
         >
-          フォルダを開く
+          保存先フォルダを開く
         </Button>
       )}
     </>
