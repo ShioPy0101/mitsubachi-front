@@ -328,7 +328,20 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const [isSearchComposing, setIsSearchComposing] = useState(false);
   const searchScope =
     searchParams.get("scope") === "organization" ? "organization" : "current";
-  const searchTerm = searchParams.get("q")?.trim() ?? "";
+  const urlQuery = searchParams.get("q") ?? "";
+  const searchTerm = urlQuery.trim();
+  // 戻る・進むやフォルダー移動で URL の検索語が変わったら、入力欄を URL に合わせる。合わせないと、
+  // 下のデバウンスが古い入力を URL に書き戻し、履歴の操作を取り消してしまう。
+  // この画面が書いた検索語（writtenQuery）が URL に届いただけのときは、その間に進んだ入力を消さない。
+  const [seenQuery, setSeenQuery] = useState(urlQuery);
+  const [writtenQuery, setWrittenQuery] = useState(urlQuery);
+  if (urlQuery !== seenQuery) {
+    setSeenQuery(urlQuery);
+    if (urlQuery !== writtenQuery) {
+      setWrittenQuery(urlQuery);
+      setSearchInput(urlQuery);
+    }
+  }
   const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
   const [uploadBatch, setUploadBatch] = useState<UploadBatch | null>(null);
   const [uploadPanelPreference, setUploadPanelPreference] =
@@ -418,6 +431,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         if (searchScope === "organization") next.set("scope", searchScope);
         else next.delete("scope");
       }
+      setWrittenQuery(searchInput.trim());
       setSearchParams(next, { replace: true });
     }, 350);
     return () => window.clearTimeout(timeout);
@@ -1734,6 +1748,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             if (searchInput.trim()) next.set("q", searchInput.trim());
             else next.delete("q");
             next.set("scope", searchScope);
+            setWrittenQuery(searchInput.trim());
             setSearchParams(next);
           }}
         >
