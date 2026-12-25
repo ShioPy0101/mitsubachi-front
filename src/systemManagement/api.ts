@@ -40,6 +40,8 @@ export const adminOrganizationSchema = organizationSchema.extend({
   users_count: z.number().optional(),
   drive_items_count: z.number().optional(),
   storage_bytes: z.number().optional(),
+  storage_limit_bytes: z.number().nullable().optional(),
+  storage_trash_bytes: z.number().optional(),
   created_at: z.string().optional(),
   updated_at: z.string().optional(),
 });

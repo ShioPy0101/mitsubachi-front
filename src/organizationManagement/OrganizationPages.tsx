@@ -12,6 +12,7 @@ import {
 } from "../components/ManagementScaffold";
 import { errorMessage } from "../api/errors";
 import { useToast } from "../components/ToastProvider";
+import { storageDetails } from "../storage/storageUnits";
 import { groupKeys } from "../groupApi";
 import { adminKeys } from "../systemManagement/api";
 import {
@@ -77,7 +78,12 @@ export function ManagedOrganizationInfoPage() {
 
   return (
     <AdminFrame title="組織情報">
-      <DetailList items={[{ label: "説明", value: organization.description }]} />
+      <DetailList
+        items={[
+          { label: "説明", value: organization.description },
+          ...storageDetails(organization),
+        ]}
+      />
       <form
         className="form-stack admin-form"
         onSubmit={(event) => {
