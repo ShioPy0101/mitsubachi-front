@@ -35,6 +35,25 @@ describe("VerifyPage", () => {
     localStorage.clear();
   });
 
+  it.each([
+    ["registration", "招待コードで登録をやり直す", "/sign-up"],
+    ["login", "ログインリンクを再発行する", "/sign-in"],
+  ])("offers a way to retry a failed %s link", async (purpose, name, href) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        return Promise.resolve(
+          url.endsWith("/csrf_token")
+            ? jsonResponse({ csrf_token: "csrf" })
+            : jsonResponse({ error: { code: "authentication_failed" } }, 401),
+        );
+      }),
+    );
+    renderVerificationRoute(`&purpose=${purpose}`);
+    expect(await screen.findByRole("link", { name })).toHaveAttribute("href", href);
+  });
+
   it("cancels the initial session check before verifying a magic link", async () => {
     const events: string[] = [];
     let meRequestCount = 0;
@@ -85,7 +104,7 @@ describe("VerifyPage", () => {
   });
 });
 
-function renderVerificationRoute() {
+function renderVerificationRoute(query = "") {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -95,7 +114,7 @@ function renderVerificationRoute() {
   return render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <MemoryRouter initialEntries={["/auth/verify?token=magic-link-token"]}>
+        <MemoryRouter initialEntries={[`/auth/verify?token=magic-link-token${query}`]}>
           <Routes>
             <Route path="/auth/verify" element={<VerifyPage />} />
             <Route element={<RequireAuth />}>

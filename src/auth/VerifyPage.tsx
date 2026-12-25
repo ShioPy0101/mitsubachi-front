@@ -8,6 +8,7 @@ import { AUTH_RETURN_PATH_KEY } from "./LoginPage";
 export function VerifyPage() {
   const [params] = useSearchParams();
   const token = params.get("token");
+  const registering = params.get("purpose") === "registration";
   const sentRef = useRef(false);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -62,7 +63,15 @@ export function VerifyPage() {
   return (
     <main className="state-page" aria-busy={mutation.isPending}>
       <h1>メールリンクを確認しています</h1>
-      {mutation.isError ? (
+      {mutation.isError && registering ? (
+        <>
+          <p>
+            リンクを確認できませんでした。期限切れか、新しいメールを送信した可能性があります。
+            最後に届いたメールのリンクを開くか、招待コードでもう一度お申し込みください。
+          </p>
+          <Link to="/sign-up">招待コードで登録をやり直す</Link>
+        </>
+      ) : mutation.isError ? (
         <>
           <p>リンクを確認できませんでした。期限切れの可能性があります。</p>
           <Link to="/sign-in">ログインリンクを再発行する</Link>
