@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { apiRequest } from "../api/client";
 import { meSchema, type CurrentUser } from "../api/schemas";
 
@@ -40,11 +42,18 @@ export function checkRegistrationInvitation(inviteCode: string, signal: AbortSig
   });
 }
 
-export function verifyEmailToken(token: string) {
-  return apiRequest<{ message?: string }>("/api/v1/auth/verify", {
-    method: "POST",
-    body: { token },
-  });
+const verificationSchema = z.object({
+  // 組織作成の招待で登録したときだけ届く。
+  created_organization: z.object({ id: z.number() }).nullish(),
+});
+
+export async function verifyEmailToken(token: string) {
+  return verificationSchema.parse(
+    await apiRequest<unknown>("/api/v1/auth/verify", {
+      method: "POST",
+      body: { token },
+    }),
+  );
 }
 
 export async function updateCurrentUser(input: {

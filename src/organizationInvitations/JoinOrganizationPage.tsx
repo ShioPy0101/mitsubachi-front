@@ -55,7 +55,13 @@ function extractInvitationToken(value: string) {
   try {
     const url = new URL(trimmed);
     const match = /\/organization-invitations\/([^/?#]+)/.exec(url.pathname);
-    return match ? decodeURIComponent(match[1]) : trimmed;
+    if (match) return decodeURIComponent(match[1]);
+    // 登録用の URL（?invite=）と LP 経由の URL（#invite=）。
+    return (
+      url.searchParams.get("invite") ??
+      new URLSearchParams(url.hash.slice(1)).get("invite") ??
+      trimmed
+    );
   } catch {
     const match = /organization-invitations\/([^/?#]+)/.exec(trimmed);
     return match ? decodeURIComponent(match[1]) : trimmed;

@@ -71,31 +71,71 @@ describe("OrganizationInvitationPage", () => {
     );
   });
 
-  it("explains that accepting a reservation creates the tenant", async () => {
-    mocks.fetchOrganizationInvitation.mockResolvedValue({
-      ...invitation(),
-      kind: "tenant_creation",
-      organization: { id: null, name: "新しい制作部" },
-      role: "organization_admin",
-    });
+  const tenantInvitation = (extra = {}) => ({
+    ...invitation(),
+    kind: "tenant_creation",
+    organization: { id: null, name: "丸山の組織" },
+    role: "organization_admin",
+    ...extra,
+  });
+
+  it("creates the organization after a confirmation and opens its drive", async () => {
+    mocks.fetchOrganizationInvitation.mockResolvedValue(tenantInvitation());
     renderInvitation();
 
-    expect(await screen.findByText(/あなたが最初の管理者になります/)).toHaveTextContent(
-      "新しい制作部",
+    expect(await screen.findByText(/あなたを管理者に設定します/)).toHaveTextContent(
+      "丸山の組織",
     );
-    fireEvent.click(screen.getByRole("button", { name: "テナントを作成する" }));
+    expect(mocks.acceptOrganizationInvitation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "組織を作成する" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/organizations/12/drive",
+      ),
+    );
+  });
+
+  it("opens the created organization instead of creating it again", async () => {
+    mocks.fetchOrganizationInvitation
+      .mockResolvedValueOnce(tenantInvitation())
+      .mockResolvedValue(
+        tenantInvitation({
+          accepted_at: "2026-07-20T10:00:00Z",
+          organization: { id: 1, name: "丸山の組織" },
+        }),
+      );
+    mocks.acceptOrganizationInvitation.mockRejectedValue(new Error("通信エラー"));
+    renderInvitation();
+    fireEvent.click(await screen.findByRole("button", { name: "組織を作成する" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/organizations/1/drive",
+      ),
+    );
+    expect(mocks.acceptOrganizationInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer a used reservation to another account", async () => {
+    mocks.fetchOrganizationInvitation.mockResolvedValue(
+      tenantInvitation({
+        accepted_at: "2026-07-20T10:00:00Z",
+        organization: { id: 99, name: "別の組織" },
+      }),
+    );
+    renderInvitation();
+    expect(await screen.findByText(/すでに使用されています/)).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "テナントを作成しました" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("この組織を開く")).toHaveAttribute(
-      "href",
-      "/organizations/12/drive",
-    );
+      screen.queryByRole("button", { name: "組織を作成する" }),
+    ).not.toBeInTheDocument();
   });
 });
 
 describe("JoinOrganizationPage", () => {
-  it("moves to invitation confirmation without accepting directly", () => {
+  it.each([
+    "https://front.example/organization-invitations/abc123",
+    "https://front.example/sign-up?invite=abc123",
+    "https://lp.example/station/#invite=abc123",
+  ])("moves to invitation confirmation without accepting directly (%s)", (url) => {
     render(
       <MemoryRouter initialEntries={["/organizations/join"]}>
         <Routes>
@@ -106,7 +146,7 @@ describe("JoinOrganizationPage", () => {
     );
 
     fireEvent.change(screen.getByLabelText("招待コードまたは招待URL"), {
-      target: { value: "https://front.example/organization-invitations/abc123" },
+      target: { value: url },
     });
     fireEvent.click(screen.getByText("招待を確認"));
 
@@ -139,6 +179,10 @@ function renderInvitation({
               <Route
                 path="/organization-invitations/:token/joined"
                 element={<OrganizationInvitationJoinedPage />}
+              />
+              <Route
+                path="/organizations/:organizationId/drive"
+                element={<LocationProbe />}
               />
               <Route
                 path="/sign-in"

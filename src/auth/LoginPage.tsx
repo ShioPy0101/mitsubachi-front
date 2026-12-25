@@ -1,15 +1,21 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Mail } from "lucide-react";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { z } from "zod";
 
 import { ApiError } from "../api/errors";
 import { Button } from "../components/Button";
 import { FieldError } from "../components/FieldError";
+import { LoadingIndicator } from "../components/LoadingIndicator";
 import { useToast } from "../components/ToastProvider";
+import {
+  fetchOrganizationInvitation,
+  organizationInvitationKeys,
+} from "../organizationInvitations/api";
+import { AuthContext } from "./AuthContext";
 import { checkRegistrationInvitation, login, registerByInvite } from "./api";
 
 export const AUTH_RETURN_PATH_KEY = "mitsubachi.auth.returnPath";
@@ -42,6 +48,18 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  // 組織作成の招待は、アカウントを持つ人も同じ URL から始める。確認画面へ案内するために種類を調べる。
+  // 調べられなくても、登録はこれまでどおりできる。
+  const auth = useContext(AuthContext);
+  const invitation = useQuery({
+    queryKey: organizationInvitationKeys.detail(urlInvite ?? ""),
+    queryFn: ({ signal }) => fetchOrganizationInvitation(urlInvite ?? "", { signal }),
+    enabled: !!urlInvite,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const createsTenant = invitation.data?.kind === "tenant_creation";
+  const confirmationPath = `/organization-invitations/${encodeURIComponent(urlInvite ?? "")}`;
   const toast = useToast();
   const form = useForm<AuthFormValues>({
     resolver: zodResolver(authSchema),
@@ -91,6 +109,11 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     if (!returnPath) return;
     localStorage.setItem(AUTH_RETURN_PATH_KEY, returnPath);
   }, [returnPath]);
+
+  if (urlInvite && auth?.status === "authenticated") {
+    if (createsTenant) return <Navigate to={confirmationPath} replace />;
+    if (invitation.isPending) return <LoadingIndicator label="招待を確認しています" />;
+  }
 
   return (
     <main className="auth-page">
@@ -199,10 +222,16 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         </form>
         <Link
           to={mode === "login" ? "/sign-up" : "/sign-in"}
-          state={navigationState}
+          state={
+            createsTenant ? { from: { pathname: confirmationPath } } : navigationState
+          }
           className="text-button"
         >
-          {mode === "login" ? "招待コードで登録する" : "ログインへ戻る"}
+          {mode === "login"
+            ? "招待コードで登録する"
+            : createsTenant
+              ? "アカウントをお持ちの方はログイン"
+              : "ログインへ戻る"}
         </Link>
         <Link to="/drive" className="muted-link">
           ログイン済みの場合はドライブへ
