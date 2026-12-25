@@ -79,7 +79,10 @@ import {
   type ExternalShare,
 } from "../externalShares/api";
 import { normalizeAppError, type AppError } from "../errors/appError";
-import { useAudioPreferences } from "../aiMaterials/audioPreferences";
+import {
+  canStartOrganizing,
+  useAudioPreferences,
+} from "../aiMaterials/audioPreferences";
 import {
   fallbackAudioLimits,
   formatAudioBytes,
@@ -235,7 +238,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     audioPreferences?.audio_organizing,
     audioLimits,
   );
-  const canOrganize = mode === "drive" && !!audioPreferences?.audio_organizing;
+  // 入口を閉じた組織でも、始めた処理の進捗と過去の結果は見られる。
+  const showsOrganizing = mode === "drive" && !!audioPreferences?.audio_organizing;
+  const canOrganize = showsOrganizing && canStartOrganizing(audioPreferences, "drive");
   const [searchParams, setSearchParams] = useSearchParams();
   const driveRootPath = driveUiPath(organizationId);
   const queryClient = useQueryClient();
@@ -2165,7 +2170,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           }
         />
       ) : null}
-      {canOrganize && organizationId !== null ? (
+      {showsOrganizing && organizationId !== null ? (
         <AudioOrganizingProgress
           organizationId={organizationId}
           controller={organizing}
