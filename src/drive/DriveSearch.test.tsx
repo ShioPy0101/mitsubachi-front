@@ -401,11 +401,17 @@ describe("文字起こしの検索", () => {
     ]);
   });
 
-  it("AI 機能が使えない組織では検索対象を出さず、URL の指定があってもファイル名を検索する", async () => {
+  it("AI 機能が使えない組織では文字起こしだけを選択肢から除き、URL の指定があってもファイル名を検索する", async () => {
     aiEnabled = false;
     openDrive(search);
     expect(await screen.findByText("名前に渋谷.mp3")).toBeInTheDocument();
-    expect(screen.queryByLabelText("検索対象")).toBeNull();
+    const target = screen.getByLabelText("検索対象");
+    expect(target).toHaveValue("files");
+    expect(
+      within(target)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["ファイル・フォルダー", "タグ"]);
     expect(requests("/transcript_search")).toHaveLength(0);
   });
 
