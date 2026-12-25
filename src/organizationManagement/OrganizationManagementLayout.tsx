@@ -32,7 +32,7 @@ export function OrganizationManagementLayout() {
           <h1>組織管理</h1>
           <div className="action-row">
             <Link to="/" className="button button-secondary">
-              共有ドライブへ戻る
+              ドライブへ戻る
             </Link>
             {canUseSystemAdmin(user) ? (
               <Link to="/system-admin">システム管理</Link>
@@ -49,7 +49,7 @@ export function OrganizationManagementLayout() {
                   {canUseSystemAdmin(user) ? (
                     <Link to="/system-admin/organizations">組織一覧</Link>
                   ) : (
-                    <Link to="/">共有ドライブ</Link>
+                    <Link to="/">ドライブ</Link>
                   )}
                   <span aria-hidden="true">/</span>
                   <span>{data.name}</span>

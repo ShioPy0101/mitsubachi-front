@@ -327,7 +327,7 @@ describe("drive api", () => {
           before: {
             name: "child.txt",
             parent_id: 10,
-            parent_path: "/共有ドライブ/folder",
+            parent_path: "/ドライブ/folder",
             state: "trashed",
             restorable: false,
             reason: "組織内に同じ内容のファイルがあります",
@@ -335,7 +335,7 @@ describe("drive api", () => {
           after: {
             name: "child.txt",
             parent_id: 10,
-            parent_path: "/共有ドライブ/folder",
+            parent_path: "/ドライブ/folder",
             restorable: false,
             resolution: "skip",
             existing_item_will_be_purged: false,

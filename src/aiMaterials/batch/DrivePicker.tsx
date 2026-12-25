@@ -11,7 +11,7 @@ import { driveKeys, fetchDriveItems } from "../../drive/api";
 import { isAudioItem } from "../audioJobs";
 
 export type FolderChoice = { id: number | null; name: string };
-const root: FolderChoice = { id: null, name: "共有ドライブ" };
+const root: FolderChoice = { id: null, name: "ドライブ" };
 
 // ドライブのフォルダをたどって、音声（複数）か保存先のフォルダを選ぶ。
 export function DrivePicker({

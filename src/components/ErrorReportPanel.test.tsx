@@ -24,7 +24,7 @@ describe("ErrorReportPanel", () => {
       ),
       {
         operation: "ファイルアップロード",
-        page: "共有ドライブ / h1 / world",
+        page: "ドライブ / h1 / world",
         safeDetails: { itemType: "file", itemName: "DSCN0942.mp4" },
       },
     );
@@ -52,7 +52,7 @@ describe("ErrorReportPanel", () => {
         "duplicate_name",
         "/api/v1/drive_items",
       ),
-      { operation: "ファイルアップロード", page: "共有ドライブ" },
+      { operation: "ファイルアップロード", page: "ドライブ" },
     );
 
     render(<ErrorReportPanel error={error} />);
@@ -71,7 +71,7 @@ describe("ErrorReportPanel", () => {
     });
     const error = normalizeAppError(new Error("失敗しました"), {
       operation: "検索",
-      page: "共有ドライブ",
+      page: "ドライブ",
     });
 
     render(<ErrorReportPanel error={error} />);
@@ -83,7 +83,7 @@ describe("ErrorReportPanel", () => {
 
   it("formats without undefined fields", () => {
     const report = formatAppErrorReport(
-      normalizeAppError(null, { operation: "プレビュー", page: "共有ドライブ" }),
+      normalizeAppError(null, { operation: "プレビュー", page: "ドライブ" }),
     );
 
     expect(report).toContain("Mitsubachi エラー報告");

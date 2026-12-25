@@ -253,7 +253,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           新規アップロード
         </NavLink>
         <NavLink to={drivePath} onClick={onNavigate}>
-          共有ドライブ
+          ドライブ
         </NavLink>
         {canBatch && (
           <NavLink

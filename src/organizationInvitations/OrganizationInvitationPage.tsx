@@ -122,7 +122,7 @@ export function OrganizationInvitationPage() {
           title="この招待は使用できません"
           message="この招待コードは、すでに使用されています。"
         />
-        <Link to="/drive">共有ドライブへ</Link>
+        <Link to="/drive">ドライブへ</Link>
       </main>
     );
   }

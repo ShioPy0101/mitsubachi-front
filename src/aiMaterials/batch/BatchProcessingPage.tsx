@@ -158,7 +158,7 @@ function BatchForm({
   const capability = useBrowserCapability();
   const fileInput = useRef<HTMLInputElement>(null);
   const [picker, setPicker] = useState<"audio" | "folder" | null>(null);
-  // null は、ドライブの音声を今のフォルダのまま扱う（端末の音声は共有ドライブの直下に置く）。
+  // null は、ドライブの音声を今のフォルダのまま扱う（端末の音声はドライブの直下に置く）。
   const [folder, setFolder] = useState<FolderChoice | null>(null);
   const { saved, save } = useStoredAudioRunSettings(organizationId, user?.id, "batch");
   const settings = useMemo(
@@ -263,7 +263,7 @@ function BatchForm({
         </div>
         <p className="field-hint">
           MP3・WAV・FLACを {maxSources} 件まで選べます。端末の音声は追加した時点で「
-          {folder?.name ?? "共有ドライブ"}」に保存されます。
+          {folder?.name ?? "ドライブ"}」に保存されます。
         </p>
         {sources.length > 0 && (
           <ul className="batch-sources" aria-label="処理する音声">

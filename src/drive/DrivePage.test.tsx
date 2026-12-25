@@ -820,7 +820,7 @@ describe("DrivePage drag and drop upload", () => {
         conflictType: "missing_parent",
         resolution: "restore_to_root",
         beforeParentPath: "削除済み、または存在しません",
-        afterParentPath: "/共有ドライブ",
+        afterParentPath: "/ドライブ",
       }),
     );
     renderDrivePage("/trash");
@@ -829,9 +829,9 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(screen.getByRole("button", { name: "復元" }));
 
     expect(await screen.findByText("親フォルダなし")).toBeInTheDocument();
-    expect(screen.getAllByText("共有ドライブのルートに復元").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("ドライブのルートに復元").length).toBeGreaterThan(0);
     expect(screen.getByText("別のフォルダを選択")).toBeInTheDocument();
-    expect(screen.getByText("/共有ドライブ")).toBeInTheDocument();
+    expect(screen.getByText("/ドライブ")).toBeInTheDocument();
   });
 
   it("keeps all restore conflicts in one preview modal and supports bulk changes", async () => {
@@ -1098,7 +1098,7 @@ describe("DrivePage drag and drop upload", () => {
   it("groups all primary mobile drive actions in one compact toolbar", async () => {
     const { container } = renderDrivePage("/drive");
 
-    await screen.findByRole("heading", { name: "共有ドライブ" });
+    await screen.findByRole("heading", { name: "ドライブ" });
     const toolbar = container.querySelector(".drive-toolbar");
     expect(toolbar).toBeInTheDocument();
     const createButton = screen.getByRole("button", {
@@ -1223,7 +1223,7 @@ describe("DrivePage drag and drop upload", () => {
       name: "world",
       item_type: "directory",
       breadcrumbs: [
-        { id: null, name: "共有ドライブ" },
+        { id: null, name: "ドライブ" },
         { id: 10, name: "h1" },
         { id: 20, name: "h2" },
         { id: 30, name: "h3" },
@@ -1414,7 +1414,7 @@ describe("DrivePage drag and drop upload", () => {
       name: "素材",
       item_type: "directory",
       breadcrumbs: [
-        { id: null, name: "共有ドライブ" },
+        { id: null, name: "ドライブ" },
         { id: 9, name: "素材" },
       ],
     });
@@ -3403,7 +3403,7 @@ describe("DrivePage drag and drop upload", () => {
       name: "素材",
       item_type: "directory",
       breadcrumbs: [
-        { id: null, name: "共有ドライブ" },
+        { id: null, name: "ドライブ" },
         { id: 10, name: "素材" },
       ],
     });
@@ -3413,7 +3413,7 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "移動" }));
 
     expect(await screen.findByText("1件の項目を移動")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "共有ドライブへ" }));
+    fireEvent.click(screen.getByRole("button", { name: "ドライブへ" }));
     fireEvent.click(screen.getByRole("button", { name: "ここに移動" }));
 
     await waitFor(() => {
@@ -3513,7 +3513,7 @@ describe("DrivePage drag and drop upload", () => {
       name: "parent",
       item_type: "directory",
       breadcrumbs: [
-        { id: null, name: "共有ドライブ" },
+        { id: null, name: "ドライブ" },
         { id: 10, name: "parent" },
       ],
     });
@@ -3527,7 +3527,7 @@ describe("DrivePage drag and drop upload", () => {
     expect(screen.getByRole("button", { name: "ここに移動" })).toBeDisabled();
     expect(screen.getByText("現在と同じ場所です。")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "共有ドライブへ" }));
+    fireEvent.click(screen.getByRole("button", { name: "ドライブへ" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "ここに移動" })).not.toBeDisabled();
     });
@@ -3824,7 +3824,7 @@ describe("DrivePage drag and drop upload", () => {
         {
           id: 20,
           parent_id: null,
-          parent_name: "共有ドライブ",
+          parent_name: "ドライブ",
           name: "report",
           extension: "pdf",
           item_type: "file",
@@ -4212,7 +4212,7 @@ function restorePreviewItem(
     before: {
       name: input.beforeName ?? "conflict.txt",
       parentId: 42,
-      parentPath: input.beforeParentPath ?? "/共有ドライブ/Reports",
+      parentPath: input.beforeParentPath ?? "/ドライブ/Reports",
       state: "trashed",
       restorable: conflictType === "none",
       reason:
@@ -4230,7 +4230,7 @@ function restorePreviewItem(
             : "conflict (1).txt"
           : input.afterName,
       parentId: resolution === "restore_to_root" ? null : 42,
-      parentPath: input.afterParentPath ?? "/共有ドライブ/Reports",
+      parentPath: input.afterParentPath ?? "/ドライブ/Reports",
       restorable: resolution !== "skip",
       resolution,
       existingItemWillBePurged: false,
@@ -4241,7 +4241,7 @@ function restorePreviewItem(
               id: 500,
               itemType: "file" as const,
               name: "existing.txt",
-              parentPath: "/共有ドライブ/Reports",
+              parentPath: "/ドライブ/Reports",
               purgeNote: "既存の項目はゴミ箱へ移動されます",
             }
           : null,

@@ -102,7 +102,7 @@ function ResultFile({
             className="file-location"
             onClick={() => onOpenFolder(file.parent_id ?? null)}
           >
-            場所: {file.parent_name ?? "共有ドライブ"}
+            場所: {file.parent_name ?? "ドライブ"}
           </button>
         </div>
         <span className="transcript-result-count">{count}件</span>

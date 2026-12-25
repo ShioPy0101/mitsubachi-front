@@ -25,7 +25,7 @@ export function AdminLayout() {
         <div className="admin-header-inner">
           <h1>システム管理</h1>
           <Link className="button button-secondary" to="/">
-            共有ドライブへ戻る
+            ドライブへ戻る
           </Link>
         </div>
       </header>

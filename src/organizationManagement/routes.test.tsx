@@ -207,7 +207,7 @@ function renderRoute(initialEntry: string) {
     [
       { element: <RequireAuth />, children: [organizationManagementRoute] },
       { path: "/403", element: <h1>403</h1> },
-      { path: "/", element: <h1>共有ドライブ</h1> },
+      { path: "/", element: <h1>ドライブ</h1> },
       { path: "/system-admin/organizations", element: <h1>システム管理の組織一覧</h1> },
     ],
     { initialEntries: [initialEntry] },
