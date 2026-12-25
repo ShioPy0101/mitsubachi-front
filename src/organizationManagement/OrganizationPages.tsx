@@ -1,53 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useOutletContext } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useOutletContext } from "react-router-dom";
 
 import { authKeys } from "../auth/api";
 import { useAuth } from "../auth/useAuth";
 import { Button } from "../components/Button";
 import { ErrorState } from "../components/ErrorState";
-import {
-  AdminFrame,
-  DetailList,
-  PaginatedState,
-} from "../components/ManagementScaffold";
+import { AdminFrame, DetailList } from "../components/ManagementScaffold";
 import { errorMessage } from "../api/errors";
 import { useToast } from "../components/ToastProvider";
 import { groupKeys } from "../groupApi";
 import { adminKeys } from "../systemManagement/api";
 import {
-  fetchManagedOrganization,
-  fetchManagedOrganizations,
+  type fetchManagedOrganization,
   organizationManagementKeys,
   renameManagedOrganization,
 } from "./api";
-import { organizationManagementPath } from "./paths";
-import { usePageSearch } from "./usePageSearch";
-
-export function ManagedOrganizationsPage() {
-  const { user } = useAuth();
-  const page = usePageSearch();
-  const query = useQuery({
-    queryKey: organizationManagementKeys.organizations(user?.id ?? 0, page),
-    queryFn: ({ signal }) => fetchManagedOrganizations(page, signal),
-  });
-  return (
-    <AdminFrame title="管理対象の組織">
-      <PaginatedState query={query}>
-        {({ data }) => (
-          <ul>
-            {data.map((organization) => (
-              <li key={organization.id}>
-                <Link to={organizationManagementPath(organization.id)}>
-                  {organization.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </PaginatedState>
-    </AdminFrame>
-  );
-}
 
 export function ManagedOrganizationInfoPage() {
   const { organization } = useOutletContext<{
