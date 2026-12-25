@@ -17,6 +17,9 @@ import { AdminLayout } from "./components/AdminScaffold";
 import { AdminDashboardPage } from "./dashboard/AdminDashboardPage";
 import { AdminDriveItemDetailPage } from "./drive-items/AdminDriveItemDetailPage";
 import { AdminDriveItemsPage } from "./drive-items/AdminDriveItemsPage";
+import { OrganizationReservationDetailPage } from "./organization-reservations/OrganizationReservationDetailPage";
+import { OrganizationReservationNewPage } from "./organization-reservations/OrganizationReservationNewPage";
+import { OrganizationReservationsPage } from "./organization-reservations/OrganizationReservationsPage";
 import { AdminOrganizationDetailPage } from "./organizations/AdminOrganizationDetailPage";
 import { AdminOrganizationMembersPage } from "./organizations/AdminOrganizationMembersPage";
 import { AdminOrganizationEditPage } from "./organizations/AdminOrganizationEditPage";
@@ -56,6 +59,18 @@ export const systemManagementRoute: RouteObject = {
         {
           path: "/system-admin/organizations",
           element: <AdminOrganizationsPage />,
+        },
+        {
+          path: "/system-admin/organization-reservations",
+          element: <OrganizationReservationsPage />,
+        },
+        {
+          path: "/system-admin/organization-reservations/new",
+          element: <OrganizationReservationNewPage />,
+        },
+        {
+          path: "/system-admin/organization-reservations/:reservationId",
+          element: <OrganizationReservationDetailPage />,
         },
         {
           path: "/system-admin/organizations/new",
