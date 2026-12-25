@@ -6,6 +6,7 @@ import {
   Shield,
   Sparkles,
   Sun,
+  Tags,
   Trash2,
   UploadCloud,
   UserRound,
@@ -150,6 +151,7 @@ export function AppLayout() {
                 setSwitchingOrganizationId(nextOrganizationId);
                 queryClient.removeQueries({ queryKey: ["drive-items"] });
                 queryClient.removeQueries({ queryKey: ["group"] });
+                queryClient.removeQueries({ queryKey: ["tags"] });
                 window.localStorage.setItem(
                   "mitsubachi.currentOrganizationId",
                   String(nextOrganizationId),
@@ -326,6 +328,12 @@ function Sidebar({
         <NavLink to={drivePath} onClick={onNavigate}>
           ドライブ
         </NavLink>
+        {organizationId !== null && (
+          <NavLink to={`/organizations/${organizationId}/tags`} onClick={onNavigate}>
+            <Tags size={18} aria-hidden="true" />
+            タグ
+          </NavLink>
+        )}
         {canBatch && (
           <NavLink
             to={`/organizations/${organizationId}/ai-batch`}
