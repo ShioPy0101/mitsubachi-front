@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/errors";
 import { ToastProvider } from "../components/ToastProvider";
 import { fetchOrganizationInvitation } from "../organizationInvitations/api";
 import { AuthContext, type AuthContextValue } from "./AuthContext";
@@ -143,6 +144,45 @@ describe("authentication routes", () => {
       "fixture+code",
       "",
     );
+  });
+
+  it("lets a mistyped email be corrected and sent again with the same code", async () => {
+    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+    vi.mocked(registerByInvite).mockResolvedValue({});
+    renderAuth("/sign-up?invite=fixture");
+    const submit = screen.getByRole("button", { name: "メールを送信" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    const email = screen.getByLabelText("メールアドレス");
+    fireEvent.change(email, { target: { value: "typo@example.test" } });
+    fireEvent.click(submit);
+    expect(
+      await screen.findByText(/typo@example\.test に確認メールを送信しました/),
+    ).toBeVisible();
+
+    fireEvent.change(email, { target: { value: "right@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "メールを再送信" }));
+    expect(
+      await screen.findByText(/right@example\.test に確認メールを送信しました/),
+    ).toBeVisible();
+    expect(vi.mocked(registerByInvite).mock.calls.map((call) => call[1])).toEqual([
+      "fixture",
+      "fixture",
+    ]);
+  });
+
+  it("shows why the server refused a registration", async () => {
+    vi.mocked(registerByInvite).mockRejectedValue(
+      new ApiError(409, "この表示名は既に使用されています"),
+    );
+    renderAuth("/sign-up");
+    fireEvent.change(screen.getByLabelText("メールアドレス"), {
+      target: { value: "guest@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText("招待コード"), {
+      target: { value: "fixture" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "メールを送信" }));
+    expect(await screen.findByText("この表示名は既に使用されています")).toBeVisible();
   });
 
   it("shows an expired URL invitation without offering registration", async () => {
