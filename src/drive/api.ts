@@ -80,6 +80,8 @@ export async function searchDriveItems(input: {
   parentId: number | null;
   scope: "current" | "organization";
   page?: number;
+  // 指定すると、名前の代わりにタグで検索する。id があれば、query によらずそのタグだけに一致する。
+  tag?: { id: number | null };
 }) {
   const params = new URLSearchParams({
     q: input.query,
@@ -87,6 +89,10 @@ export async function searchDriveItems(input: {
     page: String(input.page ?? 1),
     per_page: "50",
   });
+  if (input.tag) {
+    params.set("target", "tag");
+    if (input.tag.id !== null) params.set("tag_id", String(input.tag.id));
+  }
   if (input.scope === "current" && input.parentId !== null) {
     params.set("parent_id", String(input.parentId));
   }

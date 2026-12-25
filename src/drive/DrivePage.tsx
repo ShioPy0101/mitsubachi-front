@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronDown,
@@ -17,6 +22,7 @@ import {
   Search,
   Share2,
   Sparkles,
+  Tags,
   Trash2,
   UploadCloud,
   X,
@@ -128,6 +134,10 @@ import { TranscriptSearchResults } from "./TranscriptSearchResults";
 import { useTranscriptSearch } from "./transcriptSearch";
 import { UPLOAD_PARALLEL_LIMIT, runWithConcurrency } from "./runWithConcurrency";
 import { storageUsageKey } from "../storage/storageUnits";
+import { tagSearchParams } from "../tags/api";
+import { TagAssignDialog } from "../tags/TagAssignDialog";
+import { TagChips, type FileTag } from "../tags/TagChips";
+import { TagSuggestions } from "../tags/TagSuggestions";
 import { UploadObservation } from "./uploadObservation";
 
 type DriveMode = "drive" | "trash";
@@ -293,8 +303,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     | "restorePreview"
     | "move"
     | "externalShare"
+    | "tags"
     | null
   >(null);
+  const [tagItems, setTagItems] = useState<DriveItem[]>([]);
   const [activeItem, setActiveItem] = useState<DriveItem | null>(null);
   const requestedPreviewId = Number(searchParams.get("audioPreview"));
   const linkedPreview =
@@ -393,22 +405,34 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const searchTargetPending = transcriptRequested && audioPreferencesQuery.isLoading;
   const transcriptMode =
     transcriptRequested && (transcriptSearchAvailable || searchTargetPending);
-  const searchQuery = useQuery({
+  const tagMode = searchParams.get("target") === "tag";
+  const requestedTagId = Number(searchParams.get("tag_id"));
+  const tagId =
+    tagMode && Number.isSafeInteger(requestedTagId) && requestedTagId > 0
+      ? requestedTagId
+      : null;
+  // タグそのものを指定した検索は、検索語が無くても成り立つ。
+  const searching = mode === "drive" && (searchTerm.length > 0 || tagId !== null);
+  const searchQuery = useInfiniteQuery({
     queryKey: [
       "drive-items",
       organizationId,
       "search",
-      { folderId, searchTerm, searchScope },
+      { folderId, searchTerm, searchScope, tagMode, tagId },
     ],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       searchDriveItems({
         organizationId,
         query: searchTerm,
         parentId: folderId,
         scope: searchScope,
+        page: pageParam,
+        tag: tagMode ? { id: tagId } : undefined,
       }),
-    enabled:
-      hasOrganization && mode === "drive" && searchTerm.length > 0 && !transcriptMode,
+    initialPageParam: 1,
+    getNextPageParam: ({ meta }) =>
+      meta.current_page < meta.total_pages ? meta.current_page + 1 : undefined,
+    enabled: hasOrganization && searching && !transcriptMode,
   });
   const transcriptSearch = useTranscriptSearch({
     organizationId,
@@ -451,32 +475,42 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         if (searchScope === "organization") next.set("scope", searchScope);
         else next.delete("scope");
       }
+      // 選んだタグの名前を書き換えたら、そのタグだけの検索をやめて、名前の検索に戻す。
+      if (searchInput.trim() !== urlQuery.trim()) next.delete("tag_id");
       setWrittenQuery(searchInput.trim());
       setSearchParams(next, { replace: true });
     }, 350);
     return () => window.clearTimeout(timeout);
-  }, [isSearchComposing, searchInput, searchParams, searchScope, setSearchParams]);
+  }, [
+    isSearchComposing,
+    searchInput,
+    searchParams,
+    searchScope,
+    setSearchParams,
+    urlQuery,
+  ]);
 
   const showsTranscripts = transcriptMode && searchTerm.length > 0;
   const visibleQuery = showsTranscripts
     ? transcriptSearch
-    : searchTerm
+    : searching
       ? searchQuery
       : listQuery;
   // 続きのページだけの失敗は、読めている結果を残して一覧の末尾で知らせる。
   const visibleQueryFailed =
     visibleQuery.isError &&
-    !(showsTranscripts && transcriptSearch.isFetchNextPageError);
+    !(showsTranscripts && transcriptSearch.isFetchNextPageError) &&
+    !(searching && searchQuery.isFetchNextPageError);
   const visibleQueryLoading =
     visibleQuery.isLoading || (showsTranscripts && searchTargetPending);
   const items = useMemo(
     () =>
       (showsTranscripts
         ? undefined
-        : searchTerm
-          ? searchQuery.data?.data
+        : searching
+          ? searchQuery.data?.pages.flatMap(({ data }) => data)
           : listQuery.data) ?? [],
-    [listQuery.data, searchQuery.data, searchTerm, showsTranscripts],
+    [listQuery.data, searchQuery.data, searching, showsTranscripts],
   );
   const visibleCount = showsTranscripts
     ? (transcriptResults?.length ?? 0)
@@ -507,7 +541,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const visibleQueryError =
     visibleQueryFailed && !visibleQueryUnauthorized
       ? normalizeAppError(visibleQuery.error, {
-          operation: searchTerm ? "検索" : "一覧取得",
+          operation: searching ? "検索" : "一覧取得",
           page: pageLabel,
         })
       : null;
@@ -909,6 +943,23 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     }
     setActiveItem(item);
     setDialog("preview");
+  };
+
+  const openTagDialog = (targets: DriveItem[]) => {
+    setTagItems(targets);
+    setDialog("tags");
+  };
+
+  // タグを選んだら、いまの画面のままタグ検索に切り替え、入力の待ち時間を置かずに検索する。
+  // 入力欄も同時に合わせる。残っている入力が後から URL に書き戻され、選んだタグを消してしまうため。
+  const searchByTag = (tag: Pick<FileTag, "id" | "name">) => {
+    setDialog(null);
+    setSearchInput(tag.name);
+    setWrittenQuery(tag.name);
+    void navigate({
+      pathname: mode === "trash" ? driveRootPath : pathname,
+      search: `?${tagSearchParams(tag)}`,
+    });
   };
 
   // 検索条件（q・scope・target）を URL に残したままプレビューを重ねる。閉じるとこの 2 つだけを消す。
@@ -1799,7 +1850,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       </div>
       {mode === "drive" ? (
         <form
-          className={`drive-search${transcriptSearchAvailable ? " drive-search-with-target" : ""}`}
+          className="drive-search"
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
@@ -1807,13 +1858,18 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             if (searchInput.trim()) next.set("q", searchInput.trim());
             else next.delete("q");
             next.set("scope", searchScope);
+            if (searchInput.trim() !== searchTerm) next.delete("tag_id");
             setWrittenQuery(searchInput.trim());
             setSearchParams(next);
           }}
         >
           <label className="field drive-search-field">
             <span>
-              {transcriptMode ? "文字起こしを検索" : "ファイル・フォルダーを検索"}
+              {transcriptMode
+                ? "文字起こしを検索"
+                : tagMode
+                  ? "タグを検索"
+                  : "ファイル・フォルダーを検索"}
             </span>
             <div className="search-input">
               <Search size={16} aria-hidden="true" />
@@ -1828,7 +1884,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 placeholder={
                   transcriptMode
                     ? "文字起こしに含まれる言葉"
-                    : "ファイル名、拡張子、作成者名"
+                    : tagMode
+                      ? "タグ名"
+                      : "ファイル名、拡張子、作成者名"
                 }
               />
               {searchInput ? (
@@ -1838,24 +1896,26 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               ) : null}
             </div>
           </label>
-          {transcriptSearchAvailable ? (
-            <label className="field scope-field">
-              <span>検索対象</span>
-              <select
-                value={transcriptMode ? "transcript" : "files"}
-                onChange={(event) => {
-                  const next = new URLSearchParams(searchParams);
-                  if (event.target.value === "transcript")
-                    next.set("target", "transcript");
-                  else next.delete("target");
-                  setSearchParams(next);
-                }}
-              >
-                <option value="files">ファイル・フォルダー</option>
+          <label className="field scope-field">
+            <span>検索対象</span>
+            <select
+              value={transcriptMode ? "transcript" : tagMode ? "tag" : "files"}
+              onChange={(event) => {
+                const next = new URLSearchParams(searchParams);
+                if (event.target.value === "files") next.delete("target");
+                else next.set("target", event.target.value);
+                next.delete("tag_id");
+                setSearchParams(next);
+              }}
+            >
+              <option value="files">ファイル・フォルダー</option>
+              <option value="tag">タグ</option>
+              {/* 利用可否を確かめている間も、URL で指定された検索対象を選択肢から落とさない。 */}
+              {transcriptSearchAvailable || transcriptMode ? (
                 <option value="transcript">文字起こし</option>
-              </select>
-            </label>
-          ) : null}
+              ) : null}
+            </select>
+          </label>
           <label className="field scope-field">
             <span>検索範囲</span>
             <select
@@ -1871,16 +1931,23 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             </select>
           </label>
           <p className="search-status" role="status" aria-live="polite">
-            {searchTerm
+            {searching
               ? showsTranscripts
                 ? visibleQueryLoading
                   ? "検索しています"
                   : `${transcriptSearch.data?.pages[0]?.meta.total_count ?? 0}件のファイルで見つかりました`
-                : searchQuery.isFetching
+                : searchQuery.isFetching && !searchQuery.isFetchingNextPage
                   ? "検索しています"
-                  : `${searchQuery.data?.meta.total_count ?? items.length}件見つかりました`
+                  : `${searchQuery.data?.pages[0]?.meta.total_count ?? items.length}件見つかりました`
               : "現在のフォルダーを表示中"}
           </p>
+          {tagMode && tagId === null && organizationId !== null ? (
+            <TagSuggestions
+              organizationId={organizationId}
+              query={searchTerm}
+              onSelect={searchByTag}
+            />
+          ) : null}
         </form>
       ) : null}
       <div className="toolbar drive-toolbar">
@@ -2123,6 +2190,18 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                     onOrganize={organizeSelection}
                   />
                 ) : null}
+                {organizationId !== null ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    // フォルダーにはタグを付けられない。
+                    disabled={!selectedItems.some(isFile)}
+                    onClick={() => openTagDialog(selectedItems)}
+                  >
+                    <Tags size={16} aria-hidden="true" />
+                    <span className="selection-action-label">タグ</span>
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="secondary"
@@ -2213,7 +2292,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       ) : null}
       {!visibleQuery.isLoading &&
       visibleQuery.isFetching &&
-      !(showsTranscripts && transcriptSearch.isFetchingNextPage) ? (
+      !(showsTranscripts && transcriptSearch.isFetchingNextPage) &&
+      !(searching && searchQuery.isFetchingNextPage) ? (
         <div className="list-refresh-status" role="status" aria-live="polite">
           <RefreshCw className="spin" size={14} aria-hidden="true" />
           一覧を更新しています
@@ -2230,7 +2310,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           <ErrorState
             message={errorMessage(visibleQuery.error)}
             onRetry={() => {
-              captureError(visibleQuery.error, searchTerm ? "検索" : "一覧取得");
+              captureError(visibleQuery.error, searching ? "検索" : "一覧取得");
               void visibleQuery.refetch();
             }}
           />
@@ -2239,7 +2319,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       {!visibleQueryLoading && !visibleQueryFailed && visibleCount === 0 ? (
         <EmptyState
           title={
-            searchTerm
+            searching
               ? "検索結果はありません。"
               : mode === "trash"
                 ? "ゴミ箱は空です。"
@@ -2248,7 +2328,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           description={
             showsTranscripts
               ? "言葉や検索範囲を変えてお試しください。補正中の音声は、完了すると検索できます。"
-              : mode === "drive"
+              : mode === "drive" && !searching
                 ? "フォルダ作成またはアップロードから始められます。"
                 : undefined
           }
@@ -2288,6 +2368,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           }}
           onMove={(item) => openMoveDialog([item])}
           onExternalShare={(item) => openExternalShareDialog([item])}
+          onEditTags={
+            organizationId === null ? undefined : (item) => openTagDialog([item])
+          }
+          onSelectTag={searchByTag}
           onDownload={(id) => void downloadItem(id)}
           downloadingItemId={downloadingItemId}
           onDragStart={startItemDrag}
@@ -2308,7 +2392,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           draggingIds={draggingIds}
           dragOverFolderId={dragOverFolderId}
           trash={mode === "trash"}
-          searchMode={Boolean(searchTerm)}
+          searchMode={searching}
           pendingAudioFolders={organizing.jobs
             .filter(
               (job) =>
@@ -2332,6 +2416,22 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           onDownload={(id) => void downloadItem(id)}
           downloadingItemId={downloadingItemId}
         />
+      ) : null}
+      {searching && !showsTranscripts && searchQuery.hasNextPage ? (
+        <div className="transcript-results-more">
+          <Button
+            type="button"
+            variant="secondary"
+            loading={searchQuery.isFetchingNextPage}
+            onClick={() => void searchQuery.fetchNextPage()}
+          >
+            さらに表示（{items.length} /{" "}
+            {searchQuery.data?.pages[0]?.meta.total_count ?? items.length}件）
+          </Button>
+          {searchQuery.isFetchNextPageError ? (
+            <p role="alert">続きを取得できませんでした。もう一度お試しください。</p>
+          ) : null}
+        </div>
       ) : null}
       <Modal
         open={dialog === "folder"}
@@ -2558,6 +2658,19 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       >
         {(dialog === "preview" || linkedPreview) && previewItem ? (
           <>
+            {mode === "drive" && organizationId !== null && isFile(previewItem) ? (
+              <div className="preview-tags" role="group" aria-label="タグ">
+                <TagChips tags={previewItem.tags} onSelect={searchByTag} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => openTagDialog([previewItem])}
+                >
+                  <Tags size={16} aria-hidden="true" />
+                  タグを編集
+                </Button>
+              </div>
+            ) : null}
             {previewItem.content_type?.startsWith("audio/") ? (
               <AudioFilePreview
                 key={`${previewItem.id}:${previewStartMs ?? 0}`}
@@ -2588,6 +2701,19 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           ) : (
             <p role="status">音声を読み込み中</p>
           )
+        ) : null}
+      </Modal>
+      <Modal
+        open={dialog === "tags"}
+        title="タグを編集"
+        onClose={() => setDialog(null)}
+      >
+        {dialog === "tags" && organizationId !== null ? (
+          <TagAssignDialog
+            organizationId={organizationId}
+            items={tagItems}
+            onClose={() => setDialog(null)}
+          />
         ) : null}
       </Modal>
       <Modal
@@ -2641,6 +2767,8 @@ function FileTable({
   onRename,
   onMove,
   onExternalShare,
+  onEditTags,
+  onSelectTag,
   onDownload,
   onDragStart,
   onDragEnd,
@@ -2665,6 +2793,8 @@ function FileTable({
   onRename: (item: DriveItem) => void;
   onMove: (item: DriveItem) => void;
   onExternalShare: (item: DriveItem) => void;
+  onEditTags?: (item: DriveItem) => void;
+  onSelectTag: (tag: FileTag) => void;
   onDownload: (id: number) => void;
   onDragStart: (event: React.DragEvent, item: DriveItem) => void;
   onDragEnd: () => void;
@@ -2912,6 +3042,7 @@ function FileTable({
                             場所: {item.parent_name}
                           </button>
                         ) : null}
+                        <TagChips tags={item.tags} max={2} onSelect={onSelectTag} />
                       </div>
                       <span className="drive-item-owner">
                         {item.owner_display_name ?? "不明"}
@@ -2965,6 +3096,7 @@ function FileTable({
                               onMove={onMove}
                               onRename={onRename}
                               onExternalShare={onExternalShare}
+                              onEditTags={onEditTags}
                               pointer={openMenu.pointer}
                               organizeItems={
                                 openMenu.pointer && selectedIds.includes(item.id)
@@ -3215,6 +3347,7 @@ function ItemActionMenu({
   onMove,
   onRename,
   onExternalShare,
+  onEditTags,
   pointer,
   organizeItems,
   onOrganize,
@@ -3232,6 +3365,7 @@ function ItemActionMenu({
   onMove: (item: DriveItem) => void;
   onRename: (item: DriveItem) => void;
   onExternalShare: (item: DriveItem) => void;
+  onEditTags?: (item: DriveItem) => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{
@@ -3345,6 +3479,20 @@ function ItemActionMenu({
         <Share2 size={16} aria-hidden="true" />
         外部公開
       </button>
+      {onEditTags && isFile(item) ? (
+        <button
+          type="button"
+          role="menuitem"
+          data-no-drag
+          onClick={() => {
+            onClose();
+            onEditTags(item);
+          }}
+        >
+          <Tags size={16} aria-hidden="true" />
+          タグを編集
+        </button>
+      ) : null}
       <button
         type="button"
         role="menuitem"
@@ -4324,6 +4472,10 @@ function Preview({
     );
   }
   return <p>このファイルはプレビューできません。ダウンロードして確認してください。</p>;
+}
+
+function isFile(item: DriveItem) {
+  return item.item_type === "file";
 }
 
 function displayName(item: DriveItem) {

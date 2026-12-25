@@ -56,6 +56,17 @@ pages:
       - "GET /api/v1/drive_items/:id"
       - "POST /api/v1/drive_items"
 
+  - id: tags
+    path: "/organizations/:organizationId/tags"
+    name: "Tags"
+    component: "src/tags/TagsPage.tsx"
+    layout: "src/app/AppLayout.tsx"
+    auth: "authenticated"
+    apis:
+      - "GET /api/v1/organizations/:organizationId/tags"
+      - "PATCH /api/v1/organizations/:organizationId/tags/:id"
+      - "DELETE /api/v1/organizations/:organizationId/tags/:id"
+
   - id: trash
     path: "/trash"
     name: "Trash"

@@ -106,6 +106,15 @@ export const driveItemSchema = z.object({
   updated_at: z.string().optional(),
   ai_collection_pending: z.boolean().optional(),
   breadcrumbs: z.array(breadcrumbSchema).optional(),
+  tags: z
+    .array(
+      z.object({
+        id: z.number(),
+        name: z.string(),
+        source: z.enum(["manual", "automatic"]),
+      }),
+    )
+    .optional(),
 });
 
 export const driveItemsSchema = z.array(driveItemSchema);

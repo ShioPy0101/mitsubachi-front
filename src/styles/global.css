@@ -3057,7 +3057,7 @@ tr.dragging-row .drive-item-info-action {
 
 .drive-search {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 240px);
+  grid-template-columns: minmax(0, 1fr) 216px 184px;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
   padding: var(--space-3);
@@ -3066,17 +3066,13 @@ tr.dragging-row .drive-item-info-action {
   border-radius: var(--radius-md);
 }
 
-.drive-search-with-target {
-  grid-template-columns: minmax(0, 1fr) 216px 184px;
-}
-
 /* 選択欄を並べると検索欄が狭くなりすぎる幅では、検索欄だけを 1 段目に広げる。 */
 @media (max-width: 900px) {
-  .drive-search.drive-search-with-target {
+  .drive-search {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .drive-search-with-target .drive-search-field {
+  .drive-search .drive-search-field {
     grid-column: 1 / -1;
   }
 }
@@ -3744,12 +3740,6 @@ tr.dragging-row .drive-item-info-action {
 .group-summary span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-}
-
-@media (max-width: 760px) {
-  .drive-search {
-    grid-template-columns: 1fr;
-  }
 }
 
 .external-share-targets {

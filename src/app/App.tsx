@@ -30,6 +30,7 @@ import {
 import { PrivacyPolicyPage } from "../PrivacyPolicyPage";
 import { UserSettingsPage } from "../UserSettingsPage";
 import { systemManagementRoute } from "../systemManagement/routes";
+import { TagsPage } from "../tags/TagsPage";
 import { AppLayout } from "./AppLayout";
 
 const queryClient = createAppQueryClient();
@@ -66,6 +67,7 @@ const router = createBrowserRouter([
             path: "/organizations/:organizationId/trash",
             element: <DrivePage mode="trash" />,
           },
+          { path: "/organizations/:organizationId/tags", element: <TagsPage /> },
           {
             path: "/organizations/:organizationId/settings/group",
             element: <GroupDashboardPage />,
