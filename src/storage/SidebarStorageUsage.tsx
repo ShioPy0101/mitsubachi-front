@@ -23,6 +23,8 @@ export function SidebarStorageUsage({ organizationId }: { organizationId: number
           signal,
         }),
       ).data,
+    // ほかのメンバーや AI 処理が増やした分も、画面に戻ったときに反映する。
+    refetchOnWindowFocus: "always",
   });
   // 補助的な表示なので、読み込み中と失敗時（この API が無いサーバーを含む）は何も出さない。
   if (!query.data || query.data.storage_limit_bytes === null) return null;
