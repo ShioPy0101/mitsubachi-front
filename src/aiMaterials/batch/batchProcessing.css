@@ -35,6 +35,38 @@
   margin: 0;
 }
 
+.batch-dropzone {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+  background: var(--color-surface-subtle);
+  border: 2px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.batch-dropzone > p {
+  color: var(--color-text-secondary);
+}
+
+.batch-dropzone > .action-row {
+  justify-content: center;
+}
+
+.batch-dropzone-active {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+.batch-dropzone-active > p {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
 .batch-sources,
 .batch-history ul {
   display: grid;

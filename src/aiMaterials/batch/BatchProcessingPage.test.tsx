@@ -292,3 +292,69 @@ it("blocks the start on a failed upload until it is retried", async () => {
   expect(uploadFile).toHaveBeenCalledTimes(2);
   expect(starts()).toHaveLength(0);
 });
+
+const dropZone = () => screen.findByRole("group", { name: "音声の追加" });
+const dragged = (files: File[]) => ({ dataTransfer: { types: ["Files"], files } });
+
+it("uploads every dropped file through the same checks as the file chooser", async () => {
+  vi.mocked(uploadFile)
+    .mockResolvedValueOnce(audio(50, "一"))
+    .mockResolvedValueOnce(audio(51, "二"));
+  renderPage();
+  const zone = await dropZone();
+  fireEvent.drop(
+    zone,
+    dragged([
+      new File(["a"], "一.mp3"),
+      new File(["b"], "二.WAV"),
+      new File(["c"], "メモ.txt"),
+    ]),
+  );
+  expect(await screen.findByText(/1件を除きました/)).toBeInTheDocument();
+  await waitFor(async () => expect(await startButton()).toBeEnabled());
+  expect(vi.mocked(uploadFile).mock.calls.map(([input]) => input)).toEqual([
+    expect.objectContaining({ organizationId: 13, name: "一", parentId: null }),
+    expect.objectContaining({ organizationId: 13, name: "二", parentId: null }),
+  ]);
+  // 端末から追加・ドライブから選ぶ も、これまでどおり使える。
+  expect(screen.getByRole("button", { name: "端末から追加" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "ドライブから選ぶ" })).toBeEnabled();
+});
+
+it("rejects a drop over the source limit without uploading anything", async () => {
+  renderPage();
+  fireEvent.drop(
+    await dropZone(),
+    dragged([1, 2, 3, 4].map((n) => new File(["a"], `${n}.mp3`))),
+  );
+  expect(
+    await screen.findByText("一度に処理できる音声は 3 件までです。"),
+  ).toBeInTheDocument();
+  expect(uploadFile).not.toHaveBeenCalled();
+});
+
+it("highlights the drop zone until the files leave it", async () => {
+  renderPage();
+  const zone = await dropZone();
+  const child = within(zone).getByRole("button", { name: "端末から追加" });
+  fireEvent.dragEnter(zone, { dataTransfer: { types: ["text/plain"], files: [] } });
+  expect(zone).not.toHaveClass("batch-dropzone-active");
+
+  fireEvent.dragEnter(zone, dragged([]));
+  fireEvent.dragEnter(child, dragged([]));
+  fireEvent.dragLeave(zone, dragged([]));
+  expect(zone).toHaveClass("batch-dropzone-active");
+  expect(within(zone).getByRole("status")).toHaveTextContent("ドロップして音声を追加");
+  fireEvent.dragLeave(child, dragged([]));
+  expect(zone).not.toHaveClass("batch-dropzone-active");
+});
+
+it("keeps the page open when files are dropped outside the zone", async () => {
+  renderPage();
+  await dropZone();
+  // false は、ブラウザーがファイルを開く既定の動作を止めたことを表す。
+  expect(fireEvent.drop(document.body, dragged([new File(["a"], "一.mp3")]))).toBe(
+    false,
+  );
+  expect(uploadFile).not.toHaveBeenCalled();
+});
