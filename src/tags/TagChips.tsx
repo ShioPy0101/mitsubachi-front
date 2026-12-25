@@ -18,8 +18,9 @@ export function TagChips({
   if (!tags?.length) return null;
   const hidden = tags.slice(max);
   return (
-    // 一覧の行は全体が「開く」ボタンとドラッグの対象なので、タグの操作を行に渡さない。
-    <span className="tag-chips" data-no-drag>
+    // 一覧の行は全体が「開く」ボタンとドラッグの対象。行に渡さないのはタグのボタンだけにする。
+    // この要素は行の幅いっぱいに広がるので、ここに data-no-drag を付けると、タグの右の余白まで反応しなくなる。
+    <span className="tag-chips">
       {tags.slice(0, max).map((tag) => (
         <button
           key={tag.id}
