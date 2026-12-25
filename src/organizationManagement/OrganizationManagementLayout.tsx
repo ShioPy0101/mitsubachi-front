@@ -10,20 +10,18 @@ import { organizationManagementPath } from "./paths";
 
 export function OrganizationManagementLayout() {
   const { user } = useAuth();
-  const { organizationId: target } = useParams();
-  const organizationId = Number(target);
-  const validTarget = Number.isSafeInteger(organizationId) && organizationId > 0;
-  const allowedHere = canManageOrganization(
-    user,
-    validTarget ? organizationId : undefined,
-  );
+  const organizationId = Number(useParams().organizationId);
+  const allowedHere =
+    Number.isSafeInteger(organizationId) &&
+    organizationId > 0 &&
+    canManageOrganization(user, organizationId);
   const organization = useQuery({
     queryKey: organizationManagementKeys.organization(user?.id ?? 0, organizationId),
     queryFn: ({ signal }) => fetchManagedOrganization(organizationId, signal),
-    enabled: !!user && validTarget && allowedHere,
+    enabled: !!user && allowedHere,
   });
 
-  if ((target !== undefined && !validTarget) || !allowedHere) {
+  if (!allowedHere) {
     return <Navigate to="/403" replace />;
   }
 
@@ -44,44 +42,38 @@ export function OrganizationManagementLayout() {
       </header>
       <div className="admin-page">
         <main className="admin-main">
-          {validTarget ? (
-            <QueryState query={organization}>
-              {(data) => (
-                <>
-                  <nav className="admin-breadcrumbs" aria-label="パンくず">
-                    {canUseSystemAdmin(user) ? (
-                      <Link to="/system-admin/organizations">組織一覧</Link>
-                    ) : (
-                      <Link to="/">共有ドライブ</Link>
-                    )}
-                    <span aria-hidden="true">/</span>
-                    <span>{data.name}</span>
-                  </nav>
-                  <nav className="admin-tabs" aria-label="組織管理メニュー">
-                    <NavLink to={organizationManagementPath(data.id)} end>
-                      組織情報
-                    </NavLink>
-                    <NavLink to={`${organizationManagementPath(data.id)}/members`}>
-                      メンバー一覧
-                    </NavLink>
-                    <NavLink
-                      to={`${organizationManagementPath(data.id)}/operation-logs`}
-                    >
-                      操作履歴
-                    </NavLink>
-                    <NavLink
-                      to={`${organizationManagementPath(data.id)}/file-access-logs`}
-                    >
-                      ファイルアクセス履歴
-                    </NavLink>
-                  </nav>
-                  <Outlet key={data.id} context={{ organization: data }} />
-                </>
-              )}
-            </QueryState>
-          ) : (
-            <Outlet />
-          )}
+          <QueryState query={organization}>
+            {(data) => (
+              <>
+                <nav className="admin-breadcrumbs" aria-label="パンくず">
+                  {canUseSystemAdmin(user) ? (
+                    <Link to="/system-admin/organizations">組織一覧</Link>
+                  ) : (
+                    <Link to="/">共有ドライブ</Link>
+                  )}
+                  <span aria-hidden="true">/</span>
+                  <span>{data.name}</span>
+                </nav>
+                <nav className="admin-tabs" aria-label="組織管理メニュー">
+                  <NavLink to={organizationManagementPath(data.id)} end>
+                    組織情報
+                  </NavLink>
+                  <NavLink to={`${organizationManagementPath(data.id)}/members`}>
+                    メンバー一覧
+                  </NavLink>
+                  <NavLink to={`${organizationManagementPath(data.id)}/operation-logs`}>
+                    操作履歴
+                  </NavLink>
+                  <NavLink
+                    to={`${organizationManagementPath(data.id)}/file-access-logs`}
+                  >
+                    ファイルアクセス履歴
+                  </NavLink>
+                </nav>
+                <Outlet key={data.id} context={{ organization: data }} />
+              </>
+            )}
+          </QueryState>
         </main>
       </div>
     </div>
