@@ -34,6 +34,7 @@ import {
   useSubmissions,
 } from "./SubmissionHistory";
 import { useBatchSources, type BatchSource } from "./useBatchSources";
+import { useFileDrop } from "./useFileDrop";
 import "./batchProcessing.css";
 
 export function BatchProcessingPage() {
@@ -223,43 +224,60 @@ function BatchForm({
                   ? "処理内容で、素材の分割か内容の解析を選んでください。"
                   : undefined;
 
+  const addDeviceFiles = (files: File[]) => {
+    if (files.length) batch.addFiles(files, folder?.id ?? null);
+  };
+  const drop = useFileDrop(addDeviceFiles, start.isPending);
+
   return (
     <div className="batch-form">
       <section aria-labelledby="batch-sources-title">
         <h2 id="batch-sources-title">1. 音声を選ぶ</h2>
-        <div className="action-row">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={start.isPending}
-            onClick={() => fileInput.current?.click()}
-          >
-            <UploadCloud size={16} aria-hidden="true" />
-            端末から追加
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={start.isPending}
-            onClick={() => setPicker("audio")}
-          >
-            <FolderOpen size={16} aria-hidden="true" />
-            ドライブから選ぶ
-          </Button>
-          <input
-            ref={fileInput}
-            className="visually-hidden"
-            type="file"
-            multiple
-            tabIndex={-1}
-            aria-label="一括処理する音声ファイル"
-            accept={audioFileAccept}
-            onChange={(event) => {
-              const files = Array.from(event.currentTarget.files ?? []);
-              event.currentTarget.value = "";
-              if (files.length) batch.addFiles(files, folder?.id ?? null);
-            }}
-          />
+        <div
+          className={`batch-dropzone${drop.active ? " batch-dropzone-active" : ""}`}
+          role="group"
+          aria-label="音声の追加"
+          {...drop.handlers}
+        >
+          <p role="status">
+            {drop.active
+              ? "ドロップして音声を追加"
+              : "ここに音声ファイルをドラッグ＆ドロップ（複数可）"}
+          </p>
+          <div className="action-row">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={start.isPending}
+              onClick={() => fileInput.current?.click()}
+            >
+              <UploadCloud size={16} aria-hidden="true" />
+              端末から追加
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={start.isPending}
+              onClick={() => setPicker("audio")}
+            >
+              <FolderOpen size={16} aria-hidden="true" />
+              ドライブから選ぶ
+            </Button>
+            <input
+              ref={fileInput}
+              className="visually-hidden"
+              type="file"
+              multiple
+              tabIndex={-1}
+              aria-label="一括処理する音声ファイル"
+              accept={audioFileAccept}
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = "";
+                addDeviceFiles(files);
+              }}
+            />
+          </div>
         </div>
         <p className="field-hint">
           MP3・WAV・FLACを {maxSources} 件まで選べます。端末の音声は追加した時点で「
