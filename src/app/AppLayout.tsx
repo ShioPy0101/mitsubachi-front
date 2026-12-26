@@ -25,6 +25,7 @@ import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
 import { canManageOrganization, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
+import { BrandMark } from "../components/BrandMark";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
 import { selectedOrganizationIdFor } from "../drive/organizationSelection";
@@ -134,9 +135,7 @@ export function AppLayout() {
           <Menu size={20} aria-hidden="true" />
         </IconButton>
         <div className="app-brand">
-          <span className="brand-mark" aria-hidden="true">
-            M
-          </span>
+          <BrandMark />
           <span className="brand-name">Mitsubachi Drive</span>
         </div>
         <div className="header-user">

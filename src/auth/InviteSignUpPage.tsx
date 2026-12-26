@@ -3,6 +3,7 @@ import { useContext, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 
 import type { OrganizationInvitation } from "../api/schemas";
+import { BrandMark } from "../components/BrandMark";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingIndicator } from "../components/LoadingIndicator";
 import { fetchOrganizationInvitation } from "../organizationInvitations/api";
@@ -110,9 +111,7 @@ function InviteSignUpForms({
   return (
     <main className="auth-page">
       <section className="auth-panel" aria-labelledby="auth-title">
-        <div className="brand-mark" aria-hidden="true">
-          M
-        </div>
+        <BrandMark />
         <h1 id="auth-title">新規登録</h1>
         {/* LP と同じ言葉で案内する。組織と管理者の仕組みは、登録する人には説明しない。 */}
         {selfService ? <p>登録すると、自分専用のドライブを利用できます。</p> : null}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 
 import { ApiError } from "../api/errors";
+import { BrandMark } from "../components/BrandMark";
 import { FieldError } from "../components/FieldError";
 import { isUnusableInvitation } from "./authForm";
 import { AuthMethodForms } from "./AuthMethodForms";
@@ -54,9 +55,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
   return (
     <main className="auth-page">
       <section className="auth-panel" aria-labelledby="auth-title">
-        <div className="brand-mark" aria-hidden="true">
-          M
-        </div>
+        <BrandMark />
         <h1 id="auth-title">{mode === "login" ? "ログイン" : "招待コードで登録"}</h1>
         {returnPath ? (
           <p>

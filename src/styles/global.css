@@ -201,15 +201,9 @@ a {
 }
 
 .brand-mark {
-  display: inline-grid;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: auto;
   flex: 0 0 auto;
-  place-items: center;
-  color: var(--color-surface);
-  background: var(--color-primary);
-  border-radius: var(--radius-sm);
-  font-weight: 700;
 }
 
 .color-mode-toggle[aria-pressed="true"] {
@@ -667,11 +661,6 @@ a {
 
 :root[data-color-mode="dark"] .toolbar .button-primary:hover {
   background: var(--color-surface-hover);
-}
-
-:root[data-color-mode="dark"] .brand-mark {
-  color: var(--color-text-primary);
-  background: var(--color-surface-subtle);
 }
 
 .file-list {
