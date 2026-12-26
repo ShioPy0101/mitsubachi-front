@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/errors";
@@ -8,12 +9,12 @@ import { fetchOrganizationInvitation } from "../organizationInvitations/api";
 import { AuthContext, type AuthContextValue } from "./AuthContext";
 import { LoginPage } from "./LoginPage";
 import { checkRegistrationInvitation, registerByInvite } from "./api";
-import { fetchXTwitterAvailability, startXTwitterAuthentication } from "./xTwitterApi";
+import { fetchDiscordAvailability, startDiscordAuthentication } from "./discordApi";
 
-vi.mock("./xTwitterApi", async (original) => ({
-  ...(await original<typeof import("./xTwitterApi")>()),
-  fetchXTwitterAvailability: vi.fn(),
-  startXTwitterAuthentication: vi.fn(),
+vi.mock("./discordApi", async (original) => ({
+  ...(await original<typeof import("./discordApi")>()),
+  fetchDiscordAvailability: vi.fn(),
+  startDiscordAuthentication: vi.fn(),
 }));
 
 vi.mock("./api", async (original) => ({
@@ -58,8 +59,8 @@ describe("authentication routes", () => {
   beforeEach(() => {
     vi.mocked(checkRegistrationInvitation).mockReset();
     vi.mocked(registerByInvite).mockReset();
-    vi.mocked(fetchXTwitterAvailability).mockReset().mockResolvedValue(true);
-    vi.mocked(startXTwitterAuthentication).mockReset();
+    vi.mocked(fetchDiscordAvailability).mockReset().mockResolvedValue(true);
+    vi.mocked(startDiscordAuthentication).mockReset();
     vi.mocked(fetchOrganizationInvitation)
       .mockReset()
       .mockRejectedValue(new Error("招待が見つかりません"));
@@ -75,19 +76,20 @@ describe("authentication routes", () => {
     expires_at: "2026-12-30T00:00:00Z",
   });
 
-  it("sends a signed-in user of a reservation URL to the confirmation", async () => {
-    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
-    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
-      invitationOf("tenant_creation"),
-    );
-    const router = renderAuth("/sign-up?invite=a%2Bb", "authenticated");
-    expect(await screen.findByText("確認画面")).toBeVisible();
-    expect(router.state.location.pathname).toBe("/organization-invitations/a%2Bb");
-  });
+  it.each(["membership", "tenant_creation"] as const)(
+    "sends a signed-in user of a %s URL to the confirmation",
+    async (kind) => {
+      vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+      vi.mocked(fetchOrganizationInvitation).mockResolvedValue(invitationOf(kind));
+      const router = renderAuth("/sign-up?invite=a%2Bb", "authenticated");
+      expect(await screen.findByText("確認画面")).toBeVisible();
+      expect(router.state.location.pathname).toBe("/organization-invitations/a%2Bb");
+    },
+  );
 
-  const pick = async (name: "メールアドレス" | "X") =>
+  const pick = async (name: "メールアドレス" | "Discord") =>
     fireEvent.click(await screen.findByRole("radio", { name }));
-  const selfServiceLink = (registration_method?: "any" | "email" | "x_twitter") => {
+  const selfServiceLink = (registration_method?: "any" | "email" | "discord") => {
     vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
     vi.mocked(fetchOrganizationInvitation).mockResolvedValue({
       ...invitationOf("self_service_signup"),
@@ -95,39 +97,39 @@ describe("authentication routes", () => {
     });
   };
 
-  it("keeps the email login ready and switches to X without the email field", async () => {
-    vi.mocked(startXTwitterAuthentication).mockRejectedValue(
-      new Error("Xによる認証は利用できません"),
+  it("keeps the email login ready and switches to Discord without the email field", async () => {
+    vi.mocked(startDiscordAuthentication).mockRejectedValue(
+      new Error("Discordによる認証は利用できません"),
     );
     renderAuth("/sign-in");
     expect(screen.getByLabelText("メールアドレス")).toBeVisible();
-    await pick("X");
+    await pick("Discord");
     expect(
       screen.queryByRole("textbox", { name: "メールアドレス" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Xでログイン" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discordでログイン" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Xによる認証は利用できません",
+      "Discordによる認証は利用できません",
     );
-    expect(startXTwitterAuthentication).toHaveBeenCalledWith(undefined);
+    expect(startDiscordAuthentication).toHaveBeenCalledWith(undefined);
   });
 
   it.each([
     ["not configured", () => Promise.resolve(false)],
     ["not reachable", () => Promise.reject(new Error("offline"))],
-  ])("shows only the email login while X is %s", async (_label, availability) => {
-    vi.mocked(fetchXTwitterAvailability).mockImplementation(availability);
+  ])("shows only the email login while Discord is %s", async (_label, availability) => {
+    vi.mocked(fetchDiscordAvailability).mockImplementation(availability);
     renderAuth("/sign-in");
-    await waitFor(() => expect(fetchXTwitterAvailability).toHaveBeenCalled());
+    await waitFor(() => expect(fetchDiscordAvailability).toHaveBeenCalled());
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "メールを送信" })).toBeEnabled();
   });
 
   it("asks how to register first, and explains the drive instead of organizations", async () => {
     selfServiceLink("any");
-    vi.mocked(startXTwitterAuthentication).mockRejectedValue(new Error("停止中"));
+    vi.mocked(startDiscordAuthentication).mockRejectedValue(new Error("停止中"));
     const { container } = renderAuthPage("/sign-up?invite=a%2Bb");
-    await screen.findByRole("radio", { name: "X" });
+    await screen.findByRole("radio", { name: "Discord" });
     expect(screen.getByLabelText("招待コード")).toHaveValue("a+b");
     expect(screen.queryByLabelText("表示名")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /送信|登録/ })).not.toBeInTheDocument();
@@ -141,27 +143,27 @@ describe("authentication routes", () => {
     ).toBeVisible();
     expect(screen.getByLabelText("表示名")).toBeVisible();
 
-    await pick("X");
+    await pick("Discord");
     expect(screen.getByText("メールアドレスの入力は不要です。")).toBeVisible();
     expect(screen.queryByLabelText("表示名")).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent(/組織|管理者/);
-    fireEvent.click(screen.getByRole("button", { name: "Xで登録" }));
-    await waitFor(() =>
-      expect(startXTwitterAuthentication).toHaveBeenCalledWith("a+b"),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Discordで登録" }));
+    await waitFor(() => expect(startDiscordAuthentication).toHaveBeenCalledWith("a+b"));
   });
 
-  it("shows only X for an X-only link", async () => {
-    selfServiceLink("x_twitter");
+  it("shows only Discord for a Discord-only link", async () => {
+    selfServiceLink("discord");
     renderAuth("/sign-up?invite=a%2Bb");
-    expect(await screen.findByRole("button", { name: "Xで登録" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Discordで登録" })).toBeVisible();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("メールアドレス")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("表示名")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /メール/ })).not.toBeInTheDocument();
   });
 
-  it("offers nothing for an X-only link while X is not configured", async () => {
-    vi.mocked(fetchXTwitterAvailability).mockResolvedValue(false);
-    selfServiceLink("x_twitter");
+  it("offers nothing for a Discord-only link while Discord is not configured", async () => {
+    vi.mocked(fetchDiscordAvailability).mockResolvedValue(false);
+    selfServiceLink("discord");
     renderAuth("/sign-up?invite=a%2Bb");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "現在、この招待リンクでは登録できません",
@@ -171,18 +173,20 @@ describe("authentication routes", () => {
 
   it.each([
     ["an email-only link", "email", true],
-    ["a link for both while X is not configured", "any", false],
+    ["a link for both while Discord is not configured", "any", false],
   ] as const)("shows only the email form for %s", async (_label, method, available) => {
-    vi.mocked(fetchXTwitterAvailability).mockResolvedValue(available);
+    vi.mocked(fetchDiscordAvailability).mockResolvedValue(available);
     selfServiceLink(method);
     renderAuth("/sign-up?invite=a%2Bb");
     expect(await screen.findByLabelText("メールアドレス")).toBeVisible();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Xで/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Discordで/ }),
+    ).not.toBeInTheDocument();
   });
 
   it.each(["membership", "tenant_creation"] as const)(
-    "does not offer X for a %s invitation",
+    "does not offer Discord for a %s invitation",
     async (kind) => {
       vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
       vi.mocked(fetchOrganizationInvitation).mockResolvedValue(invitationOf(kind));
@@ -194,22 +198,34 @@ describe("authentication routes", () => {
     },
   );
 
-  it("shows why a typed code cannot be used with X at the shared code field", async () => {
-    const message = "この招待コードでは、Xで登録できません";
-    vi.mocked(startXTwitterAuthentication).mockRejectedValue(
+  it("shows why a typed code cannot be used with Discord at the shared code field", async () => {
+    const message = "この招待コードでは、Discordで登録できません";
+    vi.mocked(startDiscordAuthentication).mockRejectedValue(
       new ApiError(401, message, [], "invalid_invitation"),
     );
     renderAuth("/sign-up");
-    await pick("X");
-    fireEvent.click(screen.getByRole("button", { name: "Xで登録" }));
+    await pick("Discord");
+    fireEvent.click(screen.getByRole("button", { name: "Discordで登録" }));
     expect(await screen.findByText("招待コードを入力してください。")).toBeVisible();
-    expect(startXTwitterAuthentication).not.toHaveBeenCalled();
+    expect(startDiscordAuthentication).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("textbox", { name: /招待コード/ }), {
       target: { value: "individual" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Xで登録" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discordで登録" }));
     expect(await screen.findByText(message)).toBeVisible();
-    expect(startXTwitterAuthentication).toHaveBeenCalledWith("individual");
+    expect(startDiscordAuthentication).toHaveBeenCalledWith("individual");
+  });
+
+  it("submits only the chosen method when Enter is pressed in the shared code field", async () => {
+    vi.mocked(startDiscordAuthentication).mockRejectedValue(new Error("停止中"));
+    const user = userEvent.setup();
+    renderAuth("/sign-up");
+    await pick("Discord");
+    await user.type(screen.getByLabelText("招待コード"), "typed{Enter}");
+    await waitFor(() =>
+      expect(startDiscordAuthentication).toHaveBeenCalledWith("typed"),
+    );
+    expect(registerByInvite).not.toHaveBeenCalled();
   });
 
   it("does not let a signed-in user use a self-service link", async () => {
@@ -243,24 +259,26 @@ describe("authentication routes", () => {
     expect(registerByInvite).toHaveBeenCalledWith("new@example.com", "a+b", "");
   });
 
-  it("lets an existing user sign in from a reservation URL and return to it", async () => {
-    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
-    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
-      invitationOf("tenant_creation"),
-    );
-    renderAuth("/sign-up?invite=a%2Bb");
-    // 新規ユーザーには通常の登録と同じ入力だけを求める。
-    expect(screen.queryByLabelText(/組織名/)).toBeNull();
-    fireEvent.click(
-      await screen.findByRole("link", { name: "アカウントをお持ちの方はログイン" }),
-    );
-    expect(
-      await screen.findByText("ログイン後に招待確認画面へ戻ります。"),
-    ).toBeVisible();
-    expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(
-      "/organization-invitations/a%2Bb",
-    );
-  });
+  it.each(["membership", "tenant_creation"] as const)(
+    "lets an existing user sign in from a %s URL and return to it",
+    async (kind) => {
+      localStorage.removeItem("mitsubachi.auth.returnPath");
+      vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+      vi.mocked(fetchOrganizationInvitation).mockResolvedValue(invitationOf(kind));
+      renderAuth("/sign-up?invite=a%2Bb");
+      // 新規ユーザーには通常の登録と同じ入力だけを求める。
+      expect(screen.queryByLabelText(/組織名/)).toBeNull();
+      fireEvent.click(
+        await screen.findByRole("link", { name: "アカウントをお持ちの方はログイン" }),
+      );
+      expect(
+        await screen.findByText("ログイン後に招待確認画面へ戻ります。"),
+      ).toBeVisible();
+      expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(
+        "/organization-invitations/a%2Bb",
+      );
+    },
+  );
 
   it.each([
     ["/settings/user", "ログイン後にユーザー情報の画面へ戻ります。", "/settings/user"],
@@ -272,14 +290,6 @@ describe("authentication routes", () => {
     expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(saved);
   });
 
-  it("keeps the registration form for an ordinary invitation while signed in", async () => {
-    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
-    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
-      invitationOf("membership"),
-    );
-    renderAuth("/sign-up?invite=a%2Bb", "authenticated");
-    expect(await screen.findByRole("link", { name: "ログインへ戻る" })).toBeVisible();
-  });
   it("opens registration directly", () => {
     renderAuth("/sign-up");
     expect(screen.getByRole("heading", { name: "招待コードで登録" })).toBeVisible();

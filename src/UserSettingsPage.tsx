@@ -1,9 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Mail, RotateCw, Save, UserRound, XCircle } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 
-import { ApiError } from "./api/errors";
 import type { CurrentUser } from "./api/schemas";
 import {
   authKeys,
@@ -11,6 +9,9 @@ import {
   requestEmailChange,
   updateCurrentUser,
 } from "./auth/api";
+import { DiscordAccountPanel } from "./auth/DiscordAccountPanel";
+import { needsReauthentication } from "./auth/needsReauthentication";
+import { ReauthenticationNotice } from "./auth/ReauthenticationNotice";
 import { useAuth } from "./auth/useAuth";
 import { Button } from "./components/Button";
 import { FieldError } from "./components/FieldError";
@@ -81,9 +82,7 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
   const emailError =
     emailMutation.error instanceof Error ? emailMutation.error.message : undefined;
   // ログインの手段が増える操作なので、サーバーは直前のログインを求める。
-  const needsLogin =
-    emailMutation.error instanceof ApiError &&
-    emailMutation.error.code === "reauthentication_required";
+  const needsLogin = needsReauthentication(emailMutation.error);
   const profileError =
     profileMutation.error instanceof Error ? profileMutation.error.message : undefined;
 
@@ -154,7 +153,7 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
               <p>
                 {user.email
                   ? "確認リンクを開くまで現在のメールアドレスは変わりません。"
-                  : "登録すると、Xに加えてメールでもログインできます。"}
+                  : "登録すると、Discordに加えてメールでもログインできます。"}
               </p>
             </div>
           </div>
@@ -164,12 +163,6 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
               <dt>現在のメールアドレス</dt>
               <dd>{user.email ?? "未登録"}</dd>
             </div>
-            {user.x_twitter_username ? (
-              <div>
-                <dt>Xのアカウント</dt>
-                <dd>@{user.x_twitter_username}</dd>
-              </div>
-            ) : null}
             {pendingEmail ? (
               <div>
                 <dt>変更予定のメールアドレス</dt>
@@ -182,18 +175,7 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
           </dl>
 
           {needsLogin ? (
-            <div className="notice-panel" role="alert">
-              <p>
-                メールアドレスを登録・変更するには、もう一度ログインしてください。ログインすると、この画面に戻ります。
-              </p>
-              <Link
-                className="button button-secondary"
-                to="/sign-in"
-                state={{ from: { pathname: "/settings/user" } }}
-              >
-                ログインする
-              </Link>
-            </div>
+            <ReauthenticationNotice action="メールアドレスを登録・変更する" />
           ) : null}
 
           {pendingEmail ? (
@@ -247,6 +229,8 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
             </div>
           </form>
         </section>
+
+        <DiscordAccountPanel user={user} />
       </div>
     </section>
   );

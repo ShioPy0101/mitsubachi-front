@@ -1,0 +1,109 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link2, Unlink } from "lucide-react";
+import { useState } from "react";
+
+import type { CurrentUser } from "../api/schemas";
+import { Button } from "../components/Button";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { useToast } from "../components/ToastProvider";
+import { authKeys } from "./api";
+import { DiscordButton } from "./DiscordButton";
+import { startDiscordLinking, unlinkDiscord } from "./discordApi";
+import { needsReauthentication } from "./needsReauthentication";
+import { ReauthenticationNotice } from "./ReauthenticationNotice";
+import { useDiscordAvailability, useDiscordRedirect } from "./useDiscord";
+
+/** ユーザー情報の画面で、Discord アカウントを連携・解除する。 */
+export function DiscordAccountPanel({ user }: { user: CurrentUser }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const available = useDiscordAvailability();
+  const [confirming, setConfirming] = useState(false);
+  const link = useDiscordRedirect(startDiscordLinking);
+  const unlink = useMutation({
+    mutationFn: unlinkDiscord,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: authKeys.me });
+      toast.show({ tone: "success", message: "Discordの連携を解除しました。" });
+    },
+    onSettled: () => setConfirming(false),
+  });
+  const username = user.discord_username;
+  const error = link.error ?? unlink.error;
+
+  // 使えない環境では、連携していない人に見せるものが無い。連携済みの人には、解除できるように出す。
+  if (!username && !available) return null;
+
+  return (
+    <section className="settings-panel" aria-labelledby="discord-title">
+      <div className="settings-panel-header">
+        <Link2 size={20} aria-hidden="true" />
+        <div>
+          <h2 id="discord-title">Discord連携</h2>
+          <p>
+            {username
+              ? "Discordでログインできます。"
+              : "連携すると、メールに加えてDiscordでもログインできます。"}
+          </p>
+        </div>
+      </div>
+
+      {username ? (
+        <dl className="settings-detail-list">
+          <div>
+            <dt>連携中のアカウント</dt>
+            <dd>@{username}</dd>
+          </div>
+        </dl>
+      ) : null}
+
+      {needsReauthentication(error) ? (
+        <ReauthenticationNotice action="Discordの連携を変更する" />
+      ) : error ? (
+        <p className="field-error" role="alert">
+          {error.message}
+        </p>
+      ) : null}
+
+      {username && !user.email ? (
+        <p className="field-hint">
+          ほかにログインする方法がないため、連携を解除できません。解除するには、先にメールアドレスを登録してください。
+        </p>
+      ) : null}
+
+      <div className="settings-actions">
+        {username ? (
+          <Button
+            type="button"
+            variant="secondary"
+            // 画面で押せなくするだけでなく、サーバーも最後のログイン手段の解除を断る。
+            disabled={!user.email}
+            onClick={() => setConfirming(true)}
+          >
+            <Unlink size={16} aria-hidden="true" />
+            連携を解除
+          </Button>
+        ) : (
+          <DiscordButton
+            type="button"
+            loading={link.isPending || link.isSuccess}
+            onClick={() => link.mutate()}
+          >
+            Discordと連携
+          </DiscordButton>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirming}
+        title="Discordの連携を解除"
+        message="解除すると、Discordではログインできなくなります。登録済みのメールアドレスでは、これまでどおりログインできます。"
+        confirmLabel="解除する"
+        danger
+        loading={unlink.isPending}
+        onConfirm={() => unlink.mutate()}
+        onClose={() => setConfirming(false)}
+      />
+    </section>
+  );
+}

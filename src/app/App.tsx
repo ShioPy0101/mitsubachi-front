@@ -14,7 +14,7 @@ import { LoginPage } from "../auth/LoginPage";
 import { RequireAuth } from "../auth/RequireAuth";
 import { VerifyPage } from "../auth/VerifyPage";
 import { useAuth } from "../auth/useAuth";
-import { XTwitterCallbackPage } from "../auth/XTwitterCallbackPage";
+import { DiscordCallbackPage } from "../auth/DiscordCallbackPage";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ToastProvider } from "../components/ToastProvider";
 import { selectedOrganizationIdFor } from "../drive/organizationSelection";
@@ -42,7 +42,7 @@ const router = createBrowserRouter([
   { path: "/login", element: <LegacyLoginRoute /> },
   { path: "/privacy", element: <PrivacyPolicyPage /> },
   { path: "/auth/verify", element: <VerifyPage /> },
-  { path: "/auth/x_twitter/callback", element: <XTwitterCallbackPage /> },
+  { path: "/auth/discord/callback", element: <DiscordCallbackPage /> },
   { path: "/settings/email-change/verify", element: <EmailChangeVerifyPage /> },
   { path: "/share/:token", element: <PublicSharePage /> },
   {

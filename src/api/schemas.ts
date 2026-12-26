@@ -20,7 +20,7 @@ export const organizationInvitationSchema = z.object({
     .enum(["membership", "tenant_creation", "self_service_signup"])
     .default("membership"),
   // self_service_signup だけ。登録に使える認証方式。
-  registration_method: z.enum(["any", "email", "x_twitter"]).optional(),
+  registration_method: z.enum(["any", "email", "discord"]).optional(),
   organization: z.object({ id: z.number().nullable(), name: z.string().nullable() }),
   invited_by: z
     .object({
@@ -40,9 +40,9 @@ export const organizationInvitationSchema = z.object({
 
 const userFields = z.object({
   id: z.number(),
-  // null は、X で登録してメールアドレスをまだ登録していない利用者。
+  // null は、Discord で登録してメールアドレスをまだ登録していない利用者。
   email: z.string().nullable(),
-  x_twitter_username: z.string().nullable().optional(),
+  discord_username: z.string().nullable().optional(),
   pending_email: z.string().nullable().optional(),
   name: z.string().nullable().optional(),
   display_name: z.string().nullable().optional(),

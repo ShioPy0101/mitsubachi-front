@@ -13,7 +13,7 @@ const signupLinkSchema = z.object({
   ai_usage_policy: z.object({ id: z.number(), name: z.string() }),
   audio_only_uploads: z.boolean(),
   // 新規登録に使える認証方式。この設定より前の API は返さず、どちらでも登録できる。
-  registration_method: z.enum(["any", "email", "x_twitter"]).default("any"),
+  registration_method: z.enum(["any", "email", "discord"]).default("any"),
   // exhausted（残り0回）は回数を足すと再開する。revoked（無効化）は元に戻せない。
   status: z.enum(["active", "exhausted", "expired", "revoked"]),
   // null は無制限。
@@ -34,7 +34,7 @@ const createdOrganizationSchema = z.object({
   registrant: z.object({
     id: z.number(),
     email: z.string().nullable(),
-    x_twitter_username: z.string().nullable().optional(),
+    discord_username: z.string().nullable().optional(),
     display_name: z.string(),
   }),
 });
@@ -47,9 +47,9 @@ export const signupLinkStatuses: Record<SignupLink["status"], string> = {
 };
 
 export const registrationMethods: Record<SignupLink["registration_method"], string> = {
-  any: "メールアドレス・X",
+  any: "メールアドレス・Discord",
   email: "メールアドレスのみ",
-  x_twitter: "Xのみ",
+  discord: "Discordのみ",
 };
 
 // サーバーの OrganizationSignupLink::MAXIMUM_USES と同じ。

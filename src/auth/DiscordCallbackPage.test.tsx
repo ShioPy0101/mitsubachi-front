@@ -4,7 +4,8 @@ import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { XTwitterCallbackPage } from "./XTwitterCallbackPage";
+import { AuthContext, type AuthContextValue } from "./AuthContext";
+import { DiscordCallbackPage } from "./DiscordCallbackPage";
 
 let callback: Response;
 let bodies: unknown[];
@@ -15,7 +16,7 @@ beforeEach(() => {
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : input.toString();
-      if (url.endsWith("/auth/x_twitter/callback")) {
+      if (url.endsWith("/auth/discord/callback")) {
         bodies.push(JSON.parse(init?.body as string));
         return Promise.resolve(callback);
       }
@@ -23,7 +24,7 @@ beforeEach(() => {
         return Promise.resolve(json({ csrf_token: "csrf" }));
       return Promise.resolve(
         json({
-          data: { id: 1, email: null, x_twitter_username: "maru", role: "member" },
+          data: { id: 1, email: null, discord_username: "maru", role: "member" },
         }),
       );
     }),
@@ -47,11 +48,8 @@ it("ログインでは、招待を確認していた画面へ戻る", async () =
 
 it("断られた理由を示す", async () => {
   const message =
-    "このXアカウントは登録されていません。招待リンクから新規登録してください";
-  callback = json(
-    { error: { code: "x_twitter_account_not_registered", message } },
-    401,
-  );
+    "このDiscordアカウントは登録されていません。招待リンクから新規登録してください";
+  callback = json({ error: { code: "discord_account_not_registered", message } }, 401);
   renderAt("?code=c&state=s");
   expect(await screen.findByRole("alert")).toHaveTextContent(message);
   expect(screen.getByRole("link", { name: "ログイン画面へ" })).toHaveAttribute(
@@ -62,23 +60,45 @@ it("断られた理由を示す", async () => {
 
 it("認可画面で断って戻ったときは、サーバーへ送らない", () => {
   renderAt("?error=access_denied&state=s");
-  expect(screen.getByRole("alert")).toHaveTextContent("Xでの認証は完了していません");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Discordでの認証は完了していません",
+  );
   expect(bodies).toEqual([]);
 });
 
-function renderAt(query: string) {
+it("連携では、保存済みの戻り先を使わずに設定の画面へ戻る", async () => {
+  localStorage.setItem("mitsubachi.auth.returnPath", "/organization-invitations/a");
+  callback = json({ linked: true, created_organization: null });
+  renderAt("?code=c&state=s", "authenticated");
+  expect(await screen.findByText("ユーザー情報")).toBeVisible();
+});
+
+it("連携を断られたときは、ログイン画面ではなく設定の画面へ案内する", async () => {
+  callback = json({ error: { code: "discord_account_taken", message: "使用中" } }, 409);
+  renderAt("?code=c&state=s", "authenticated");
+  expect(await screen.findByRole("alert")).toHaveTextContent("使用中");
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/user");
+});
+
+function renderAt(
+  query: string,
+  status: AuthContextValue["status"] = "unauthenticated",
+) {
   render(
     <StrictMode>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <MemoryRouter initialEntries={[`/auth/x_twitter/callback${query}`]}>
-          <Routes>
-            <Route path="/auth/x_twitter/callback" element={<XTwitterCallbackPage />} />
-            <Route path="/organizations/30/drive" element={<p>作成した組織</p>} />
-            <Route path="/organization-invitations/a" element={<p>招待の確認</p>} />
-          </Routes>
-        </MemoryRouter>
+        <AuthContext.Provider value={{ status } as AuthContextValue}>
+          <MemoryRouter initialEntries={[`/auth/discord/callback${query}`]}>
+            <Routes>
+              <Route path="/auth/discord/callback" element={<DiscordCallbackPage />} />
+              <Route path="/organizations/30/drive" element={<p>作成した組織</p>} />
+              <Route path="/settings/user" element={<p>ユーザー情報</p>} />
+              <Route path="/organization-invitations/a" element={<p>招待の確認</p>} />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>
     </StrictMode>,
   );

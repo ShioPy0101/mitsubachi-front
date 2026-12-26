@@ -78,11 +78,11 @@ describe("OrganizationInvitationPage", () => {
     renderInvitation({
       auth: {
         ...auth,
-        user: { ...auth.user!, email: null, x_twitter_username: "maru" },
+        user: { ...auth.user!, email: null, discord_username: "maru" },
       },
     });
     expect(await screen.findByText("アカウントが一致しません")).toBeInTheDocument();
-    expect(screen.getAllByText(/X: @maru/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Discord: @maru/).length).toBeGreaterThan(0);
   });
 
   it("accepts invitation and opens success screen", async () => {
