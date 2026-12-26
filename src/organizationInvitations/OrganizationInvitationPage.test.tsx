@@ -45,6 +45,23 @@ describe("OrganizationInvitationPage", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/sign-in");
   });
 
+  it.each([
+    ["authenticated", "新規登録専用のリンクです"],
+    ["unauthenticated", "Sign-up page"],
+  ] as const)(
+    "keeps %s users of a self-service link from accepting",
+    async (status, text) => {
+      mocks.fetchOrganizationInvitation.mockResolvedValue({
+        ...invitation(),
+        kind: "self_service_signup",
+        expires_at: null,
+      });
+      renderInvitation({ auth: authValue({ status }) });
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    },
+  );
+
   it("shows account mismatch and blocks accept action", async () => {
     renderInvitation({
       auth: authValue({ email: "other@example.com" }),
@@ -184,6 +201,7 @@ function renderInvitation({
                 path="/organizations/:organizationId/drive"
                 element={<LocationProbe />}
               />
+              <Route path="/sign-up" element={<div>Sign-up page</div>} />
               <Route
                 path="/sign-in"
                 element={
