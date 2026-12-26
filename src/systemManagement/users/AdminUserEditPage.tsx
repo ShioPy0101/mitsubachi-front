@@ -63,7 +63,7 @@ function UserEditForm({
     role: "member" | "system_admin";
   }>({
     name: user.name ?? "",
-    email: user.email,
+    email: user.email ?? "",
     role:
       (user.system_admin ?? user.role === "system_admin") ? "system_admin" : "member",
   });

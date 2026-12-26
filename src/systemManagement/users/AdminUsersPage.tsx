@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
+import { contactLabel } from "../../auth/contactLabel";
 import { adminKeys, adminUiPath, fetchUsers } from "../api";
 import {
   AdminFrame,
@@ -74,8 +75,10 @@ export function AdminUsersPage() {
                 {data.data.map((user) => (
                   <tr key={user.id}>
                     <td className="admin-table-number">{user.id}</td>
-                    <td className="admin-table-primary">{user.email}</td>
-                    <td className="admin-table-primary">{user.name ?? "—"}</td>
+                    <td className="admin-table-primary">{contactLabel(user)}</td>
+                    <td className="admin-table-primary">
+                      {user.name ?? user.display_name ?? "—"}
+                    </td>
                     <td>
                       {(user.system_admin ?? user.role === "system_admin")
                         ? "システム管理者"

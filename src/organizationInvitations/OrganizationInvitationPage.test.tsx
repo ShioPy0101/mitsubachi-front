@@ -73,6 +73,18 @@ describe("OrganizationInvitationPage", () => {
     expect(mocks.acceptOrganizationInvitation).not.toHaveBeenCalled();
   });
 
+  it("does not let a user without an email accept an addressed invitation", async () => {
+    const auth = authValue({ email: "other@example.com" });
+    renderInvitation({
+      auth: {
+        ...auth,
+        user: { ...auth.user!, email: null, x_twitter_username: "maru" },
+      },
+    });
+    expect(await screen.findByText("アカウントが一致しません")).toBeInTheDocument();
+    expect(screen.getAllByText(/X: @maru/).length).toBeGreaterThan(0);
+  });
+
   it("accepts invitation and opens success screen", async () => {
     renderInvitation();
 

@@ -24,7 +24,7 @@ export function UserSettingsPage() {
 
   return (
     <UserSettingsForm
-      key={`${user.id}:${user.email}:${user.display_name ?? ""}:${user.pending_email ?? ""}`}
+      key={`${user.id}:${user.email ?? ""}:${user.display_name ?? ""}:${user.pending_email ?? ""}`}
       user={user}
     />
   );
@@ -145,15 +145,25 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
             <Mail size={20} aria-hidden="true" />
             <div>
               <h2 id="email-title">メールアドレス</h2>
-              <p>確認リンクを開くまで現在のメールアドレスは変わりません。</p>
+              <p>
+                {user.email
+                  ? "確認リンクを開くまで現在のメールアドレスは変わりません。"
+                  : "登録すると、Xに加えてメールでもログインできます。"}
+              </p>
             </div>
           </div>
 
           <dl className="settings-detail-list">
             <div>
               <dt>現在のメールアドレス</dt>
-              <dd>{user.email}</dd>
+              <dd>{user.email ?? "未登録"}</dd>
             </div>
+            {user.x_twitter_username ? (
+              <div>
+                <dt>Xのアカウント</dt>
+                <dd>@{user.x_twitter_username}</dd>
+              </div>
+            ) : null}
             {pendingEmail ? (
               <div>
                 <dt>変更予定のメールアドレス</dt>

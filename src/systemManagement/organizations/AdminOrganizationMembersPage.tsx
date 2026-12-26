@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { invalidateAudioPreferences } from "../../aiMaterials/audioPreferences";
 import { authKeys } from "../../auth/api";
+import { contactLabel } from "../../auth/contactLabel";
 import { Button } from "../../components/Button";
 import { useToast } from "../../components/ToastProvider";
 import { groupKeys } from "../../groupApi";
@@ -91,7 +92,7 @@ export function AdminOrganizationMembersPage() {
                               {member.display_name}
                             </Link>
                             <br />
-                            {member.email}
+                            {contactLabel(member)}
                           </td>
                           <td>{roleLabels[member.role]}</td>
                           <td>{statusLabels[member.status]}</td>

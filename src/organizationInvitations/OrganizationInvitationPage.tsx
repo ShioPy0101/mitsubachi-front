@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, LogOut, Mail, Users } from "lucide-react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { authKeys, logout } from "../auth/api";
+import { contactLabel } from "../auth/contactLabel";
 import { useAuth } from "../auth/useAuth";
 import { Button } from "../components/Button";
 import { ErrorState } from "../components/ErrorState";
@@ -58,9 +59,11 @@ export function OrganizationInvitationPage() {
   });
   const invitation = invitationQuery.data;
   const createsTenant = invitation?.kind === "tenant_creation";
+  // X で登録した利用者にはメールアドレスが無いので、宛先のある招待は使えない。
   const emailMismatch =
-    Boolean(invitation?.email && auth.user?.email) &&
-    invitation?.email?.toLowerCase() !== auth.user?.email.toLowerCase();
+    Boolean(invitation?.email && auth.user) &&
+    invitation?.email?.toLowerCase() !== auth.user?.email?.toLowerCase();
+  const currentAccount = auth.user ? contactLabel(auth.user) : undefined;
 
   if (!token) {
     return <Navigate to="/organizations/join" replace />;
@@ -141,11 +144,11 @@ export function OrganizationInvitationPage() {
         <div className="notice-panel danger">
           <AlertTriangle size={20} aria-hidden="true" />
           <p>
-            この招待は {invitation.email} 宛てです。現在は {auth.user?.email}
+            この招待は {invitation.email} 宛てです。現在は {currentAccount}
             でログインしています。
           </p>
         </div>
-        <InvitationDetails invitation={invitation} currentEmail={auth.user?.email} />
+        <InvitationDetails invitation={invitation} currentAccount={currentAccount} />
         <div className="action-row">
           <Button
             type="button"
@@ -177,7 +180,7 @@ export function OrganizationInvitationPage() {
 
   return (
     <InvitationShell title={createsTenant ? "組織の作成" : "組織への招待"}>
-      <InvitationDetails invitation={invitation} currentEmail={auth.user?.email} />
+      <InvitationDetails invitation={invitation} currentAccount={currentAccount} />
       {createsTenant ? (
         <p>
           「{invitation.organization.name}
@@ -258,10 +261,10 @@ function InvitationShell({
 
 function InvitationDetails({
   invitation,
-  currentEmail,
+  currentAccount,
 }: {
   invitation: Awaited<ReturnType<typeof fetchOrganizationInvitation>>;
-  currentEmail?: string;
+  currentAccount?: string;
 }) {
   return (
     <dl className="detail-list invitation-details">
@@ -291,7 +294,7 @@ function InvitationDetails({
         <dt>現在ログイン中のアカウント</dt>
         <dd>
           <Mail size={14} aria-hidden="true" />
-          {currentEmail ?? "未ログイン"}
+          {currentAccount ?? "未ログイン"}
         </dd>
       </div>
     </dl>
