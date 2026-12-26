@@ -18,6 +18,7 @@ import {
 import { NewUsersOnlyPage } from "../organizationInvitations/NewUsersOnlyPage";
 import { AuthContext } from "./AuthContext";
 import { checkRegistrationInvitation, login, registerByInvite } from "./api";
+import { XTwitterButton } from "./XTwitterButton";
 
 export const AUTH_RETURN_PATH_KEY = "mitsubachi.auth.returnPath";
 
@@ -241,6 +242,12 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
             </p>
           ) : null}
         </form>
+        {/* X での新規登録は、公開のセルフサービス型の招待リンクだけで受け付ける。 */}
+        {mode === "login" ? (
+          <XTwitterButton />
+        ) : selfService && urlInvite && inviteCheck.data ? (
+          <XTwitterButton inviteCode={urlInvite} />
+        ) : null}
         <Link
           to={mode === "login" ? "/sign-up" : "/sign-in"}
           state={
