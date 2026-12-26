@@ -2,6 +2,10 @@ const actionLabels: Record<string, string> = {
   "audit_log.index": "操作履歴を閲覧",
   "audit_log.show": "操作履歴の詳細を閲覧",
   "organization.created": "組織を作成",
+  "organization.signup_link_created": "セルフサービス招待リンクを発行",
+  "organization.signup_link_remaining_uses_changed":
+    "セルフサービス招待リンクの残り回数を変更",
+  "organization.signup_link_revoked": "セルフサービス招待リンクを無効化",
   "organization.settings_updated": "組織設定を更新",
   "organization.upload_policy_updated": "アップロードポリシーを更新",
   "organization.membership_created": "メンバーが参加",
@@ -64,6 +68,7 @@ const targetLabels: Record<string, string> = {
   Organization: "組織",
   DriveItem: "ファイル",
   OrganizationInvite: "招待コード",
+  OrganizationSignupLink: "セルフサービス招待リンク",
 };
 
 const outcomeLabels: Record<string, string> = {

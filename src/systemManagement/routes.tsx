@@ -20,6 +20,9 @@ import { AdminDriveItemsPage } from "./drive-items/AdminDriveItemsPage";
 import { OrganizationReservationDetailPage } from "./organization-reservations/OrganizationReservationDetailPage";
 import { OrganizationReservationNewPage } from "./organization-reservations/OrganizationReservationNewPage";
 import { OrganizationReservationsPage } from "./organization-reservations/OrganizationReservationsPage";
+import { OrganizationSignupLinkDetailPage } from "./organization-signup-links/OrganizationSignupLinkDetailPage";
+import { OrganizationSignupLinkNewPage } from "./organization-signup-links/OrganizationSignupLinkNewPage";
+import { OrganizationSignupLinksPage } from "./organization-signup-links/OrganizationSignupLinksPage";
 import { AdminOrganizationDetailPage } from "./organizations/AdminOrganizationDetailPage";
 import { AdminOrganizationMembersPage } from "./organizations/AdminOrganizationMembersPage";
 import { AdminOrganizationEditPage } from "./organizations/AdminOrganizationEditPage";
@@ -71,6 +74,18 @@ export const systemManagementRoute: RouteObject = {
         {
           path: "/system-admin/organization-reservations/:reservationId",
           element: <OrganizationReservationDetailPage />,
+        },
+        {
+          path: "/system-admin/organization-signup-links",
+          element: <OrganizationSignupLinksPage />,
+        },
+        {
+          path: "/system-admin/organization-signup-links/new",
+          element: <OrganizationSignupLinkNewPage />,
+        },
+        {
+          path: "/system-admin/organization-signup-links/:signupLinkId",
+          element: <OrganizationSignupLinkDetailPage />,
         },
         {
           path: "/system-admin/organizations/new",
