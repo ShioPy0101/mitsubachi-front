@@ -21,6 +21,7 @@ import {
   fetchSignupLink,
   fetchSignupLinkOrganizations,
   formatRemainingUses,
+  registrationMethods,
   revokeSignupLink,
   signupLinkKeys,
   signupLinkStatuses,
@@ -59,6 +60,10 @@ export function OrganizationSignupLinkDetailPage() {
               {
                 label: "累計利用回数",
                 value: `${link.used_count.toLocaleString("ja-JP")}回`,
+              },
+              {
+                label: "登録方法",
+                value: registrationMethods[link.registration_method],
               },
               { label: "AI利用ポリシー", value: link.ai_usage_policy.name },
               {

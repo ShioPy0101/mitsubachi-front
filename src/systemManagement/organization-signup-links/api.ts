@@ -12,6 +12,8 @@ const signupLinkSchema = z.object({
   admin_name: z.string(),
   ai_usage_policy: z.object({ id: z.number(), name: z.string() }),
   audio_only_uploads: z.boolean(),
+  // 新規登録に使える認証方式。この設定より前の API は返さず、どちらでも登録できる。
+  registration_method: z.enum(["any", "email", "x_twitter"]).default("any"),
   // exhausted（残り0回）は回数を足すと再開する。revoked（無効化）は元に戻せない。
   status: z.enum(["active", "exhausted", "expired", "revoked"]),
   // null は無制限。
@@ -42,6 +44,12 @@ export const signupLinkStatuses: Record<SignupLink["status"], string> = {
   exhausted: "残り0回（停止中）",
   expired: "期限切れ",
   revoked: "無効",
+};
+
+export const registrationMethods: Record<SignupLink["registration_method"], string> = {
+  any: "メールアドレス・X",
+  email: "メールアドレスのみ",
+  x_twitter: "Xのみ",
 };
 
 // サーバーの OrganizationSignupLink::MAXIMUM_USES と同じ。
@@ -80,6 +88,7 @@ export async function createSignupLink(input: {
   admin_name: string;
   ai_usage_policy_id: number;
   audio_only_uploads: boolean;
+  registration_method: SignupLink["registration_method"];
   remaining_uses: number | null;
   expires_at?: string;
 }) {

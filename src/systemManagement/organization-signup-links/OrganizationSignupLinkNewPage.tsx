@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import { useXTwitterAvailability } from "../../auth/useXTwitter";
 import { Button } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { useToast } from "../../components/ToastProvider";
@@ -12,7 +13,12 @@ import {
   type Policy,
 } from "../ai-usage-policies/api";
 import { AdminFrame, QueryState, errorMessage } from "../components/AdminScaffold";
-import { createSignupLink, signupLinkKeys } from "./api";
+import {
+  createSignupLink,
+  registrationMethods,
+  signupLinkKeys,
+  type SignupLink,
+} from "./api";
 import { RemainingUsesFields, remainingUsesInput } from "./RemainingUsesFields";
 
 export function OrganizationSignupLinkNewPage() {
@@ -43,6 +49,9 @@ function SignupLinkForm({ policies }: { policies: Policy[] }) {
   const [policyId, setPolicyId] = useState(
     (policies.find(({ default_policy }) => default_policy) ?? policies[0])?.id,
   );
+  const [registrationMethod, setRegistrationMethod] =
+    useState<SignupLink["registration_method"]>("any");
+  const xTwitterAvailable = useXTwitterAvailability();
   const policy = policies.find(({ id }) => id === policyId);
   const create = useMutation({
     mutationFn: createSignupLink,
@@ -68,6 +77,7 @@ function SignupLinkForm({ policies }: { policies: Policy[] }) {
           admin_name: typeof name === "string" ? name.trim() : "",
           ai_usage_policy_id: policyId,
           audio_only_uploads: form.has("audio_only_uploads"),
+          registration_method: registrationMethod,
           remaining_uses: remainingUsesInput(event.currentTarget),
           ...(typeof expiresAt === "string" && expiresAt
             ? { expires_at: new Date(expiresAt).toISOString() }
@@ -102,6 +112,31 @@ function SignupLinkForm({ policies }: { policies: Policy[] }) {
       {policy && isUnlimited(policy) && (
         <p className="notice-panel" role="status">
           このポリシーには、AI利用量か保存容量の上限がありません。公開するリンクでは、上限のあるポリシーを選ぶことをおすすめします。
+        </p>
+      )}
+      <label className="field">
+        <span>登録方法</span>
+        <select
+          value={registrationMethod}
+          onChange={(event) =>
+            setRegistrationMethod(
+              event.target.value as SignupLink["registration_method"],
+            )
+          }
+        >
+          {Object.entries(registrationMethods).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <small className="field-hint">
+          新規登録だけを制限します。登録済みの利用者のログイン方法には影響しません。
+        </small>
+      </label>
+      {registrationMethod === "x_twitter" && xTwitterAvailable === false && (
+        <p className="notice-panel" role="status">
+          サーバーにXの認証情報が設定されていないため、設定するまでこのリンクからは登録できません。
         </p>
       )}
       <label className="checkbox-field">
