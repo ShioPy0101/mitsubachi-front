@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { useXTwitterAvailability } from "../../auth/useXTwitter";
+import { useDiscordAvailability } from "../../auth/useDiscord";
 import { Button } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { useToast } from "../../components/ToastProvider";
@@ -51,7 +51,7 @@ function SignupLinkForm({ policies }: { policies: Policy[] }) {
   );
   const [registrationMethod, setRegistrationMethod] =
     useState<SignupLink["registration_method"]>("any");
-  const xTwitterAvailable = useXTwitterAvailability();
+  const discordAvailable = useDiscordAvailability();
   const policy = policies.find(({ id }) => id === policyId);
   const create = useMutation({
     mutationFn: createSignupLink,
@@ -134,9 +134,9 @@ function SignupLinkForm({ policies }: { policies: Policy[] }) {
           新規登録だけを制限します。登録済みの利用者のログイン方法には影響しません。
         </small>
       </label>
-      {registrationMethod === "x_twitter" && xTwitterAvailable === false && (
+      {registrationMethod === "discord" && discordAvailable === false && (
         <p className="notice-panel" role="status">
-          サーバーにXの認証情報が設定されていないため、設定するまでこのリンクからは登録できません。
+          サーバーにDiscordの認証情報が設定されていないため、設定するまでこのリンクからは登録できません。
         </p>
       )}
       <label className="checkbox-field">

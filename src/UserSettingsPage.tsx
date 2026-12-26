@@ -154,7 +154,7 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
               <p>
                 {user.email
                   ? "確認リンクを開くまで現在のメールアドレスは変わりません。"
-                  : "登録すると、Xに加えてメールでもログインできます。"}
+                  : "登録すると、Discordに加えてメールでもログインできます。"}
               </p>
             </div>
           </div>
@@ -164,10 +164,10 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
               <dt>現在のメールアドレス</dt>
               <dd>{user.email ?? "未登録"}</dd>
             </div>
-            {user.x_twitter_username ? (
+            {user.discord_username ? (
               <div>
-                <dt>Xのアカウント</dt>
-                <dd>@{user.x_twitter_username}</dd>
+                <dt>Discordのアカウント</dt>
+                <dd>@{user.discord_username}</dd>
               </div>
             ) : null}
             {pendingEmail ? (

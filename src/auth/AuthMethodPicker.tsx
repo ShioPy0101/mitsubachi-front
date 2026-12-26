@@ -1,8 +1,8 @@
-export type AuthMethod = "email" | "x_twitter";
+export type AuthMethod = "email" | "discord";
 
 const labels: Record<AuthMethod, string> = {
   email: "メールアドレス",
-  x_twitter: "X",
+  discord: "Discord",
 };
 
 /** 認証方式を選ぶ。選べる方式が1つだけのときは、呼び出し側で出さない。 */

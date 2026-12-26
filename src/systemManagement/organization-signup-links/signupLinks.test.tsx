@@ -21,7 +21,7 @@ const active = {
   admin_name: "ポートフォリオ",
   ai_usage_policy: { id: 2, name: "試用" },
   audio_only_uploads: true,
-  registration_method: "x_twitter",
+  registration_method: "discord",
   status: "active",
   remaining_uses: 5 as number | null,
   used_count: 12,
@@ -68,7 +68,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (url, init) => {
       await Promise.resolve();
-      if (url.endsWith("/auth/x_twitter")) return { enabled: false };
+      if (url.endsWith("/auth/discord")) return { enabled: false };
       if (url.endsWith("/ai_usage_policies"))
         return {
           data: [policy(1, "標準", false), policy(2, "試用", true)],
@@ -142,7 +142,7 @@ it("残り回数と累計を分けて一覧に示す", async () => {
   const row = (await screen.findByRole("link", { name: "ポートフォリオ" })).closest(
     "tr",
   )!;
-  for (const text of ["利用可能", "5回", "12回", "Xのみ", "試用", "期限なし"])
+  for (const text of ["利用可能", "5回", "12回", "Discordのみ", "試用", "期限なし"])
     expect(within(row).getByText(text)).toBeVisible();
 });
 
@@ -174,17 +174,17 @@ it("無制限で発行でき、上限の無いポリシーでは注意を示す"
   expect(await screen.findByRole("heading", { name: "ポートフォリオ" })).toBeVisible();
 });
 
-it("Xの認証情報が無いサーバーでXのみを選ぶと、登録できないことを示す", async () => {
+it("Discordの認証情報が無いサーバーでDiscordのみを選ぶと、登録できないことを示す", async () => {
   renderAt("/new");
   fireEvent.change(await screen.findByLabelText(/登録方法/), {
-    target: { value: "x_twitter" },
+    target: { value: "discord" },
   });
-  expect(await screen.findByText(/Xの認証情報が設定されていない/)).toBeVisible();
+  expect(await screen.findByText(/Discordの認証情報が設定されていない/)).toBeVisible();
 });
 
 it("URL と作成された組織を示し、残り0回で止めても URL を残す", async () => {
   renderAt("/5");
-  expect(await screen.findByText("Xのみ")).toBeVisible();
+  expect(await screen.findByText("Discordのみ")).toBeVisible();
   expect(await screen.findByLabelText("直接登録用URL")).toHaveValue(
     `${window.location.origin}/sign-up?invite=PUBLIC-1`,
   );

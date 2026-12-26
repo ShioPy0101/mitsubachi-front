@@ -73,8 +73,8 @@ describe("UserSettingsPage", () => {
     expect(await screen.findByText("表示名を保存しました。")).toBeInTheDocument();
   });
 
-  it("lets a user registered with X add an email address", () => {
-    renderPage({ ...currentUser, email: null, x_twitter_username: "maru" });
+  it("lets a user registered with Discord add an email address", () => {
+    renderPage({ ...currentUser, email: null, discord_username: "maru" });
     expect(screen.getByText("未登録")).toBeVisible();
     expect(screen.getByText("@maru")).toBeVisible();
     expect(screen.getByLabelText("新しいメールアドレス")).toBeEnabled();

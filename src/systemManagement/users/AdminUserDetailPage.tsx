@@ -53,8 +53,8 @@ export function AdminUserDetailPage() {
               items={[
                 { label: "ID", value: user.id },
                 { label: "メールアドレス", value: user.email ?? "未登録" },
-                ...(user.x_twitter_username
-                  ? [{ label: "X", value: `@${user.x_twitter_username}` }]
+                ...(user.discord_username
+                  ? [{ label: "Discord", value: `@${user.discord_username}` }]
                   : []),
                 { label: "名前", value: user.name ?? user.display_name },
                 {

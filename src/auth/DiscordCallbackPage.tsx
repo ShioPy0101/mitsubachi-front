@@ -2,15 +2,15 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 
 import { useCompleteAuthentication } from "./useCompleteAuthentication";
-import { completeXTwitterAuthentication } from "./xTwitterApi";
+import { completeDiscordAuthentication } from "./discordApi";
 import { useSecretSearchParams } from "./useSecretSearchParams";
 
-/** X の認可画面から戻る画面。認可コードは一度しか使えず、30秒で切れるので、開いたらすぐに送る。 */
-export function XTwitterCallbackPage() {
+/** Discord の認可画面から戻る画面。認可コードは一度しか使えず、短い時間で切れるので、開いたらすぐに送る。 */
+export function DiscordCallbackPage() {
   const params = useSecretSearchParams();
   const code = params.get("code");
   const state = params.get("state");
-  const mutation = useCompleteAuthentication(completeXTwitterAuthentication);
+  const mutation = useCompleteAuthentication(completeDiscordAuthentication);
   const { mutate } = mutation;
 
   useEffect(() => {
@@ -22,11 +22,15 @@ export function XTwitterCallbackPage() {
 
   // 認可画面で断ると、code の代わりに error が付いて戻る。
   const message =
-    !code || !state ? "Xでの認証は完了していません。" : mutation.error?.message;
+    !code || !state ? "Discordでの認証は完了していません。" : mutation.error?.message;
 
   return (
     <main className="state-page" aria-busy={mutation.isPending}>
-      <h1>{message ? "Xで続行できませんでした" : "Xのアカウントを確認しています"}</h1>
+      <h1>
+        {message
+          ? "Discordで続行できませんでした"
+          : "Discordのアカウントを確認しています"}
+      </h1>
       {message ? (
         <>
           <p role="alert">{message}</p>

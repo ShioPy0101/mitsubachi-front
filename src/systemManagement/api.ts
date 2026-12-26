@@ -524,7 +524,7 @@ const managedMembershipSchema = membershipSchema.omit({ organization: true }).ex
   user_id: z.number(),
   display_name: z.string(),
   email: z.string().nullable(),
-  x_twitter_username: z.string().nullable().optional(),
+  discord_username: z.string().nullable().optional(),
 });
 
 export type ManagedMembership = z.infer<typeof managedMembershipSchema>;

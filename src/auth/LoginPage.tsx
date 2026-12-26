@@ -19,7 +19,7 @@ import { NewUsersOnlyPage } from "../organizationInvitations/NewUsersOnlyPage";
 import { AuthContext } from "./AuthContext";
 import { checkRegistrationInvitation, login, registerByInvite } from "./api";
 import { AuthMethodPicker, type AuthMethod } from "./AuthMethodPicker";
-import { useStartXTwitterAuthentication, useXTwitterAvailability } from "./useXTwitter";
+import { useStartDiscordAuthentication, useDiscordAvailability } from "./useDiscord";
 
 export const AUTH_RETURN_PATH_KEY = "mitsubachi.auth.returnPath";
 const USER_SETTINGS_PATH = "/settings/user";
@@ -70,7 +70,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     resolver: zodResolver(authSchema),
     defaultValues: { email: "", displayName: "", inviteCode: "" },
   });
-  const xTwitterAvailable = useXTwitterAvailability();
+  const discordAvailable = useDiscordAvailability();
   const allowedMethods = allowedMethodsFor({
     mode,
     urlInvite,
@@ -79,13 +79,13 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
       : null,
   });
   const methods = allowedMethods.filter(
-    (candidate) => candidate === "email" || xTwitterAvailable,
+    (candidate) => candidate === "email" || discordAvailable,
   );
-  // 選べる方式が決まる前に入力欄を出すと、X だけの招待でもメールアドレスを求めてしまう。
+  // 選べる方式が決まる前に入力欄を出すと、Discord だけの招待でもメールアドレスを求めてしまう。
   const resolvingMethods =
     mode === "register" &&
     ((!!urlInvite && invitation.isPending) ||
-      (allowedMethods.includes("x_twitter") && xTwitterAvailable === undefined));
+      (allowedMethods.includes("discord") && discordAvailable === undefined));
   const [pickedMethod, setPickedMethod] = useState<AuthMethod | null>(null);
   const method = resolvingMethods
     ? null
@@ -106,7 +106,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     if (invitationProblem) form.setError("inviteCode", { message: error.message });
     return invitationProblem;
   };
-  const startXTwitter = useStartXTwitterAuthentication({
+  const startDiscord = useStartDiscordAuthentication({
     onError: showInvitationError,
   });
   const mutation = useMutation({
@@ -191,10 +191,10 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
               return;
             }
             event.preventDefault();
-            if (method !== "x_twitter") return;
+            if (method !== "discord") return;
             form.clearErrors();
             const inviteCode = resolveInviteCode();
-            if (inviteCode !== null) startXTwitter.mutate(inviteCode);
+            if (inviteCode !== null) startDiscord.mutate(inviteCode);
           }}
           noValidate
           className="form-stack"
@@ -259,7 +259,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
               value={method}
               onChange={(next) => {
                 form.clearErrors();
-                startXTwitter.reset();
+                startDiscord.reset();
                 setPickedMethod(next);
               }}
             />
@@ -313,23 +313,23 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
                 </p>
               ) : null}
             </>
-          ) : method === "x_twitter" ? (
+          ) : method === "discord" ? (
             <>
               <p>メールアドレスの入力は不要です。</p>
               <Button
                 type="submit"
                 // 移動が始まるまで画面は残るので、成功した後も二重に押せないようにする。
-                loading={startXTwitter.isPending || startXTwitter.isSuccess}
+                loading={startDiscord.isPending || startDiscord.isSuccess}
                 disabled={urlInvite !== null && !inviteCheck.data}
               >
-                {mode === "login" ? "Xでログイン" : "Xで登録"}
+                {mode === "login" ? "Discordでログイン" : "Discordで登録"}
               </Button>
               <small className="field-hint">
-                Xから取得するのは、ユーザーID・ユーザー名・表示名だけです。
+                Discordから取得するのは、ユーザーID・ユーザー名・表示名だけです。
               </small>
-              {startXTwitter.isError && !form.formState.errors.inviteCode ? (
+              {startDiscord.isError && !form.formState.errors.inviteCode ? (
                 <p className="field-error" role="alert">
-                  {startXTwitter.error.message}
+                  {startDiscord.error.message}
                 </p>
               ) : null}
             </>
@@ -359,7 +359,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
   );
 }
 
-/** この画面で許可する認証方式。サーバーに X の認証情報があるかは、ここでは考えない。 */
+/** この画面で許可する認証方式。サーバーに Discord の認証情報があるかは、ここでは考えない。 */
 function allowedMethodsFor({
   mode,
   urlInvite,
@@ -370,10 +370,10 @@ function allowedMethodsFor({
   registrationMethod: "any" | AuthMethod | null;
 }): AuthMethod[] {
   // 手で入力するコードは種類が分からないので、どちらも選べるようにし、使えなければサーバーが断る。
-  if (mode === "login" || urlInvite === null) return ["email", "x_twitter"];
-  // 個別の招待では、X で登録できない。
+  if (mode === "login" || urlInvite === null) return ["email", "discord"];
+  // 個別の招待では、Discord で登録できない。
   if (registrationMethod === null) return ["email"];
-  return registrationMethod === "any" ? ["email", "x_twitter"] : [registrationMethod];
+  return registrationMethod === "any" ? ["email", "discord"] : [registrationMethod];
 }
 
 // 戻り先は決まった画面だけを受け付ける。
