@@ -20,6 +20,13 @@ describe("PrivacyPolicyPage", () => {
       "/sign-in",
     );
     expect(screen.getByText("第2条（取得する情報）")).toBeInTheDocument();
+    for (const item of [
+      "DiscordのユーザーID",
+      "Discordのユーザー名",
+      "Discordの表示名",
+    ]) {
+      expect(screen.getByText(item)).toBeInTheDocument();
+    }
     expect(screen.getByText("第18条（準拠法および管轄裁判所）")).toBeInTheDocument();
     expect(
       screen.getByText("mitsubachiunit+privacy@gmail.com", { exact: false }),
