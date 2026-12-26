@@ -31,7 +31,8 @@ const createdOrganizationSchema = z.object({
   created_at: z.string(),
   registrant: z.object({
     id: z.number(),
-    email: z.string(),
+    email: z.string().nullable(),
+    x_twitter_username: z.string().nullable().optional(),
     display_name: z.string(),
   }),
 });

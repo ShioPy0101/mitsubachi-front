@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
+import { contactLabel } from "../../auth/contactLabel";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useToast } from "../../components/ToastProvider";
@@ -51,8 +52,11 @@ export function AdminUserDetailPage() {
             <DetailList
               items={[
                 { label: "ID", value: user.id },
-                { label: "メールアドレス", value: user.email },
-                { label: "名前", value: user.name },
+                { label: "メールアドレス", value: user.email ?? "未登録" },
+                ...(user.x_twitter_username
+                  ? [{ label: "X", value: `@${user.x_twitter_username}` }]
+                  : []),
+                { label: "名前", value: user.name ?? user.display_name },
                 {
                   label: "システム権限",
                   value:
@@ -77,7 +81,7 @@ export function AdminUserDetailPage() {
             <ConfirmDialog
               open={confirmOpen}
               title={user.suspended ? "停止解除" : "ユーザー停止"}
-              message={`${user.email} のアカウント全体の状態を変更しますか？`}
+              message={`${contactLabel(user)} のアカウント全体の状態を変更しますか？`}
               confirmLabel={user.suspended ? "停止解除" : "停止"}
               danger={!user.suspended}
               loading={mutation.isPending}

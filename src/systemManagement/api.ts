@@ -48,7 +48,7 @@ export const adminOrganizationSchema = organizationSchema.extend({
 
 export const adminDriveItemSchema = driveItemSchema.extend({
   organization_name: z.string().optional(),
-  owner_email: z.string().optional(),
+  owner_email: z.string().nullable().optional(),
   upload_ip_address: z.string().nullable().optional(),
   uploaded_at: z.string().nullable().optional(),
 });
@@ -523,7 +523,8 @@ const managedMembershipSchema = membershipSchema.omit({ organization: true }).ex
   id: z.number(),
   user_id: z.number(),
   display_name: z.string(),
-  email: z.string(),
+  email: z.string().nullable(),
+  x_twitter_username: z.string().nullable().optional(),
 });
 
 export type ManagedMembership = z.infer<typeof managedMembershipSchema>;

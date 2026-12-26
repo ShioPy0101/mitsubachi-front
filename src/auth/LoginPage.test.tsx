@@ -8,6 +8,13 @@ import { fetchOrganizationInvitation } from "../organizationInvitations/api";
 import { AuthContext, type AuthContextValue } from "./AuthContext";
 import { LoginPage } from "./LoginPage";
 import { checkRegistrationInvitation, registerByInvite } from "./api";
+import { fetchXTwitterAvailability, startXTwitterAuthentication } from "./xTwitterApi";
+
+vi.mock("./xTwitterApi", async (original) => ({
+  ...(await original<typeof import("./xTwitterApi")>()),
+  fetchXTwitterAvailability: vi.fn(),
+  startXTwitterAuthentication: vi.fn(),
+}));
 
 vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
@@ -48,6 +55,8 @@ describe("authentication routes", () => {
   beforeEach(() => {
     vi.mocked(checkRegistrationInvitation).mockReset();
     vi.mocked(registerByInvite).mockReset();
+    vi.mocked(fetchXTwitterAvailability).mockReset().mockResolvedValue(true);
+    vi.mocked(startXTwitterAuthentication).mockReset();
     vi.mocked(fetchOrganizationInvitation)
       .mockReset()
       .mockRejectedValue(new Error("招待が見つかりません"));
@@ -72,6 +81,51 @@ describe("authentication routes", () => {
     expect(await screen.findByText("確認画面")).toBeVisible();
     expect(router.state.location.pathname).toBe("/organization-invitations/a%2Bb");
   });
+
+  it("starts X login without an invitation and shows why it failed", async () => {
+    vi.mocked(startXTwitterAuthentication).mockRejectedValue(
+      new Error("Xによる認証は利用できません"),
+    );
+    renderAuth("/sign-in");
+    fireEvent.click(await screen.findByRole("button", { name: "Xでログイン" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Xによる認証は利用できません",
+    );
+    expect(startXTwitterAuthentication).toHaveBeenCalledWith(undefined);
+  });
+
+  it("hides X while the server has no credentials", async () => {
+    vi.mocked(fetchXTwitterAvailability).mockResolvedValue(false);
+    renderAuth("/sign-in");
+    await waitFor(() => expect(fetchXTwitterAvailability).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /^Xで/ })).not.toBeInTheDocument();
+  });
+
+  it("offers X registration only for a usable self-service link", async () => {
+    vi.mocked(startXTwitterAuthentication).mockRejectedValue(new Error("停止中"));
+    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
+      invitationOf("self_service_signup"),
+    );
+    renderAuth("/sign-up?invite=a%2Bb");
+    fireEvent.click(await screen.findByRole("button", { name: "Xで登録" }));
+    await waitFor(() =>
+      expect(startXTwitterAuthentication).toHaveBeenCalledWith("a+b"),
+    );
+  });
+
+  it.each(["membership", "tenant_creation"] as const)(
+    "does not offer X for a %s invitation",
+    async (kind) => {
+      vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+      vi.mocked(fetchOrganizationInvitation).mockResolvedValue(invitationOf(kind));
+      renderAuth("/sign-up?invite=a%2Bb");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "メールを送信" })).toBeEnabled(),
+      );
+      expect(screen.queryByRole("button", { name: /^Xで/ })).not.toBeInTheDocument();
+    },
+  );
 
   it("does not let a signed-in user use a self-service link", async () => {
     vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);

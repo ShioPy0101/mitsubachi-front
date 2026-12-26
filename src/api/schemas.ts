@@ -24,7 +24,7 @@ export const organizationInvitationSchema = z.object({
     .object({
       id: z.number(),
       display_name: z.string(),
-      email: z.string(),
+      email: z.string().nullable(),
     })
     .nullable()
     .optional(),
@@ -38,7 +38,9 @@ export const organizationInvitationSchema = z.object({
 
 const userFields = z.object({
   id: z.number(),
-  email: z.string(),
+  // null は、X で登録してメールアドレスをまだ登録していない利用者。
+  email: z.string().nullable(),
+  x_twitter_username: z.string().nullable().optional(),
   pending_email: z.string().nullable().optional(),
   name: z.string().nullable().optional(),
   display_name: z.string().nullable().optional(),

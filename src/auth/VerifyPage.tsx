@@ -1,10 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../api/errors";
-import { authKeys, fetchCurrentUser, verifyEmailToken } from "./api";
-import { AUTH_RETURN_PATH_KEY } from "./LoginPage";
+import { verifyEmailToken } from "./api";
+import { useCompleteAuthentication } from "./useCompleteAuthentication";
 
 // メールのリンクは正しいが、招待の側の理由で登録できない場合。やり直しても解決しないので、サーバーの説明を示す。
 const registrationClosedCodes = new Set([
@@ -20,39 +19,7 @@ export function VerifyPage() {
   const token = params.get("token");
   const registering = params.get("purpose") === "registration";
   const sentRef = useRef(false);
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const mutation = useMutation({
-    mutationFn: async (rawToken: string) => {
-      // 未ログイン時の初回 /me がmagic link検証後に401を返すと、作成済みsessionを
-      // unauthenticated状態で上書きするため、検証前に古い認証確認を確実に止める。
-      await queryClient.cancelQueries({ queryKey: authKeys.me });
-      const { created_organization: created } = await verifyEmailToken(rawToken);
-      queryClient.removeQueries({
-        predicate: (query) => query.queryKey[0] !== authKeys.me[0],
-      });
-
-      // 新しいsessionでの /me 成功を確認してから保護画面へ進み、通信順序によって
-      // 「セッション期限切れ」が表示される競合を防ぐ。
-      await queryClient.fetchQuery({
-        queryKey: authKeys.me,
-        queryFn: ({ signal }) => fetchCurrentUser({ signal }),
-        staleTime: 0,
-      });
-      return created;
-    },
-    onSuccess: (created) => {
-      const returnPath = localStorage.getItem(AUTH_RETURN_PATH_KEY);
-      if (returnPath) {
-        localStorage.removeItem(AUTH_RETURN_PATH_KEY);
-      }
-      // 作成した組織を開くと、その組織が選択中になる。ほかに所属する組織があっても優先する。
-      void navigate(
-        created ? `/organizations/${created.id}/drive` : (returnPath ?? "/"),
-        { replace: true },
-      );
-    },
-  });
+  const mutation = useCompleteAuthentication(verifyEmailToken);
 
   useEffect(() => {
     if (!token || sentRef.current) return;

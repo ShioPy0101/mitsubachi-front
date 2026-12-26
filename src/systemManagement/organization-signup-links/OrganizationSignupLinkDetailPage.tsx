@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
+import { contactLabel } from "../../auth/contactLabel";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { formatDateTime } from "../../components/auditFormat";
@@ -214,7 +215,7 @@ function CreatedOrganizations({ id }: { id: number }) {
                     組織
                   </th>
                   <th scope="col">登録者</th>
-                  <th scope="col">メールアドレス</th>
+                  <th scope="col">メールアドレス・X</th>
                   <th scope="col">作成日時</th>
                 </tr>
               </thead>
@@ -230,7 +231,7 @@ function CreatedOrganizations({ id }: { id: number }) {
                       </Link>
                     </td>
                     <td>{organization.registrant.display_name}</td>
-                    <td>{organization.registrant.email}</td>
+                    <td>{contactLabel(organization.registrant)}</td>
                     <td>{formatDateTime(organization.created_at)}</td>
                   </tr>
                 ))}

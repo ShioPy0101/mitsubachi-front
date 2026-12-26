@@ -58,6 +58,8 @@ const actionLabels: Record<string, string> = {
   "auth.login_link.create": "ログインリンクを発行",
   "auth.registration_link.create": "登録リンクを発行",
   "auth.login": "ログイン",
+  "auth.x_twitter_request_failed": "Xでの認証を開始できず",
+  "auth.x_twitter_verification_failed": "Xでの認証に失敗",
   "auth.verify": "ログイン認証",
   "auth.failure": "ログイン失敗",
   "authorization.denied": "アクセス拒否",
