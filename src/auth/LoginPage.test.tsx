@@ -28,7 +28,7 @@ vi.mock("../organizationInvitations/api", async (original) => ({
 }));
 
 function renderAuth(
-  path: string,
+  path: string | { pathname: string; state: unknown },
   status: AuthContextValue["status"] = "unauthenticated",
 ) {
   const router = createMemoryRouter(
@@ -174,6 +174,16 @@ describe("authentication routes", () => {
     expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(
       "/organization-invitations/a%2Bb",
     );
+  });
+
+  it.each([
+    ["/settings/user", "ログイン後にユーザー情報の画面へ戻ります。", "/settings/user"],
+    ["//evil.example", "入力したメールアドレスに確認メールを送信します。", null],
+  ])("returns only to a known page after login: %s", (pathname, text, saved) => {
+    localStorage.removeItem("mitsubachi.auth.returnPath");
+    renderAuth({ pathname: "/sign-in", state: { from: { pathname } } });
+    expect(screen.getByText(text)).toBeVisible();
+    expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(saved);
   });
 
   it("keeps the registration form for an ordinary invitation while signed in", async () => {

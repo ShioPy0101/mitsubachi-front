@@ -21,6 +21,7 @@ import { checkRegistrationInvitation, login, registerByInvite } from "./api";
 import { XTwitterButton } from "./XTwitterButton";
 
 export const AUTH_RETURN_PATH_KEY = "mitsubachi.auth.returnPath";
+const USER_SETTINGS_PATH = "/settings/user";
 
 const authSchema = z.object({
   email: z.string().email("メールアドレスを入力してください。"),
@@ -101,7 +102,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
   // ログインでは、登録の有無を推測できないようサーバーが常に同じ応答を返すため、送信済みとは示さない。
   const sentEmail =
     mode === "register" && mutation.isSuccess ? mutation.variables.email : null;
-  const returnPath = invitationReturnPathFrom(navigationState);
+  const returnPath = returnPathFrom(navigationState);
 
   useEffect(() => {
     if (!returnPath) return;
@@ -129,7 +130,9 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         </h1>
         <p>
           {returnPath
-            ? "ログイン後に招待確認画面へ戻ります。"
+            ? returnPath === USER_SETTINGS_PATH
+              ? "ログイン後にユーザー情報の画面へ戻ります。"
+              : "ログイン後に招待確認画面へ戻ります。"
             : selfService
               ? "入力したメールアドレスに確認メールを送信します。確認を終えると、あなたを管理者とする新しい組織が作成されます。"
               : "入力したメールアドレスに確認メールを送信します。"}
@@ -272,10 +275,12 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
   );
 }
 
-function invitationReturnPathFrom(state: unknown) {
+// 戻り先は決まった画面だけを受け付ける。
+function returnPathFrom(state: unknown) {
   const from = (state as { from?: { pathname?: unknown } } | null)?.from;
   return typeof from?.pathname === "string" &&
-    from.pathname.startsWith("/organization-invitations/")
+    (from.pathname === USER_SETTINGS_PATH ||
+      from.pathname.startsWith("/organization-invitations/"))
     ? from.pathname
     : null;
 }

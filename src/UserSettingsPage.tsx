@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Mail, RotateCw, Save, UserRound, XCircle } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 
+import { ApiError } from "./api/errors";
 import type { CurrentUser } from "./api/schemas";
 import {
   authKeys,
@@ -78,6 +80,10 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
   const pendingEmail = user.pending_email ?? null;
   const emailError =
     emailMutation.error instanceof Error ? emailMutation.error.message : undefined;
+  // ログインの手段が増える操作なので、サーバーは直前のログインを求める。
+  const needsLogin =
+    emailMutation.error instanceof ApiError &&
+    emailMutation.error.code === "reauthentication_required";
   const profileError =
     profileMutation.error instanceof Error ? profileMutation.error.message : undefined;
 
@@ -175,6 +181,21 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
             ) : null}
           </dl>
 
+          {needsLogin ? (
+            <div className="notice-panel" role="alert">
+              <p>
+                メールアドレスを登録・変更するには、もう一度ログインしてください。ログインすると、この画面に戻ります。
+              </p>
+              <Link
+                className="button button-secondary"
+                to="/sign-in"
+                state={{ from: { pathname: "/settings/user" } }}
+              >
+                ログインする
+              </Link>
+            </div>
+          ) : null}
+
           {pendingEmail ? (
             <div className="pending-email-box" role="status">
               <p>{pendingEmail} に確認メールを送信しました。</p>
@@ -212,7 +233,7 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
                 onChange={(event) => setEmail(event.target.value)}
                 aria-invalid={Boolean(emailError)}
               />
-              <FieldError error={emailError} />
+              <FieldError error={needsLogin ? undefined : emailError} />
             </label>
             <div className="settings-actions">
               <Button
