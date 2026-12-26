@@ -1,12 +1,13 @@
 import { useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { useCompleteAuthentication } from "./useCompleteAuthentication";
 import { completeXTwitterAuthentication } from "./xTwitterApi";
+import { useSecretSearchParams } from "./useSecretSearchParams";
 
 /** X の認可画面から戻る画面。認可コードは一度しか使えず、30秒で切れるので、開いたらすぐに送る。 */
 export function XTwitterCallbackPage() {
-  const [params] = useSearchParams();
+  const params = useSecretSearchParams();
   const code = params.get("code");
   const state = params.get("state");
   const mutation = useCompleteAuthentication(completeXTwitterAuthentication);

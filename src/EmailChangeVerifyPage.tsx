@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { authKeys, verifyEmailChange } from "./auth/api";
 import { useAuth } from "./auth/useAuth";
+import { useSecretSearchParams } from "./auth/useSecretSearchParams";
 
 export function EmailChangeVerifyPage() {
-  const [params] = useSearchParams();
+  const params = useSecretSearchParams();
   const token = params.get("token");
   const sentRef = useRef(false);
   const queryClient = useQueryClient();
