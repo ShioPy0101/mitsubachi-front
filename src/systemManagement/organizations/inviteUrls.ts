@@ -9,7 +9,7 @@ export const lpPages = [
 ];
 
 export function directInviteUrl(code: string) {
-  const url = new URL("/sign-up", window.location.origin);
+  const url = new URL("/sign-up/invite", window.location.origin);
   url.searchParams.set("invite", code);
   return url.toString();
 }

@@ -93,7 +93,10 @@ export function OrganizationInvitationPage() {
   if (invitation.kind === "self_service_signup") {
     if (auth.status === "authenticated") return <NewUsersOnlyPage />;
     return (
-      <Navigate to={`/sign-up?${new URLSearchParams({ invite: token })}`} replace />
+      <Navigate
+        to={`/sign-up/invite?${new URLSearchParams({ invite: token })}`}
+        replace
+      />
     );
   }
 

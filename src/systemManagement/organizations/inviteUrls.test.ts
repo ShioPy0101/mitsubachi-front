@@ -4,7 +4,7 @@ import { directInviteUrl, lpInviteUrl, lpPages } from "./inviteUrls";
 
 it("puts the code in the query for direct registration", () => {
   expect(directInviteUrl("fixture+code")).toBe(
-    `${window.location.origin}/sign-up?invite=fixture%2Bcode`,
+    `${window.location.origin}/sign-up/invite?invite=fixture%2Bcode`,
   );
 });
 
