@@ -15,7 +15,10 @@ export const membershipSchema = z.object({
 export const organizationInvitationSchema = z.object({
   token: z.string(),
   // tenant_creation は、承諾するとこの名前の組織を作り、本人を管理者にする招待。まだ id が無い。
-  kind: z.enum(["membership", "tenant_creation"]).default("membership"),
+  // self_service_signup は、複数の新規利用者がそれぞれの組織を作る公開のリンク。登録済みの利用者は使えない。
+  kind: z
+    .enum(["membership", "tenant_creation", "self_service_signup"])
+    .default("membership"),
   organization: z.object({ id: z.number().nullable(), name: z.string().nullable() }),
   invited_by: z
     .object({
@@ -27,7 +30,8 @@ export const organizationInvitationSchema = z.object({
     .optional(),
   email: z.string().nullable().optional(),
   role: z.enum(["member", "organization_admin"]),
-  expires_at: z.string(),
+  // null は期限なし（公開のリンクだけ）。
+  expires_at: z.string().nullable(),
   accepted_at: z.string().nullable().optional(),
   revoked_at: z.string().nullable().optional(),
 });

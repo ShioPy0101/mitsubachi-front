@@ -37,6 +37,12 @@ export function AdminOrganizationsPage() {
               組織作成予約
             </Link>
             <Link
+              className="button button-secondary"
+              to="/system-admin/organization-signup-links"
+            >
+              セルフサービス招待リンク
+            </Link>
+            <Link
               className="button button-primary"
               to="/system-admin/organizations/new"
             >

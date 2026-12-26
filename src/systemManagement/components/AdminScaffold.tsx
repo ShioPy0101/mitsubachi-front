@@ -12,6 +12,7 @@ export function AdminLayout() {
   const sectionLabel = {
     organizations: "組織",
     "organization-reservations": "組織作成予約",
+    "organization-signup-links": "セルフサービス招待リンク",
     users: "ユーザー",
     "drive-items": "ファイル",
   }[section];

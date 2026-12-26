@@ -13,6 +13,7 @@ import {
   fetchOrganizationInvitation,
   organizationInvitationKeys,
 } from "./api";
+import { NewUsersOnlyPage } from "./NewUsersOnlyPage";
 
 export function OrganizationInvitationPage() {
   const { token = "" } = useParams();
@@ -83,6 +84,13 @@ export function OrganizationInvitationPage() {
         />
         <Link to="/organizations/join">招待コードを入力する</Link>
       </main>
+    );
+  }
+
+  if (invitation.kind === "self_service_signup") {
+    if (auth.status === "authenticated") return <NewUsersOnlyPage />;
+    return (
+      <Navigate to={`/sign-up?${new URLSearchParams({ invite: token })}`} replace />
     );
   }
 
@@ -275,7 +283,9 @@ function InvitationDetails({
       </div>
       <div>
         <dt>有効期限</dt>
-        <dd>{formatDateTime(invitation.expires_at)}</dd>
+        <dd>
+          {invitation.expires_at ? formatDateTime(invitation.expires_at) : "期限なし"}
+        </dd>
       </div>
       <div>
         <dt>現在ログイン中のアカウント</dt>
