@@ -195,6 +195,7 @@ it.each([
     expect(
       await screen.findByRole("heading", { name: "この招待リンクは利用できません" }),
     ).toBeVisible();
+    expect(container).not.toHaveTextContent("招待コード");
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   },
@@ -202,13 +203,12 @@ it.each([
 
 it("確認の通信に失敗したときは、招待が無効とは示さず、やり直せる", async () => {
   replies[INVITATION] = refusal("internal", "混み合っています", 503);
-  const { container } = open(LINK);
+  open(LINK);
   expect(await screen.findByRole("alert")).toHaveTextContent("混み合っています");
   expect(screen.queryByText("この招待リンクは利用できません")).toBeNull();
   replies[INVITATION] = invitation({ registration_method: "email" });
   await user.click(screen.getByRole("button", { name: "再試行" }));
   expect(await screen.findByRole("button", { name: "メールを送信" })).toBeVisible();
-  expect(container).not.toHaveTextContent("招待コード");
 });
 
 it("送信した時点で使えなくなっていたら、フォームを閉じて理由を示す", async () => {
