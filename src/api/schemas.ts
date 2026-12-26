@@ -19,6 +19,8 @@ export const organizationInvitationSchema = z.object({
   kind: z
     .enum(["membership", "tenant_creation", "self_service_signup"])
     .default("membership"),
+  // self_service_signup だけ。登録に使える認証方式。
+  registration_method: z.enum(["any", "email", "x_twitter"]).optional(),
   organization: z.object({ id: z.number().nullable(), name: z.string().nullable() }),
   invited_by: z
     .object({

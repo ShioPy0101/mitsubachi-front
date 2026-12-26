@@ -9,6 +9,7 @@ import { useCompleteAuthentication } from "./useCompleteAuthentication";
 const registrationClosedCodes = new Set([
   "invitation_exhausted",
   "invitation_expired",
+  "invitation_method_not_allowed",
   "invitation_revoked",
   "new_users_only",
   "registration_conflict",
