@@ -19,10 +19,14 @@ import { NewUsersOnlyPage } from "../organizationInvitations/NewUsersOnlyPage";
 import { AuthContext } from "./AuthContext";
 import { checkRegistrationInvitation, login, registerByInvite } from "./api";
 import { AuthMethodPicker, type AuthMethod } from "./AuthMethodPicker";
-import { useStartDiscordAuthentication, useDiscordAvailability } from "./useDiscord";
+import { startDiscordAuthentication } from "./discordApi";
+import { DiscordButton } from "./DiscordButton";
+import { useDiscordRedirect, useDiscordAvailability } from "./useDiscord";
 
 export const AUTH_RETURN_PATH_KEY = "mitsubachi.auth.returnPath";
 const USER_SETTINGS_PATH = "/settings/user";
+// 選んでいる方法のフォーム。共通の招待コード欄で Enter を押したときも、このフォームを送る。
+const METHOD_FORM_ID = "auth-method-form";
 
 const authSchema = z.object({
   email: z.string().email("メールアドレスを入力してください。"),
@@ -106,7 +110,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     if (invitationProblem) form.setError("inviteCode", { message: error.message });
     return invitationProblem;
   };
-  const startDiscord = useStartDiscordAuthentication({
+  const startDiscord = useDiscordRedirect(startDiscordAuthentication, {
     onError: showInvitationError,
   });
   const mutation = useMutation({
@@ -180,25 +184,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         ) : null}
         {/* LP と同じ言葉で案内する。組織と管理者の仕組みは、登録する人には説明しない。 */}
         {selfService ? <p>登録すると、自分専用のドライブを利用できます。</p> : null}
-        <form
-          onSubmit={(event) => {
-            if (method === "email") {
-              void form.handleSubmit((values) => {
-                const inviteCode = resolveInviteCode();
-                if (inviteCode === null) return;
-                mutation.mutate({ ...values, inviteCode });
-              })(event);
-              return;
-            }
-            event.preventDefault();
-            if (method !== "discord") return;
-            form.clearErrors();
-            const inviteCode = resolveInviteCode();
-            if (inviteCode !== null) startDiscord.mutate(inviteCode);
-          }}
-          noValidate
-          className="form-stack"
-        >
+        <div className="form-stack">
           {mode === "register" ? (
             <>
               <label className="field">
@@ -206,6 +192,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
                 {urlInvite === null ? (
                   <input
                     key="manual"
+                    form={METHOD_FORM_ID}
                     type="text"
                     autoComplete="one-time-code"
                     aria-invalid={Boolean(form.formState.errors.inviteCode)}
@@ -264,8 +251,20 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
               }}
             />
           ) : null}
+          {/* 方法ごとにフォームを分ける。片方の入力や検証が、もう片方の送信に影響しないようにする。 */}
           {method === "email" ? (
-            <>
+            <form
+              id={METHOD_FORM_ID}
+              className="form-stack"
+              noValidate
+              onSubmit={(event) =>
+                void form.handleSubmit((values) => {
+                  const inviteCode = resolveInviteCode();
+                  if (inviteCode === null) return;
+                  mutation.mutate({ ...values, inviteCode });
+                })(event)
+              }
+            >
               <p>入力したメールアドレスに確認メールを送信します。</p>
               <label className="field">
                 <span>メールアドレス</span>
@@ -312,29 +311,38 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
                   有効なのは、最後に送信したメールのリンクだけです。
                 </p>
               ) : null}
-            </>
+            </form>
           ) : method === "discord" ? (
-            <>
+            <form
+              id={METHOD_FORM_ID}
+              className="form-stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                form.clearErrors();
+                const inviteCode = resolveInviteCode();
+                if (inviteCode !== null) startDiscord.mutate(inviteCode);
+              }}
+            >
               <p>メールアドレスの入力は不要です。</p>
-              <Button
+              <DiscordButton
                 type="submit"
                 // 移動が始まるまで画面は残るので、成功した後も二重に押せないようにする。
                 loading={startDiscord.isPending || startDiscord.isSuccess}
                 disabled={urlInvite !== null && !inviteCheck.data}
               >
                 {mode === "login" ? "Discordでログイン" : "Discordで登録"}
-              </Button>
+              </DiscordButton>
               <small className="field-hint">
-                Discordから取得するのは、ユーザーID・ユーザー名・表示名だけです。
+                利用するのは、DiscordのユーザーID・ユーザー名・表示名だけです。メールアドレスや参加しているサーバーの情報は取得しません。
               </small>
               {startDiscord.isError && !form.formState.errors.inviteCode ? (
                 <p className="field-error" role="alert">
                   {startDiscord.error.message}
                 </p>
               ) : null}
-            </>
+            </form>
           ) : null}
-        </form>
+        </div>
         <Link
           to={mode === "login" ? "/sign-up" : "/sign-in"}
           state={

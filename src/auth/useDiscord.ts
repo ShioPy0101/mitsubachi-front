@@ -1,11 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import {
-  fetchDiscordAvailability,
-  startDiscordAuthentication,
-  discordKeys,
-} from "./discordApi";
+import { discordKeys, fetchDiscordAvailability } from "./discordApi";
 
 /**
  * サーバーで Discord による認証を使えるか。確認中は undefined。
@@ -20,12 +16,13 @@ export function useDiscordAvailability() {
   return isError ? false : data;
 }
 
-/** Discord の認可画面へ移動する。招待コードを渡すと、未登録のアカウントでは新規登録になる。 */
-export function useStartDiscordAuthentication(options: {
-  onError: (error: Error) => void;
-}) {
+/** Discord の認可画面へ移動する。requestUrl は、ログイン・新規登録・連携のどれかを始めて URL を受け取る。 */
+export function useDiscordRedirect<T = void>(
+  requestUrl: (input: T) => Promise<string>,
+  options: { onError?: (error: Error) => void } = {},
+) {
   const start = useMutation({
-    mutationFn: (inviteCode?: string) => startDiscordAuthentication(inviteCode),
+    mutationFn: (input: T) => requestUrl(input),
     onSuccess: (url) => window.location.assign(url),
     onError: options.onError,
   });

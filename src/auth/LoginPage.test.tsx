@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/errors";
@@ -155,6 +156,8 @@ describe("authentication routes", () => {
     expect(await screen.findByRole("button", { name: "Discordで登録" })).toBeVisible();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("メールアドレス")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("表示名")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /メール/ })).not.toBeInTheDocument();
   });
 
   it("offers nothing for a Discord-only link while Discord is not configured", async () => {
@@ -210,6 +213,18 @@ describe("authentication routes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discordで登録" }));
     expect(await screen.findByText(message)).toBeVisible();
     expect(startDiscordAuthentication).toHaveBeenCalledWith("individual");
+  });
+
+  it("submits only the chosen method when Enter is pressed in the shared code field", async () => {
+    vi.mocked(startDiscordAuthentication).mockRejectedValue(new Error("停止中"));
+    const user = userEvent.setup();
+    renderAuth("/sign-up");
+    await pick("Discord");
+    await user.type(screen.getByLabelText("招待コード"), "typed{Enter}");
+    await waitFor(() =>
+      expect(startDiscordAuthentication).toHaveBeenCalledWith("typed"),
+    );
+    expect(registerByInvite).not.toHaveBeenCalled();
   });
 
   it("does not let a signed-in user use a self-service link", async () => {

@@ -564,6 +564,18 @@ a {
   background: var(--color-primary-hover);
 }
 
+/* Discord のブランドカラー（Blurple）。ダークモードの primary の色より優先させる。 */
+.button.button-discord,
+:root[data-color-mode="dark"] .button.button-discord {
+  color: #ffffff;
+  background: #5865f2;
+}
+
+.button.button-discord:hover,
+:root[data-color-mode="dark"] .button.button-discord:hover {
+  background: #4752c4;
+}
+
 .button-secondary {
   color: var(--color-text-primary);
   background: var(--color-surface);
