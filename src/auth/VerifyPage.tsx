@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { ApiError } from "../api/errors";
 import { verifyEmailToken } from "./api";
 import { useCompleteAuthentication } from "./useCompleteAuthentication";
+import { useSecretSearchParams } from "./useSecretSearchParams";
 
 // メールのリンクは正しいが、招待の側の理由で登録できない場合。やり直しても解決しないので、サーバーの説明を示す。
 const registrationClosedCodes = new Set([
@@ -15,7 +16,7 @@ const registrationClosedCodes = new Set([
 ]);
 
 export function VerifyPage() {
-  const [params] = useSearchParams();
+  const params = useSecretSearchParams();
   const token = params.get("token");
   const registering = params.get("purpose") === "registration";
   const sentRef = useRef(false);
