@@ -42,10 +42,12 @@ export function checkRegistrationInvitation(inviteCode: string, signal: AbortSig
   });
 }
 
-const verificationSchema = z.object({
+export const verificationSchema = z.object({
   // 組織作成の招待で登録したときだけ届く。
   created_organization: z.object({ id: z.number() }).nullish(),
 });
+
+export type Verification = z.infer<typeof verificationSchema>;
 
 export async function verifyEmailToken(token: string) {
   return verificationSchema.parse(
