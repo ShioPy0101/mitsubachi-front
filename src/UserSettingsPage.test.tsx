@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,11 @@ import { ApiError } from "./api/errors";
 import type { CurrentUser } from "./api/schemas";
 import { cancelEmailChange, requestEmailChange, updateCurrentUser } from "./auth/api";
 import { AuthContext } from "./auth/AuthContext";
+import {
+  fetchDiscordAvailability,
+  startDiscordLinking,
+  unlinkDiscord,
+} from "./auth/discordApi";
 import { ToastProvider } from "./components/ToastProvider";
 import { UserSettingsPage } from "./UserSettingsPage";
 
@@ -20,6 +25,13 @@ vi.mock("./auth/api", async (importOriginal) => {
     cancelEmailChange: vi.fn(),
   };
 });
+
+vi.mock("./auth/discordApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth/discordApi")>()),
+  fetchDiscordAvailability: vi.fn(),
+  startDiscordLinking: vi.fn(),
+  unlinkDiscord: vi.fn(),
+}));
 
 const currentUser: CurrentUser = {
   id: 1,
@@ -46,6 +58,9 @@ describe("UserSettingsPage", () => {
     vi.mocked(updateCurrentUser).mockReset();
     vi.mocked(requestEmailChange).mockReset();
     vi.mocked(cancelEmailChange).mockReset();
+    vi.mocked(fetchDiscordAvailability).mockReset().mockResolvedValue(true);
+    vi.mocked(startDiscordLinking).mockReset();
+    vi.mocked(unlinkDiscord).mockReset();
   });
 
   it("shows current user and disables unchanged display name save", () => {
@@ -78,6 +93,48 @@ describe("UserSettingsPage", () => {
     expect(screen.getByText("未登録")).toBeVisible();
     expect(screen.getByText("@maru")).toBeVisible();
     expect(screen.getByLabelText("新しいメールアドレス")).toBeEnabled();
+    // 最後のログイン手段は解除できない。
+    expect(screen.getByRole("button", { name: "連携を解除" })).toBeDisabled();
+    expect(screen.getByText(/先にメールアドレスを登録してください/)).toBeVisible();
+  });
+
+  it("asks for a fresh login before linking Discord", async () => {
+    vi.mocked(startDiscordLinking).mockRejectedValue(
+      new ApiError(403, "もう一度", [], "reauthentication_required"),
+    );
+    const user = userEvent.setup();
+    renderPage(currentUser);
+    await user.click(await screen.findByRole("button", { name: "Discordと連携" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Discordの連携を変更するには、もう一度ログインしてください",
+    );
+    expect(screen.getByRole("link", { name: "ログインする" })).toBeVisible();
+  });
+
+  it("unlinks Discord only after a confirmation", async () => {
+    // jsdom は dialog の開閉を実装していない。
+    HTMLDialogElement.prototype.showModal = function showModal(
+      this: HTMLDialogElement,
+    ) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
+    vi.mocked(unlinkDiscord).mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage({ ...currentUser, discord_username: "maru" });
+    await user.click(screen.getByRole("button", { name: "連携を解除" }));
+    expect(unlinkDiscord).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "解除する" }));
+    expect(await screen.findByText("Discordの連携を解除しました。")).toBeVisible();
+  });
+
+  it("does not offer linking while Discord is not configured", async () => {
+    vi.mocked(fetchDiscordAvailability).mockResolvedValue(false);
+    renderPage(currentUser);
+    await waitFor(() => expect(fetchDiscordAvailability).toHaveBeenCalled());
+    expect(screen.queryByText("Discord連携")).not.toBeInTheDocument();
   });
 
   it("asks for a fresh login before changing the email address", async () => {
