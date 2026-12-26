@@ -76,15 +76,16 @@ describe("authentication routes", () => {
     expires_at: "2026-12-30T00:00:00Z",
   });
 
-  it("sends a signed-in user of a reservation URL to the confirmation", async () => {
-    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
-    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
-      invitationOf("tenant_creation"),
-    );
-    const router = renderAuth("/sign-up?invite=a%2Bb", "authenticated");
-    expect(await screen.findByText("確認画面")).toBeVisible();
-    expect(router.state.location.pathname).toBe("/organization-invitations/a%2Bb");
-  });
+  it.each(["membership", "tenant_creation"] as const)(
+    "sends a signed-in user of a %s URL to the confirmation",
+    async (kind) => {
+      vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+      vi.mocked(fetchOrganizationInvitation).mockResolvedValue(invitationOf(kind));
+      const router = renderAuth("/sign-up?invite=a%2Bb", "authenticated");
+      expect(await screen.findByText("確認画面")).toBeVisible();
+      expect(router.state.location.pathname).toBe("/organization-invitations/a%2Bb");
+    },
+  );
 
   const pick = async (name: "メールアドレス" | "Discord") =>
     fireEvent.click(await screen.findByRole("radio", { name }));
@@ -258,24 +259,26 @@ describe("authentication routes", () => {
     expect(registerByInvite).toHaveBeenCalledWith("new@example.com", "a+b", "");
   });
 
-  it("lets an existing user sign in from a reservation URL and return to it", async () => {
-    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
-    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
-      invitationOf("tenant_creation"),
-    );
-    renderAuth("/sign-up?invite=a%2Bb");
-    // 新規ユーザーには通常の登録と同じ入力だけを求める。
-    expect(screen.queryByLabelText(/組織名/)).toBeNull();
-    fireEvent.click(
-      await screen.findByRole("link", { name: "アカウントをお持ちの方はログイン" }),
-    );
-    expect(
-      await screen.findByText("ログイン後に招待確認画面へ戻ります。"),
-    ).toBeVisible();
-    expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(
-      "/organization-invitations/a%2Bb",
-    );
-  });
+  it.each(["membership", "tenant_creation"] as const)(
+    "lets an existing user sign in from a %s URL and return to it",
+    async (kind) => {
+      localStorage.removeItem("mitsubachi.auth.returnPath");
+      vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+      vi.mocked(fetchOrganizationInvitation).mockResolvedValue(invitationOf(kind));
+      renderAuth("/sign-up?invite=a%2Bb");
+      // 新規ユーザーには通常の登録と同じ入力だけを求める。
+      expect(screen.queryByLabelText(/組織名/)).toBeNull();
+      fireEvent.click(
+        await screen.findByRole("link", { name: "アカウントをお持ちの方はログイン" }),
+      );
+      expect(
+        await screen.findByText("ログイン後に招待確認画面へ戻ります。"),
+      ).toBeVisible();
+      expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(
+        "/organization-invitations/a%2Bb",
+      );
+    },
+  );
 
   it.each([
     ["/settings/user", "ログイン後にユーザー情報の画面へ戻ります。", "/settings/user"],
@@ -287,14 +290,6 @@ describe("authentication routes", () => {
     expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(saved);
   });
 
-  it("keeps the registration form for an ordinary invitation while signed in", async () => {
-    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
-    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
-      invitationOf("membership"),
-    );
-    renderAuth("/sign-up?invite=a%2Bb", "authenticated");
-    expect(await screen.findByRole("link", { name: "ログインへ戻る" })).toBeVisible();
-  });
   it("opens registration directly", () => {
     renderAuth("/sign-up");
     expect(screen.getByRole("heading", { name: "招待コードで登録" })).toBeVisible();

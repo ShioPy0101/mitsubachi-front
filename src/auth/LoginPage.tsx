@@ -56,7 +56,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  // 組織作成の招待は、アカウントを持つ人も同じ URL から始める。確認画面へ案内するために種類を調べる。
+  // 個別の招待は、アカウントを持つ人も同じ URL から始める。確認画面へ案内するために種類を調べる。
   // 調べられなくても、登録はこれまでどおりできる。
   const auth = useContext(AuthContext);
   const invitation = useQuery({
@@ -66,8 +66,9 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const createsTenant = invitation.data?.kind === "tenant_creation";
   const selfService = invitation.data?.kind === "self_service_signup";
+  // 参加も組織の作成も、ログインしてから確認画面で承諾できる。メールアドレスの無い Discord の利用者は、この方法で参加する。
+  const acceptable = invitation.data !== undefined && !selfService;
   const confirmationPath = `/organization-invitations/${encodeURIComponent(urlInvite ?? "")}`;
   const toast = useToast();
   const form = useForm<AuthFormValues>({
@@ -158,7 +159,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
 
   if (urlInvite && auth?.status === "authenticated") {
     if (selfService) return <NewUsersOnlyPage />;
-    if (createsTenant) return <Navigate to={confirmationPath} replace />;
+    if (acceptable) return <Navigate to={confirmationPath} replace />;
     if (invitation.isPending) return <LoadingIndicator label="招待を確認しています" />;
   }
 
@@ -346,13 +347,13 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         <Link
           to={mode === "login" ? "/sign-up" : "/sign-in"}
           state={
-            createsTenant ? { from: { pathname: confirmationPath } } : navigationState
+            acceptable ? { from: { pathname: confirmationPath } } : navigationState
           }
           className="text-button"
         >
           {mode === "login"
             ? "招待コードで登録する"
-            : createsTenant || selfService
+            : acceptable || selfService
               ? "アカウントをお持ちの方はログイン"
               : "ログインへ戻る"}
         </Link>
