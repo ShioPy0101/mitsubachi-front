@@ -11,6 +11,7 @@ import {
 import {
   fetchSignupLinks,
   formatRemainingUses,
+  registrationMethods,
   signupLinkKeys,
   signupLinkStatuses,
 } from "./api";
@@ -71,6 +72,7 @@ export function OrganizationSignupLinksPage() {
                   <th scope="col">状態</th>
                   <th scope="col">残り利用可能回数</th>
                   <th scope="col">累計利用回数</th>
+                  <th scope="col">登録方法</th>
                   <th scope="col">AI利用ポリシー</th>
                   <th scope="col">有効期限</th>
                   <th scope="col">発行日時</th>
@@ -90,6 +92,7 @@ export function OrganizationSignupLinksPage() {
                     <td>{signupLinkStatuses[link.status]}</td>
                     <td>{formatRemainingUses(link.remaining_uses)}</td>
                     <td>{link.used_count.toLocaleString("ja-JP")}回</td>
+                    <td>{registrationMethods[link.registration_method]}</td>
                     <td>{link.ai_usage_policy.name}</td>
                     <td>
                       {link.expires_at ? formatDateTime(link.expires_at) : "期限なし"}
