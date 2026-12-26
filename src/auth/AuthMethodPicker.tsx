@@ -14,7 +14,7 @@ export function AuthMethodPicker({
 }: {
   legend: string;
   methods: AuthMethod[];
-  value: AuthMethod | null;
+  value: AuthMethod;
   onChange: (method: AuthMethod) => void;
 }) {
   return (

@@ -10,6 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { BatchProcessingPage } from "../aiMaterials/batch/BatchProcessingPage";
 import { createAppQueryClient } from "../api/queryClient";
 import { AuthProvider } from "../auth/AuthProvider";
+import { InviteSignUpPage } from "../auth/InviteSignUpPage";
 import { LoginPage } from "../auth/LoginPage";
 import { RequireAuth } from "../auth/RequireAuth";
 import { VerifyPage } from "../auth/VerifyPage";
@@ -39,6 +40,7 @@ const queryClient = createAppQueryClient();
 const router = createBrowserRouter([
   { path: "/sign-in", element: <LoginPage key="sign-in" mode="login" /> },
   { path: "/sign-up", element: <LoginPage key="sign-up" mode="register" /> },
+  { path: "/sign-up/invite", element: <InviteSignUpPage /> },
   { path: "/login", element: <LegacyLoginRoute /> },
   { path: "/privacy", element: <PrivacyPolicyPage /> },
   { path: "/auth/verify", element: <VerifyPage /> },
