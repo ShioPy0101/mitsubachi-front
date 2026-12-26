@@ -2,8 +2,18 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { ApiError } from "../api/errors";
 import { authKeys, fetchCurrentUser, verifyEmailToken } from "./api";
 import { AUTH_RETURN_PATH_KEY } from "./LoginPage";
+
+// メールのリンクは正しいが、招待の側の理由で登録できない場合。やり直しても解決しないので、サーバーの説明を示す。
+const registrationClosedCodes = new Set([
+  "invitation_exhausted",
+  "invitation_expired",
+  "invitation_revoked",
+  "new_users_only",
+  "registration_conflict",
+]);
 
 export function VerifyPage() {
   const [params] = useSearchParams();
@@ -50,6 +60,12 @@ export function VerifyPage() {
     mutation.mutate(token);
   }, [mutation, token]);
 
+  const closedMessage =
+    mutation.error instanceof ApiError &&
+    registrationClosedCodes.has(mutation.error.code ?? "")
+      ? mutation.error.message
+      : null;
+
   if (!token) {
     return (
       <main className="state-page">
@@ -63,7 +79,12 @@ export function VerifyPage() {
   return (
     <main className="state-page" aria-busy={mutation.isPending}>
       <h1>メールリンクを確認しています</h1>
-      {mutation.isError && registering ? (
+      {closedMessage ? (
+        <>
+          <p role="alert">{closedMessage}</p>
+          <Link to="/sign-in">登録済みの方はログイン</Link>
+        </>
+      ) : mutation.isError && registering ? (
         <>
           <p>
             リンクを確認できませんでした。期限切れか、新しいメールを送信した可能性があります。

@@ -54,6 +54,26 @@ describe("VerifyPage", () => {
     expect(await screen.findByRole("link", { name })).toHaveAttribute("href", href);
   });
 
+  it("explains why a self-service registration is closed", async () => {
+    const message = "この招待リンクは利用可能回数の上限に達しました";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        return Promise.resolve(
+          url.endsWith("/csrf_token")
+            ? jsonResponse({ csrf_token: "csrf" })
+            : jsonResponse({ error: { code: "invitation_exhausted", message } }, 401),
+        );
+      }),
+    );
+    renderVerificationRoute("&purpose=registration");
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(
+      screen.getByRole("link", { name: "登録済みの方はログイン" }),
+    ).toHaveAttribute("href", "/sign-in");
+  });
+
   it("cancels the initial session check before verifying a magic link", async () => {
     const events: string[] = [];
     let meRequestCount = 0;

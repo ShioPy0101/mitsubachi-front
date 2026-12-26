@@ -53,7 +53,9 @@ describe("authentication routes", () => {
       .mockRejectedValue(new Error("招待が見つかりません"));
   });
 
-  const invitationOf = (kind: "membership" | "tenant_creation") => ({
+  const invitationOf = (
+    kind: "membership" | "tenant_creation" | "self_service_signup",
+  ) => ({
     token: "a+b",
     kind,
     organization: { id: null, name: null },
@@ -69,6 +71,36 @@ describe("authentication routes", () => {
     const router = renderAuth("/sign-up?invite=a%2Bb", "authenticated");
     expect(await screen.findByText("確認画面")).toBeVisible();
     expect(router.state.location.pathname).toBe("/organization-invitations/a%2Bb");
+  });
+
+  it("does not let a signed-in user use a self-service link", async () => {
+    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
+      invitationOf("self_service_signup"),
+    );
+    renderAuth("/sign-up?invite=a%2Bb", "authenticated");
+    expect(await screen.findByText("新規登録専用のリンクです")).toBeVisible();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("registers a new user from a self-service link", async () => {
+    vi.mocked(checkRegistrationInvitation).mockResolvedValue(undefined);
+    vi.mocked(registerByInvite).mockResolvedValue({ message: "ok" });
+    vi.mocked(fetchOrganizationInvitation).mockResolvedValue(
+      invitationOf("self_service_signup"),
+    );
+    renderAuth("/sign-up?invite=a%2Bb");
+    expect(await screen.findByRole("heading", { name: "新規登録" })).toBeVisible();
+    fireEvent.change(screen.getByLabelText("メールアドレス"), {
+      target: { value: "new@example.com" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "メールを送信" }));
+    expect(
+      await screen.findByText(
+        /登録済みのメールアドレスには、ログイン用のリンクが届きます/,
+      ),
+    ).toBeVisible();
+    expect(registerByInvite).toHaveBeenCalledWith("new@example.com", "a+b", "");
   });
 
   it("lets an existing user sign in from a reservation URL and return to it", async () => {

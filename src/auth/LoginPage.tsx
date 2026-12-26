@@ -15,6 +15,7 @@ import {
   fetchOrganizationInvitation,
   organizationInvitationKeys,
 } from "../organizationInvitations/api";
+import { NewUsersOnlyPage } from "../organizationInvitations/NewUsersOnlyPage";
 import { AuthContext } from "./AuthContext";
 import { checkRegistrationInvitation, login, registerByInvite } from "./api";
 
@@ -59,6 +60,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     refetchOnWindowFocus: false,
   });
   const createsTenant = invitation.data?.kind === "tenant_creation";
+  const selfService = invitation.data?.kind === "self_service_signup";
   const confirmationPath = `/organization-invitations/${encodeURIComponent(urlInvite ?? "")}`;
   const toast = useToast();
   const form = useForm<AuthFormValues>({
@@ -106,6 +108,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
   }, [returnPath]);
 
   if (urlInvite && auth?.status === "authenticated") {
+    if (selfService) return <NewUsersOnlyPage />;
     if (createsTenant) return <Navigate to={confirmationPath} replace />;
     if (invitation.isPending) return <LoadingIndicator label="招待を確認しています" />;
   }
@@ -116,11 +119,19 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         <div className="brand-mark" aria-hidden="true">
           M
         </div>
-        <h1 id="auth-title">{mode === "login" ? "ログイン" : "招待コードで登録"}</h1>
+        <h1 id="auth-title">
+          {mode === "login"
+            ? "ログイン"
+            : selfService
+              ? "新規登録"
+              : "招待コードで登録"}
+        </h1>
         <p>
           {returnPath
             ? "ログイン後に招待確認画面へ戻ります。"
-            : "入力したメールアドレスに確認メールを送信します。"}
+            : selfService
+              ? "入力したメールアドレスに確認メールを送信します。確認を終えると、あなたを管理者とする新しい組織が作成されます。"
+              : "入力したメールアドレスに確認メールを送信します。"}
         </p>
         <form
           onSubmit={(event) => {
@@ -214,7 +225,14 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
             <Mail size={16} aria-hidden="true" />
             {sentEmail ? "メールを再送信" : "メールを送信"}
           </Button>
-          {sentEmail ? (
+          {sentEmail && selfService ? (
+            // 登録済みのアドレスにはログイン用のメールが届く。どちらを送ったかは、サーバーも画面も区別して示さない。
+            <p role="status">
+              {sentEmail}{" "}
+              にメールを送信しました。届いたリンクを15分以内に開いてください。届かない場合や入力を間違えた場合は、
+              メールアドレスを直して再送信できます。登録済みのメールアドレスには、ログイン用のリンクが届きます。
+            </p>
+          ) : sentEmail ? (
             <p role="status">
               {sentEmail}{" "}
               に確認メールを送信しました。届かない場合や入力を間違えた場合は、
@@ -232,7 +250,7 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
         >
           {mode === "login"
             ? "招待コードで登録する"
-            : createsTenant
+            : createsTenant || selfService
               ? "アカウントをお持ちの方はログイン"
               : "ログインへ戻る"}
         </Link>
