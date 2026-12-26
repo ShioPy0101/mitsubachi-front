@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { Link } from "react-router-dom";
 
+import { AuthContext } from "./AuthContext";
 import { useCompleteAuthentication } from "./useCompleteAuthentication";
 import { completeDiscordAuthentication } from "./discordApi";
 import { useSecretSearchParams } from "./useSecretSearchParams";
@@ -12,6 +13,8 @@ export function DiscordCallbackPage() {
   const state = params.get("state");
   const mutation = useCompleteAuthentication(completeDiscordAuthentication);
   const { mutate } = mutation;
+  // ログイン中なら、設定の画面から連携を始めた人。
+  const signedIn = useContext(AuthContext)?.status === "authenticated";
 
   useEffect(() => {
     if (!code || !state) return;
@@ -34,10 +37,16 @@ export function DiscordCallbackPage() {
       {message ? (
         <>
           <p role="alert">{message}</p>
-          <p>
-            新規登録の方は、招待リンクをもう一度開いてください。登録済みの方は、ログイン画面からやり直せます。
-          </p>
-          <Link to="/sign-in">ログイン画面へ</Link>
+          {signedIn ? (
+            <Link to="/settings/user">ユーザー情報へ戻る</Link>
+          ) : (
+            <>
+              <p>
+                新規登録の方は、招待リンクをもう一度開いてください。登録済みの方は、ログイン画面からやり直せます。
+              </p>
+              <Link to="/sign-in">ログイン画面へ</Link>
+            </>
+          )}
         </>
       ) : (
         <p>確認が終わるまでこの画面でお待ちください。</p>

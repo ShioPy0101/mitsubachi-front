@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { AuthContext, type AuthContextValue } from "./AuthContext";
 import { DiscordCallbackPage } from "./DiscordCallbackPage";
 
 let callback: Response;
@@ -65,19 +66,39 @@ it("認可画面で断って戻ったときは、サーバーへ送らない", (
   expect(bodies).toEqual([]);
 });
 
-function renderAt(query: string) {
+it("連携では、保存済みの戻り先を使わずに設定の画面へ戻る", async () => {
+  localStorage.setItem("mitsubachi.auth.returnPath", "/organization-invitations/a");
+  callback = json({ linked: true, created_organization: null });
+  renderAt("?code=c&state=s", "authenticated");
+  expect(await screen.findByText("ユーザー情報")).toBeVisible();
+});
+
+it("連携を断られたときは、ログイン画面ではなく設定の画面へ案内する", async () => {
+  callback = json({ error: { code: "discord_account_taken", message: "使用中" } }, 409);
+  renderAt("?code=c&state=s", "authenticated");
+  expect(await screen.findByRole("alert")).toHaveTextContent("使用中");
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/user");
+});
+
+function renderAt(
+  query: string,
+  status: AuthContextValue["status"] = "unauthenticated",
+) {
   render(
     <StrictMode>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <MemoryRouter initialEntries={[`/auth/discord/callback${query}`]}>
-          <Routes>
-            <Route path="/auth/discord/callback" element={<DiscordCallbackPage />} />
-            <Route path="/organizations/30/drive" element={<p>作成した組織</p>} />
-            <Route path="/organization-invitations/a" element={<p>招待の確認</p>} />
-          </Routes>
-        </MemoryRouter>
+        <AuthContext.Provider value={{ status } as AuthContextValue}>
+          <MemoryRouter initialEntries={[`/auth/discord/callback${query}`]}>
+            <Routes>
+              <Route path="/auth/discord/callback" element={<DiscordCallbackPage />} />
+              <Route path="/organizations/30/drive" element={<p>作成した組織</p>} />
+              <Route path="/settings/user" element={<p>ユーザー情報</p>} />
+              <Route path="/organization-invitations/a" element={<p>招待の確認</p>} />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
       </QueryClientProvider>
     </StrictMode>,
   );

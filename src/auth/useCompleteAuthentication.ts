@@ -15,7 +15,7 @@ export function useCompleteAuthentication<T>(
       // 未ログイン時の初回 /me が認証後に401を返すと、作成済みsessionを
       // unauthenticated状態で上書きするため、認証前に古い認証確認を確実に止める。
       await queryClient.cancelQueries({ queryKey: authKeys.me });
-      const { created_organization: created } = await authenticate(input);
+      const verification = await authenticate(input);
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== authKeys.me[0],
       });
@@ -27,9 +27,17 @@ export function useCompleteAuthentication<T>(
         queryFn: ({ signal }) => fetchCurrentUser({ signal }),
         staleTime: 0,
       });
-      return created;
+      return verification;
     },
-    onSuccess: (created) => {
+    onError: () => {
+      // 止めた認証確認をやり直す。連携に失敗しても、ログイン中のまま設定の画面へ戻れるようにする。
+      void queryClient.invalidateQueries({ queryKey: authKeys.me });
+    },
+    onSuccess: ({ created_organization: created, linked }) => {
+      if (linked) {
+        void navigate("/settings/user", { replace: true });
+        return;
+      }
       const returnPath = localStorage.getItem(AUTH_RETURN_PATH_KEY);
       if (returnPath) {
         localStorage.removeItem(AUTH_RETURN_PATH_KEY);

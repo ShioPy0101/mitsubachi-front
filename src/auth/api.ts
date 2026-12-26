@@ -45,6 +45,8 @@ export function checkRegistrationInvitation(inviteCode: string, signal: AbortSig
 export const verificationSchema = z.object({
   // 組織作成の招待で登録したときだけ届く。
   created_organization: z.object({ id: z.number() }).nullish(),
+  // ログイン中のアカウントに Discord を連携したときだけ true。
+  linked: z.boolean().optional(),
 });
 
 export type Verification = z.infer<typeof verificationSchema>;
