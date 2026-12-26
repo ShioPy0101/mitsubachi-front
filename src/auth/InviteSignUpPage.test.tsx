@@ -13,8 +13,7 @@ import { LoginPage } from "./LoginPage";
 
 const CODE = "secret+code";
 const LINK = `/sign-up/invite?${new URLSearchParams({ invite: CODE })}`;
-const DISCORD_ONLY =
-  "招待コードもメールアドレスも入力不要です。Discordアカウントだけで登録できます。";
+const DISCORD_ONLY = "Discordアカウントだけで登録できます。";
 
 type Reply = { status?: number; body: unknown };
 let replies: Record<string, Reply>;
@@ -132,7 +131,7 @@ it("Discord のみのリンクでは、Discord の案内とボタンだけを出
   expect(screen.getByText(DISCORD_ONLY)).toBeVisible();
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(container).not.toHaveTextContent(/組織|管理者/);
+  expect(container).not.toHaveTextContent(/組織|管理者|招待コード|ドライブ/);
   expect(container).not.toHaveTextContent(CODE);
 });
 
@@ -145,7 +144,7 @@ it.each([
   expect(await screen.findByRole("button", { name: "メールを送信" })).toBeVisible();
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("button", { name: /Discord/ })).toBeNull();
-  expect(screen.queryByLabelText("招待コード")).toBeNull();
+  expect(container).not.toHaveTextContent(/招待コード|ドライブ/);
   expect(container).not.toHaveTextContent(CODE);
 });
 
@@ -181,14 +180,18 @@ it.each([
 it.each([
   ["無効", INVITATION, refusal("invalid_invitation", "招待が見つかりません", 404)],
   ["期限切れ", CHECK, refusal("invitation_expired", "有効期限が切れています")],
-  ["使用済み", CHECK, refusal("invitation_consumed", "既に使用されています")],
+  [
+    "使用済み",
+    CHECK,
+    refusal("invitation_consumed", "この招待コードは既に使用されています"),
+  ],
   ["上限到達", CHECK, refusal("invitation_exhausted", "上限に達しました")],
   ["取り消し", CHECK, refusal("invitation_revoked", "無効になっています")],
 ])(
   "%sの招待では、フォームを出さずに利用できないと示す",
   async (_label, path, reply) => {
     replies[path] = reply;
-    open(LINK);
+    const { container } = open(LINK);
     expect(
       await screen.findByRole("heading", { name: "この招待リンクは利用できません" }),
     ).toBeVisible();
@@ -199,12 +202,13 @@ it.each([
 
 it("確認の通信に失敗したときは、招待が無効とは示さず、やり直せる", async () => {
   replies[INVITATION] = refusal("internal", "混み合っています", 503);
-  open(LINK);
+  const { container } = open(LINK);
   expect(await screen.findByRole("alert")).toHaveTextContent("混み合っています");
   expect(screen.queryByText("この招待リンクは利用できません")).toBeNull();
   replies[INVITATION] = invitation({ registration_method: "email" });
   await user.click(screen.getByRole("button", { name: "再試行" }));
   expect(await screen.findByRole("button", { name: "メールを送信" })).toBeVisible();
+  expect(container).not.toHaveTextContent("招待コード");
 });
 
 it("送信した時点で使えなくなっていたら、フォームを閉じて理由を示す", async () => {
@@ -218,7 +222,7 @@ it("送信した時点で使えなくなっていたら、フォームを閉じ�
     "a@example.com",
   );
   await user.click(screen.getByRole("button", { name: "メールを送信" }));
-  expect(await screen.findByText("選んだ方法で登録できません")).toBeVisible();
+  expect(await screen.findByText("選んだ方法では登録できません。")).toBeVisible();
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 

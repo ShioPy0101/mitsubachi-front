@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 
+import type { ApiError } from "../api/errors";
 import type { OrganizationInvitation } from "../api/schemas";
 import { BrandMark } from "../components/BrandMark";
 import { ErrorState } from "../components/ErrorState";
@@ -29,6 +30,17 @@ export function InviteSignUpPage() {
   );
 }
 
+// サーバーの説明は招待コードの入力を前提にしているので、招待リンクを開いた人に合わせて言い換える。
+const refusalReasons: Record<string, string> = {
+  invitation_consumed: "このリンクはすでに使用されています。",
+  invitation_exhausted: "このリンクは利用可能回数の上限に達しました。",
+  invitation_expired: "リンクの有効期限が切れています。",
+  invitation_method_not_allowed: "選んだ方法では登録できません。",
+};
+
+/** 登録できない理由。見出し以上に伝えることが無ければ空文字。 */
+const refusalReason = (error: ApiError) => refusalReasons[error.code ?? ""] ?? "";
+
 /** 招待を使えると確かめてから、登録フォームを出す。 */
 function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean }) {
   const invitation = useQuery({
@@ -49,9 +61,9 @@ function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean })
   const [refusal, setRefusal] = useState<string | null>(null);
   const unusable =
     refusal ??
-    (isUnusableInvitation(invitation.error) ? invitation.error.message : null);
+    (isUnusableInvitation(invitation.error) ? refusalReason(invitation.error) : null);
 
-  if (unusable) return <UnusableInvitationPage reason={unusable} />;
+  if (unusable !== null) return <UnusableInvitationPage reason={unusable} />;
   if (invitation.isPending) return <LoadingIndicator label="招待を確認しています" />;
   // 通信の失敗などは招待の問題とは限らないので、やり直せるようにする。
   if (invitation.isError) {
@@ -79,7 +91,7 @@ function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean })
       invitation={invitation.data}
       onInvitationError={(error) => {
         if (!isUnusableInvitation(error)) return false;
-        setRefusal(error.message);
+        setRefusal(refusalReason(error));
         return true;
       }}
     />
@@ -113,8 +125,6 @@ function InviteSignUpForms({
       <section className="auth-panel" aria-labelledby="auth-title">
         <BrandMark />
         <h1 id="auth-title">新規登録</h1>
-        {/* LP と同じ言葉で案内する。組織と管理者の仕組みは、登録する人には説明しない。 */}
-        {selfService ? <p>登録すると、自分専用のドライブを利用できます。</p> : null}
         {methods.length > 0 ? (
           <div className="form-stack">
             <AuthMethodForms
@@ -124,14 +134,14 @@ function InviteSignUpForms({
               onInvitationError={onInvitationError}
               discordDescription={
                 registrationMethod === "discord"
-                  ? "招待コードもメールアドレスも入力不要です。Discordアカウントだけで登録できます。"
+                  ? "Discordアカウントだけで登録できます。"
                   : undefined
               }
               sentNotice={
                 selfService
                   ? // 登録済みのアドレスにはログイン用のメールが届く。どちらを送ったかは、サーバーも画面も区別して示さない。
                     "にメールを送信しました。届いたリンクを15分以内に開いてください。届かない場合や入力を間違えた場合は、メールアドレスを直して再送信できます。登録済みのメールアドレスには、ログイン用のリンクが届きます。"
-                  : "に確認メールを送信しました。届かない場合や入力を間違えた場合は、メールアドレスを直して再送信できます。招待リンクは、登録が完了するまで使用済みになりません。有効なのは、最後に送信したメールのリンクだけです。"
+                  : "に確認メールを送信しました。届かない場合や入力を間違えた場合は、メールアドレスを直して再送信できます。有効なのは、最後に送信したメールのリンクだけです。"
               }
             />
           </div>
@@ -161,7 +171,7 @@ function UnusableInvitationPage({ reason }: { reason: string }) {
   return (
     <main className="state-page">
       <h1>この招待リンクは利用できません</h1>
-      <p role="alert">{reason}</p>
+      {reason ? <p role="alert">{reason}</p> : null}
       <p>招待リンクを受け取った相手に、新しいリンクを確認してください。</p>
       <Link to="/sign-in">登録済みの方はログイン</Link>
     </main>
@@ -172,9 +182,7 @@ function ReopenLinkPage() {
   return (
     <main className="state-page">
       <h1>招待リンクをもう一度開いてください</h1>
-      <p>
-        ページを再読み込みしたり、ほかの画面へ移動したりすると、招待の情報は消えます。登録を続けるには、元の招待リンクを開き直してください。
-      </p>
+      <p>登録を続けるには、元の招待リンクを開き直してください。</p>
       <Link to="/sign-in">登録済みの方はログイン</Link>
     </main>
   );
