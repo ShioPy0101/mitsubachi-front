@@ -271,6 +271,53 @@ it("URL から招待コードを消し、メールの登録へ渡し、離れた
   expect(await screen.findByLabelText("招待コード")).toHaveValue("");
 });
 
+it.each(["membership", "tenant_creation"])(
+  "登録済みの人は、%s の招待からログインすると参加の確認画面へ戻る",
+  async (kind) => {
+    replies[INVITATION] = invitation({ kind });
+    open(LINK);
+    await user.click(
+      await screen.findByRole("link", { name: "アカウントをお持ちの方はログイン" }),
+    );
+    expect(
+      await screen.findByText("ログイン後に招待確認画面へ戻ります。"),
+    ).toBeVisible();
+
+    // 認証方式ごとの画面は、どれも同じ処理で戻る。ここでは Discord のログインで確かめる。
+    cleanup();
+    router.dispose();
+    replies["/api/v1/auth/discord/callback"] = { body: { created_organization: null } };
+    replies["/api/v1/me"] = {
+      body: { data: { id: 1, email: null, role: "member" } },
+    };
+    open("/auth/discord/callback?code=c&state=s");
+    expect(await screen.findByText("参加の確認")).toBeVisible();
+    expect(router.state.location.pathname).toBe(
+      `/organization-invitations/${encodeURIComponent(CODE)}`,
+    );
+    expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBeNull();
+  },
+);
+
+it("使い終えた組織作成の招待でも、登録済みの本人はログインして確認画面へ戻れる", async () => {
+  replies[INVITATION] = invitation({ kind: "tenant_creation" });
+  replies[CHECK] = refusal("invitation_consumed");
+  open(LINK);
+  await user.click(await screen.findByRole("link", { name: "登録済みの方はログイン" }));
+  expect(await screen.findByText("ログイン後に招待確認画面へ戻ります。")).toBeVisible();
+});
+
+it("新規登録専用のリンクからログインへ移っても、戻り先に招待コードを渡さない", async () => {
+  open(LINK);
+  await user.click(
+    await screen.findByRole("link", { name: "アカウントをお持ちの方はログイン" }),
+  );
+  expect(await screen.findByRole("heading", { name: "ログイン" })).toBeVisible();
+  expect(screen.queryByText("ログイン後に招待確認画面へ戻ります。")).toBeNull();
+  expect(localStorage).toHaveLength(0);
+  await waitFor(expectNoTrace);
+});
+
 it("ログイン画面から「戻る」で戻っても、招待コードは復元しない", async () => {
   open(LINK);
   await user.click(

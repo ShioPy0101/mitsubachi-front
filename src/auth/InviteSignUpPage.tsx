@@ -41,6 +41,17 @@ const refusalReasons: Record<string, string> = {
 /** 登録できない理由。見出し以上に伝えることが無ければ空文字。 */
 const refusalReason = (error: ApiError) => refusalReasons[error.code ?? ""] ?? "";
 
+/**
+ * 組織に参加する（組織を作る）招待を、登録済みの人が承諾する画面。新規登録専用のリンクには無いので undefined。
+ *
+ * 招待コードの扱いは目的で分かれる。新規登録に使うコードは登録画面を離れたら捨てる。組織参加のコードは、ログインを挟んで
+ * 確認画面へ戻るための行き先として、参加のフロー（OrganizationInvitationPage と LoginPage）に渡す。
+ */
+const confirmationPathOf = (code: string, { kind }: OrganizationInvitation) =>
+  kind === "self_service_signup"
+    ? undefined
+    : `/organization-invitations/${encodeURIComponent(code)}`;
+
 /** 招待を使えると確かめてから、登録フォームを出す。 */
 function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean }) {
   const invitation = useQuery({
@@ -48,8 +59,15 @@ function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean })
     queryFn: async ({ signal }) => {
       const found = await fetchOrganizationInvitation(code, { signal });
       // 登録済みの人は新規登録できるかを問わない。使えるかどうかは、移った先の確認画面が示す。
-      if (!signedIn) await checkRegistrationInvitation(code, signal);
-      return found;
+      if (signedIn) return { found, unusable: null };
+      try {
+        await checkRegistrationInvitation(code, signal);
+      } catch (error) {
+        if (!isUnusableInvitation(error)) throw error;
+        // 使い終えた招待でも、登録済みの本人はログインすれば作成済みの組織を開けるので、種類も返す。
+        return { found, unusable: refusalReason(error) };
+      }
+      return { found, unusable: null };
     },
     // キーと応答に招待コードが入る。画面を離れたら、すぐにキャッシュから消す。
     gcTime: 0,
@@ -61,9 +79,14 @@ function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean })
   const [refusal, setRefusal] = useState<string | null>(null);
   const unusable =
     refusal ??
+    invitation.data?.unusable ??
     (isUnusableInvitation(invitation.error) ? refusalReason(invitation.error) : null);
 
-  if (unusable !== null) return <UnusableInvitationPage reason={unusable} />;
+  const confirmationPath =
+    invitation.data && confirmationPathOf(code, invitation.data.found);
+
+  if (unusable !== null)
+    return <UnusableInvitationPage reason={unusable} returnTo={confirmationPath} />;
   if (invitation.isPending) return <LoadingIndicator label="招待を確認しています" />;
   // 通信の失敗などは招待の問題とは限らないので、やり直せるようにする。
   if (invitation.isError) {
@@ -78,17 +101,17 @@ function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean })
     );
   }
   if (signedIn) {
-    return invitation.data.kind === "self_service_signup" ? (
-      <NewUsersOnlyPage />
+    return confirmationPath ? (
+      <Navigate to={confirmationPath} replace />
     ) : (
-      <Navigate to={`/organization-invitations/${encodeURIComponent(code)}`} replace />
+      <NewUsersOnlyPage />
     );
   }
 
   return (
     <InviteSignUpForms
       code={code}
-      invitation={invitation.data}
+      invitation={invitation.data.found}
       onInvitationError={(error) => {
         if (!isUnusableInvitation(error)) return false;
         setRefusal(refusalReason(error));
@@ -150,13 +173,11 @@ function InviteSignUpForms({
             現在、この招待リンクでは登録できません。しばらく待ってからもう一度お試しください。
           </p>
         )}
-        {/* ログイン画面へ招待コードは渡さない。個別の招待は、ログインした後に開き直すと参加の確認へ進む。 */}
-        {selfService ? null : (
-          <p className="field-hint">
-            アカウントをお持ちの方は、ログインした後に招待リンクをもう一度開いてください。
-          </p>
-        )}
-        <Link to="/sign-in" className="text-button">
+        <Link
+          to="/sign-in"
+          state={loginState(confirmationPathOf(code, invitation))}
+          className="text-button"
+        >
           アカウントをお持ちの方はログイン
         </Link>
         <Link to="/privacy" className="muted-link">
@@ -167,13 +188,25 @@ function InviteSignUpForms({
   );
 }
 
-function UnusableInvitationPage({ reason }: { reason: string }) {
+/** ログイン後に戻る画面を、LoginPage が受け取る形で渡す。 */
+const loginState = (returnTo?: string) =>
+  returnTo ? { from: { pathname: returnTo } } : undefined;
+
+function UnusableInvitationPage({
+  reason,
+  returnTo,
+}: {
+  reason: string;
+  returnTo?: string;
+}) {
   return (
     <main className="state-page">
       <h1>この招待リンクは利用できません</h1>
       {reason ? <p role="alert">{reason}</p> : null}
       <p>招待リンクを受け取った相手に、新しいリンクを確認してください。</p>
-      <Link to="/sign-in">登録済みの方はログイン</Link>
+      <Link to="/sign-in" state={loginState(returnTo)}>
+        登録済みの方はログイン
+      </Link>
     </main>
   );
 }
