@@ -186,7 +186,7 @@ it("URL と作成された組織を示し、残り0回で止めても URL を残
   renderAt("/5");
   expect(await screen.findByText("Discordのみ")).toBeVisible();
   expect(await screen.findByLabelText("直接登録用URL")).toHaveValue(
-    `${window.location.origin}/sign-up?invite=PUBLIC-1`,
+    `${window.location.origin}/sign-up/invite?invite=PUBLIC-1`,
   );
   expect(await screen.findByRole("link", { name: "丸山の組織" })).toHaveAttribute(
     "href",

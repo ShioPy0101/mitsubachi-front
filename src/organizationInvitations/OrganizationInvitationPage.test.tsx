@@ -162,6 +162,7 @@ describe("OrganizationInvitationPage", () => {
 describe("JoinOrganizationPage", () => {
   it.each([
     "https://front.example/organization-invitations/abc123",
+    "https://front.example/sign-up/invite?invite=abc123",
     "https://front.example/sign-up?invite=abc123",
     "https://lp.example/station/#invite=abc123",
   ])("moves to invitation confirmation without accepting directly (%s)", (url) => {
@@ -213,7 +214,7 @@ function renderInvitation({
                 path="/organizations/:organizationId/drive"
                 element={<LocationProbe />}
               />
-              <Route path="/sign-up" element={<div>Sign-up page</div>} />
+              <Route path="/sign-up/invite" element={<div>Sign-up page</div>} />
               <Route
                 path="/sign-in"
                 element={

@@ -13,7 +13,8 @@ export function useDiscordAvailability() {
     queryFn: ({ signal }) => fetchDiscordAvailability(signal),
     retry: false,
   });
-  return isError ? false : data;
+  // 取得済みなら、再確認に失敗しても使い続ける。false に戻すと、Discord を選んだ人の選択が消える。
+  return data ?? (isError ? false : undefined);
 }
 
 /** Discord の認可画面へ移動する。requestUrl は、ログイン・新規登録・連携のどれかを始めて URL を受け取る。 */
@@ -23,6 +24,8 @@ export function useDiscordRedirect<T = void>(
 ) {
   const start = useMutation({
     mutationFn: (input: T) => requestUrl(input),
+    // 送った値には招待コードが入ることがある。画面を離れた後もキャッシュに残さない。
+    gcTime: 0,
     onSuccess: (url) => window.location.assign(url),
     onError: options.onError,
   });

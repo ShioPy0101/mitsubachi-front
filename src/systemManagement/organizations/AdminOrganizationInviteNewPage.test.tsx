@@ -46,7 +46,7 @@ async function issueInvite() {
 }
 
 const cases = [
-  ["直接登録用URL", `${window.location.origin}/sign-up?invite=fixture%2Bcode`],
+  ["直接登録用URL", `${window.location.origin}/sign-up/invite?invite=fixture%2Bcode`],
   ["LP経由URL", "https://info.mitsubachi.shiosalt.com/#invite=fixture%2Bcode"],
 ];
 

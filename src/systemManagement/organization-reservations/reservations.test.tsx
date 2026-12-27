@@ -147,7 +147,7 @@ it("reserves a tenant and shows the same invitation links as an ordinary invite"
   fireEvent.click(screen.getByRole("button", { name: "予約して招待コードを発行" }));
 
   expect(await screen.findByLabelText("直接登録用URL")).toHaveValue(
-    `${window.location.origin}/sign-up?invite=CODE-1`,
+    `${window.location.origin}/sign-up/invite?invite=CODE-1`,
   );
   // 空欄の招待先と有効期限は送らず、サーバーの既定に任せる。
   expect(apiRequest).toHaveBeenCalledWith(path, {
