@@ -119,6 +119,34 @@ it("separates what the user asked for, the settings at the time, and what happen
   expect(screen.getByText("終了").nextElementSibling).toHaveTextContent("未記録");
 });
 
+it("does not call naming a success when no name was obtained", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: {
+      ...job,
+      conditions: {
+        ...conditions,
+        requested: {
+          ...conditions.requested,
+          settings: { ...conditions.requested.settings, keep_names: false },
+        },
+      },
+      stages: [
+        {
+          key: "naming",
+          status: "no_result",
+          reason: "no_title",
+          counts: { name_targets: 2, names_proposed: 0, folder_name: "no_title" },
+        },
+      ],
+    },
+  });
+  renderPage();
+  const [requested, , result] = await condition("内容に合わせた名前の変更");
+  expect(requested).toBe("変更する");
+  expect(result).toBe("結果なし使える名前の案が得られず、名前を付けられませんでした");
+  expect(screen.getByText(/案があった対象 0・フォルダ 案なし/)).toBeVisible();
+});
+
 it("shows missing conditions as unrecorded instead of today's defaults", async () => {
   vi.mocked(apiRequest).mockResolvedValue({
     data: {

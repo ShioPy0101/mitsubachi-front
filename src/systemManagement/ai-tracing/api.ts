@@ -15,6 +15,7 @@ const meta = z.object({
 const statuses = z.object({
   provider_http: count,
   provider_state: text,
+  provider_state_absent: z.boolean().nullish(),
   gateway_http: count,
   gateway_verdict: text,
   failure_code: text,
@@ -38,6 +39,8 @@ const requestRow = z.object({
   input_tokens: count,
   output_tokens: count,
   statuses,
+  // 同じGatewayリクエストの中で何回目の呼び出しか。文章系だけが持つ。
+  gateway_call: z.object({ position: z.number(), count: z.number() }).nullish(),
   job_count: z.number(),
   jobs: z.array(
     z.object({
@@ -60,6 +63,8 @@ const availability = z.object({
   reason: text,
   bytes: count,
   characters: count,
+  expires_at: text,
+  expired_at: text,
 });
 const audioPart = z.object({
   sent_start_ms: z.number(),
@@ -135,6 +140,7 @@ export type AiRequestDetail = z.infer<typeof requestDetail>;
 const content = z.object({
   available: z.boolean(),
   reason: text,
+  expired_at: text,
   format: z.enum(["json", "text"]).optional(),
   content: z.string().optional(),
   basis: text,
@@ -181,7 +187,9 @@ const stage = z.object({
   started_at: text,
   finished_at: text,
   next_attempt_at: text,
-  counts: z.record(z.string(), z.union([z.number(), z.boolean()])).nullish(),
+  counts: z
+    .record(z.string(), z.union([z.number(), z.boolean(), z.string()]))
+    .nullish(),
 });
 export type AiJobStage = z.infer<typeof stage>;
 const conditions = z.object({

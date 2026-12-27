@@ -4684,6 +4684,11 @@ tr.dragging-row .drive-item-info-action {
   border-inline-start-color: var(--color-danger);
 }
 
+.ai-trace-stages li[data-status="partial"],
+.ai-trace-stages li[data-status="no_result"] {
+  border-inline-start-color: var(--color-warning);
+}
+
 .ai-trace-stages li[data-status="running"] {
   border-inline-start-color: var(--color-primary);
 }

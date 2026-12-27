@@ -124,6 +124,11 @@ export const failureReasons: Record<string, string> = {
   provider_safety_block: "提供元の安全性チェックで停止",
   provider_timeout: "提供元の応答がタイムアウト",
   provider_unreachable: "提供元から応答がありませんでした",
+  provider_response_interrupted: "提供元の応答が途中で途切れました",
+  provider_invalid_decisions: "提供元の意思決定の応答が不正な形式でした",
+  transport_error: "提供元との通信に失敗しました",
+  request_aborted: "リクエストが中断されました",
+  inference_error: "Gatewayの処理中にエラーが発生しました",
   quota_rpm: "1分のリクエスト数（RPM）の利用枠で待機",
   quota_tpm: "1分の入力トークン数（TPM）の利用枠で待機",
   quota_rpd: "1日のリクエスト数（RPD）の利用枠で待機",
@@ -158,6 +163,8 @@ export const stageNames: Record<string, string> = {
 };
 export const stageStatuses: Record<string, string> = {
   succeeded: "成功",
+  partial: "一部だけ",
+  no_result: "結果なし",
   failed: "失敗",
   running: "処理中",
   waiting: "待機中",
@@ -178,6 +185,12 @@ const stageReasons: Record<string, string> = {
   no_change: "実行しましたが、変更はありませんでした",
   answer_unusable: "応答を使えなかったため、文章補正の結果を確定しました",
   request_refused: "要求が受け付けられず、文章補正の結果を確定しました",
+  no_title: "使える名前の案が得られず、名前を付けられませんでした",
+  some_without_title: "一部は名前の案が得られず、元の名前のままです",
+  naming_outcome_unrecorded:
+    "名前は変わっていませんが、案が無かったのか、同じ名前だったのかの記録がありません",
+  unanswered_materials: "応答に含まれなかった素材は、元の文章のままです",
+  tag_call_failed: "タグを尋ねた呼び出しが失敗しました（ほかの結果は反映済み）",
   tagging_failed: "タグを付けられませんでした（ほかの結果は反映済み）",
   not_asked: "モデルに尋ねた記録がありません",
   before_word_records: "語ごとの記録を始める前のジョブです",
@@ -213,6 +226,7 @@ export const verdicts: Record<string, string> = {
   unusable: "応答を利用不能と判定",
   provider_error: "提供元がエラーを返した",
   no_answer: "応答なし",
+  undetermined: "判定の記録なし",
 };
 export const adoptions: Record<string, string> = {
   saved: "保存した",
@@ -246,8 +260,14 @@ export type ContentPart = keyof typeof contentParts;
 export const missingReasons: Record<string, string> = {
   audio_not_stored:
     "未保存です。送信した音声そのものは保存していません。元音声のどの範囲を送ったかは「送信した音声」で確認できます。",
+  expired:
+    "保存期間を過ぎたため、本文を消去しました。ステータス・トークン数・処理の結果は残っています。",
+  file_missing:
+    "保存した記録はありますが、ファイルが見つからないか、内容が保存時と一致しません。",
+  not_kept:
+    "未保存です。応答は受け取りましたが、ファイルを保存できませんでした。Gatewayが変換した結果は「Gatewayの変換後」で確認できます。",
   success_not_stored:
-    "未保存です。成功した文字起こしの生レスポンスは保存していません。Gatewayが変換した結果は「Gatewayの変換後」で確認できます。",
+    "未保存です。成功した文字起こしの生レスポンスを保存する前のリクエストか、応答が渡されませんでした。Gatewayが変換した結果は「Gatewayの変換後」で確認できます。",
   not_recorded:
     "未保存です。この内容の記録を始める前のリクエストか、記録がありません。",
   too_large: "未保存です。応答が記録できる大きさを超えていました。",
