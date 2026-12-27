@@ -27,17 +27,39 @@ const signupLinkSchema = z.object({
 });
 export type SignupLink = z.infer<typeof signupLinkSchema>;
 
+const registrantSchema = z.object({
+  id: z.number(),
+  email: z.string().nullable(),
+  discord_username: z.string().nullable().optional(),
+  display_name: z.string(),
+});
+
 const createdOrganizationSchema = z.object({
   id: z.number(),
   name: z.string(),
   created_at: z.string(),
-  registrant: z.object({
-    id: z.number(),
-    email: z.string().nullable(),
-    discord_username: z.string().nullable().optional(),
-    display_name: z.string(),
-  }),
+  registrant: registrantSchema,
+  // コピーされた順の紹介の経路。直接の登録では null。識別子と時刻はブラウザが作った、未検証の値。
+  referral_route: z
+    .array(
+      z.object({
+        id: z.string(),
+        source: z.string(),
+        ts: z.number(),
+        // そのコピーのリンクから登録した人（一部）。コピーした人ではない。
+        registrants: z.array(registrantSchema),
+        registrant_count: z.number(),
+        // そこからさらにコピーされたリンクも含む登録数。
+        descendant_count: z.number(),
+      }),
+    )
+    .nullable()
+    // この項目より前の API は返さない。
+    .default(null),
 });
+export type ReferralRoute = NonNullable<
+  z.infer<typeof createdOrganizationSchema>["referral_route"]
+>;
 
 export const signupLinkStatuses: Record<SignupLink["status"], string> = {
   active: "利用可能",

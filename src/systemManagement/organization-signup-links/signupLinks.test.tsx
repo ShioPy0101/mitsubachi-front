@@ -53,10 +53,12 @@ const policy = (id: number, name: string, limited: boolean) => ({
 });
 let link: typeof active;
 let conflict: boolean;
+let referralRoute: object[] | null | undefined;
 
 beforeEach(() => {
   link = active;
   conflict = false;
+  referralRoute = undefined;
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;
   };
@@ -83,6 +85,7 @@ beforeEach(() => {
               name: "丸山の組織",
               created_at: "2026-12-21T00:00:00Z",
               registrant: { id: 9, email: "maru@example.com", display_name: "丸山" },
+              referral_route: referralRoute,
             },
           ],
           meta,
@@ -232,4 +235,46 @@ it("確認してから無効化し、その後は URL と変更の操作を出�
   expect(screen.queryByLabelText("直接登録用URL")).not.toBeInTheDocument();
   expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   expect(await screen.findByRole("link", { name: "丸山の組織" })).toBeVisible();
+});
+
+it.each([undefined, null])(
+  "経路の無い登録（%s）は、直接の登録として示す",
+  async (value) => {
+    referralRoute = value;
+    renderAt("/5");
+    expect(await screen.findByRole("cell", { name: "直接" })).toBeVisible();
+    expect(screen.queryByText(/紹介（/)).toBeNull();
+  },
+);
+
+it("紹介経由の登録では、経路ごとに登録者と人数を示し、紹介者とは書かない", async () => {
+  const registrant = { id: 7, email: null, discord_username: "suzu" };
+  referralRoute = [
+    {
+      id: "a".repeat(16),
+      source: "lp_copy",
+      ts: 1798416000,
+      registrants: [{ ...registrant, display_name: "鈴木" }],
+      registrant_count: 3,
+      descendant_count: 4,
+    },
+    {
+      id: "b".repeat(16),
+      source: "lp_copy",
+      ts: 253402300799,
+      registrants: [],
+      registrant_count: 0,
+      descendant_count: 1,
+    },
+  ];
+  renderAt("/5");
+  const summary = await screen.findByText("紹介（コピー2回）");
+  const [first, second] = within(summary.closest("td")!).getAllByRole("listitem", {
+    hidden: true,
+  });
+  expect(first).toHaveTextContent("a".repeat(16));
+  expect(first).toHaveTextContent(/このリンクから登録：鈴木（.*suzu.*）、ほか2人/);
+  expect(first).toHaveTextContent("この先も含む登録：4件");
+  expect(second).toHaveTextContent("このリンクから登録：なし");
+  expect(screen.queryByText(/紹介者|紹介した人/)).toBeNull();
 });
