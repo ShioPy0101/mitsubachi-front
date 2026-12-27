@@ -11,6 +11,7 @@ const actionLabels: Record<string, string> = {
   "organization.membership_created": "メンバーが参加",
   "organization.membership_updated": "所属設定を更新",
   "user.profile_updated": "ユーザー情報を更新",
+  "user.discord_account_link_requested": "Discordアカウントの連携を申請",
   "user.discord_account_linked": "Discordアカウントを連携",
   "user.discord_account_unlinked": "Discordアカウントの連携を解除",
   "user.discord_account_link_failed": "Discordアカウントの連携を開始できず",
