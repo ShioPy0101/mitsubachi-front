@@ -155,11 +155,6 @@ function InviteSignUpForms({
               methods={methods}
               resolveInviteCode={() => code}
               onInvitationError={onInvitationError}
-              discordDescription={
-                registrationMethod === "discord"
-                  ? "Discordアカウントだけで登録できます。"
-                  : undefined
-              }
               sentNotice={
                 selfService
                   ? // 登録済みのアドレスにはログイン用のメールが届く。どちらを送ったかは、サーバーも画面も区別して示さない。
@@ -215,7 +210,6 @@ function ReopenLinkPage() {
   return (
     <main className="state-page">
       <h1>招待リンクをもう一度開いてください</h1>
-      <p>登録を続けるには、元の招待リンクを開き直してください。</p>
       <Link to="/sign-in">登録済みの方はログイン</Link>
     </main>
   );

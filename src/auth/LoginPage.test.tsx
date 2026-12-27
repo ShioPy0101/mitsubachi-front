@@ -75,7 +75,11 @@ describe("authentication routes", () => {
     );
     renderAuth("/sign-in");
     expect(screen.getByLabelText("メールアドレス")).toBeVisible();
+    expect(
+      screen.queryByText("入力したメールアドレスに確認メールを送信します。"),
+    ).toBeNull();
     await pick("Discord");
+    expect(screen.queryByText(/利用するのは、DiscordのユーザーID/)).toBeNull();
     expect(
       screen.queryByRole("textbox", { name: "メールアドレス" }),
     ).not.toBeInTheDocument();
@@ -129,11 +133,16 @@ describe("authentication routes", () => {
 
   it.each([
     ["/settings/user", "ログイン後にユーザー情報の画面へ戻ります。", "/settings/user"],
-    ["//evil.example", "入力したメールアドレスに確認メールを送信します。", null],
+    ["//evil.example", null, null],
   ])("returns only to a known page after login: %s", (pathname, text, saved) => {
     localStorage.removeItem("mitsubachi.auth.returnPath");
     renderAuth({ pathname: "/sign-in", state: { from: { pathname } } });
-    expect(screen.getByText(text)).toBeVisible();
+    expect(screen.getByRole("button", { name: "メールを送信" })).toBeVisible();
+    if (text) {
+      expect(screen.getByText(text)).toBeVisible();
+    } else {
+      expect(screen.queryByText(/ログイン後に.*戻ります。/)).toBeNull();
+    }
     expect(localStorage.getItem("mitsubachi.auth.returnPath")).toBe(saved);
   });
 
