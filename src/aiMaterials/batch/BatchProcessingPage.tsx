@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, Play, UploadCloud, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { canUseSystemAdmin } from "../../auth/permissions";
 import { useAuth } from "../../auth/useAuth";
@@ -34,6 +34,7 @@ import { audioSubmissionKeys } from "../audioSubmissions";
 import { OptionCard } from "../OptionCard";
 import { OneFolderFigure, SameFolderFigure } from "../optionFigures";
 import { useAudioOrganizing } from "../useAudioOrganizing";
+import { readBatchHandoff } from "./batchHandoff";
 import { DriveJobHistory } from "./DriveJobHistory";
 import { DrivePicker, type FolderChoice } from "./DrivePicker";
 import {
@@ -207,6 +208,20 @@ function BatchForm({
     maxBytes: limits.max_source_bytes,
   });
   const { sources } = batch;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const receivedState = useRef<unknown>(null);
+  useEffect(() => {
+    const items = readBatchHandoff(location.state, organizationId);
+    if (!items || receivedState.current === location.state) return;
+    receivedState.current = location.state;
+    batch.addItems(items, { keepOverLimit: true });
+    // 履歴の state は再読み込みでも残る。一覧から外した音声や開始済みの音声を足し直さないよう、受け取ったら消す。
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: null },
+    );
+  }, [batch, location, navigate, organizationId]);
   // 応答を失って同じ内容を送り直すときは同じIDを使い、二重に始めたり回数を使ったりしないようにする。
   const attempt = useRef<{ content: string; id: string }>();
 

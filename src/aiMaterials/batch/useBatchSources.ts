@@ -171,11 +171,13 @@ export function useBatchSources(
     void runUploads(added.map(({ key }, i) => ({ key, file: usable[i], parentId })));
   };
 
-  const addItems = (items: DriveItem[]) => {
+  // keepOverLimit は、選び直す画面が残っていない呼び出し元のためのもの。上限を超えても捨てずに一覧に入れ、
+  // 外す音声を利用者が選ぶまで開始を止める（開始の可否は BatchForm が判定する）。
+  const addItems = (items: DriveItem[], { keepOverLimit = false } = {}) => {
     const chosen = new Set(sources.map(({ item }) => item?.id));
     const next = items.filter(({ id }) => !chosen.has(id));
     if (!next.length) return true;
-    if (!accept(next.length)) return false;
+    if (!keepOverLimit && !accept(next.length)) return false;
     setSources((current) => [...current, ...next.map(fromItem)]);
     return true;
   };
