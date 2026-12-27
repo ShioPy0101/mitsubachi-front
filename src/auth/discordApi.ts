@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { apiRequest } from "../api/client";
 import { verificationSchema } from "./api";
+import type { ReferralElement } from "./referral";
 
 const path = "/api/v1/auth/discord";
 const linkPath = "/api/v1/me/discord_account";
@@ -19,11 +20,19 @@ export async function fetchDiscordAvailability(signal: AbortSignal) {
 }
 
 /** 認可画面の URL を受け取る。照合する値は、サーバーが Cookie セッションに置く。 */
-export async function startDiscordAuthentication(inviteCode?: string) {
+export async function startDiscordAuthentication({
+  inviteCode,
+  referralRoute,
+}: {
+  inviteCode?: string;
+  referralRoute?: ReferralElement[];
+}) {
   const { authorization_url } = authorizationUrlSchema.parse(
     await apiRequest(path, {
       method: "POST",
-      body: inviteCode ? { invite_code: inviteCode } : {},
+      body: inviteCode
+        ? { invite_code: inviteCode, referral_route: referralRoute }
+        : {},
     }),
   );
   return authorization_url;

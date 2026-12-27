@@ -1,4 +1,5 @@
 import { ApiError } from "../api/errors";
+import type { ReferralElement } from "./referral";
 
 export type AuthFormProps = {
   /** 外に置いた招待コード欄から、Enter でこのフォームを送るときに指定する。 */
@@ -6,6 +7,8 @@ export type AuthFormProps = {
   mode: "login" | "register";
   /** 送る招待コードを決める。ログインでは undefined、登録で使えるコードが無ければ null（送らない）。 */
   resolveInviteCode: () => string | null | undefined;
+  /** 紹介リンクの経路。Discord での登録だけが送る。 */
+  referralRoute?: ReferralElement[];
   /** 招待の問題を画面側で示したら true を返す。false なら、フォームが理由を示す。 */
   onInvitationError: (error: unknown) => boolean;
 };

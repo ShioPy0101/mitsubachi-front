@@ -87,7 +87,7 @@ describe("authentication routes", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Discordによる認証は利用できません",
     );
-    expect(startDiscordAuthentication).toHaveBeenCalledWith(undefined);
+    expect(startDiscordAuthentication).toHaveBeenCalledWith({ inviteCode: undefined });
   });
 
   it.each([
@@ -116,7 +116,9 @@ describe("authentication routes", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Discordで登録" }));
     expect(await screen.findByText(message)).toBeVisible();
-    expect(startDiscordAuthentication).toHaveBeenCalledWith("individual");
+    expect(startDiscordAuthentication).toHaveBeenCalledWith({
+      inviteCode: "individual",
+    });
   });
 
   it("submits only the chosen method when Enter is pressed in the shared code field", async () => {
@@ -126,7 +128,7 @@ describe("authentication routes", () => {
     await pick("Discord");
     await user.type(screen.getByLabelText("招待コード"), "typed{Enter}");
     await waitFor(() =>
-      expect(startDiscordAuthentication).toHaveBeenCalledWith("typed"),
+      expect(startDiscordAuthentication).toHaveBeenCalledWith({ inviteCode: "typed" }),
     );
     expect(registerByInvite).not.toHaveBeenCalled();
   });
