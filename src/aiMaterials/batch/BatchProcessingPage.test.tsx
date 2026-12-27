@@ -212,8 +212,9 @@ it("sends nothing until the start button, then starts every remaining source onc
   await waitFor(() => expect(starts()).toHaveLength(1));
   expect(starts()[0]).toMatchObject({
     source_ids: [41],
-    settings: { scope: "full", folder_mode: "none", keep_names: true },
+    settings: { scope: "full", folder_mode: "none" },
   });
+  expect(starts()[0]).not.toHaveProperty("settings.keep_names");
   expect(starts()[0]).not.toHaveProperty("destination_id");
   await waitFor(() =>
     expect(
