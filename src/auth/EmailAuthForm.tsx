@@ -75,7 +75,6 @@ export function EmailAuthForm({
         })(event)
       }
     >
-      <p>入力したメールアドレスに確認メールを送信します。</p>
       <label className="field">
         <span>メールアドレス</span>
         <input
