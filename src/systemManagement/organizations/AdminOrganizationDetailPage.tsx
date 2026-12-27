@@ -28,6 +28,12 @@ export function AdminOrganizationDetailPage() {
               <>
                 <Link
                   className="button button-secondary"
+                  to={`/organizations/${organization.id}/drive`}
+                >
+                  ドライブを開く
+                </Link>
+                <Link
+                  className="button button-secondary"
                   to={organizationManagementPath(organization.id)}
                 >
                   組織管理を開く
