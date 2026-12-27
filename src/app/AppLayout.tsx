@@ -1,5 +1,6 @@
 import {
   Building2,
+  HardDrive,
   LogOut,
   Menu,
   Moon,
@@ -342,6 +343,7 @@ function Sidebar({
           </NavLink>
         )}
         <NavLink to={drivePath} onClick={onNavigate}>
+          <HardDrive size={18} aria-hidden="true" />
           ドライブ
         </NavLink>
         {organizationId !== null && (
