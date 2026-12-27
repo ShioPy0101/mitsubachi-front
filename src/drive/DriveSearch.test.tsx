@@ -415,6 +415,57 @@ describe("文字起こしの検索", () => {
     expect(requests("/transcript_search")).toHaveLength(0);
   });
 
+  it.each([
+    ["閲覧だけができる", false],
+    ["操作もできる", true],
+  ])(
+    "解析結果を%s利用者に合わせて、編集とダウンロードを出し分ける",
+    async (_name, canOperate) => {
+      const sentence = {
+        id: 1,
+        start_ms: 1000,
+        end_ms: 2000,
+        source_ranges: [[1000, 2000]],
+        text: "次は渋谷です。",
+        downloadable: true,
+        revision: 0,
+      };
+      vi.mocked(apiRequest).mockImplementation((path) =>
+        Promise.resolve().then(() => {
+          if (path.endsWith("/audio_preferences"))
+            return {
+              data: { enabled: true, can_operate: canOperate, audio_organizing: null },
+            } as never;
+          if (path.endsWith("/audio_transcripts"))
+            return {
+              data: [
+                {
+                  id: 3,
+                  created_at: "2026-12-20",
+                  duration_ms: 9000,
+                  source_verified: true,
+                  needs_retranscription: false,
+                },
+              ],
+            } as never;
+          if (path.includes("/spans?view=materials"))
+            return {
+              data: { materials: [], sentences: [sentence], next_page: null },
+            } as never;
+          return respond(path) as never;
+        }),
+      );
+      openDrive("/organizations/13/drive?audioPreview=71");
+      expect(await screen.findByText("次は渋谷です。")).toBeInTheDocument();
+      expect(screen.getByLabelText("検索対象")).toHaveTextContent("文字起こし");
+      expect(screen.getByRole("button", { name: "編集履歴" })).toBeInTheDocument();
+      for (const name of ["編集", "ダウンロード"])
+        expect(screen.queryAllByRole("button", { name })).toHaveLength(
+          canOperate ? 1 : 0,
+        );
+    },
+  );
+
   it("検索語の記号を正規表現として扱わず、大文字と小文字を区別せずに強調する", () => {
     expect(highlightParts("100%は1000ではない", "100%")).toEqual([
       { text: "100%", match: true },

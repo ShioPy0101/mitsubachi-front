@@ -29,12 +29,15 @@ export function AudioFilePreview({
   item,
   startMs,
   showAnalysis,
+  readOnly = false,
 }: {
   organizationId: number | null;
   actor?: number;
   item: DriveItem;
   startMs?: number;
   showAnalysis?: boolean;
+  // 解析結果の編集と音声区間のダウンロードを出さない。
+  readOnly?: boolean;
 }) {
   const location = useLocation();
   const player = useRef<HTMLAudioElement>(null);
@@ -176,7 +179,7 @@ export function AudioFilePreview({
           displayGain={gain}
           activeRanges={transcriptSpan?.source_ranges}
           materials={materialSelection.ranges}
-          isDownloadTarget={materialSelection.isSelected}
+          isDownloadTarget={(id) => !readOnly && materialSelection.isSelected(id)}
           detailId={detailId}
           onPickMaterial={(id, ms) => {
             // 押した位置から再生し（素材の先頭に戻さない）、その素材の詳細を開く。
@@ -243,6 +246,7 @@ export function AudioFilePreview({
         actor={actor}
         timeMs={time * 1000}
         selection={materialSelection}
+        readOnly={readOnly}
         gainDb={exportGainDb}
         onRunChange={setTranscriptRun}
         fallback={

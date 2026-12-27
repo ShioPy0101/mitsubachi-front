@@ -88,6 +88,7 @@ import {
 import { normalizeAppError, type AppError } from "../errors/appError";
 import {
   canStartOrganizing,
+  canOperateAudio,
   useAudioPreferences,
 } from "../aiMaterials/audioPreferences";
 import {
@@ -398,7 +399,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       folderId ? fetchDriveItem(organizationId, folderId) : Promise.resolve(null),
     enabled: hasOrganization && mode === "drive" && folderId !== null,
   });
-  // 文字起こしの検索は、組織に所属していて AI 機能が有効なときだけ使える（サーバーも同じ条件で拒否する）。
+  // 文字起こしの検索は、結果を閲覧できるときだけ使える（サーバーも同じ条件で拒否する）。
   // 使えるか分かるまでは、URL で指定されていてもファイル名の検索に切り替えない。
   const transcriptSearchAvailable = audioPreferences?.enabled === true;
   const transcriptRequested = searchParams.get("target") === "transcript";
@@ -2679,6 +2680,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 item={previewItem}
                 startMs={previewStartMs}
                 showAnalysis={audioPreferences?.enabled && isAudioItem(previewItem)}
+                // 再取得が一時的に失敗しても、入力中の編集を閉じない。
+                readOnly={!canOperateAudio(audioPreferencesQuery.data)}
               />
             ) : (
               <Preview organizationId={organizationId} item={previewItem} />
