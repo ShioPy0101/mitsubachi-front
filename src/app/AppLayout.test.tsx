@@ -139,6 +139,14 @@ describe("AppLayout organization navigation", () => {
       );
     });
 
+    it("ナビゲーションのすべてのリンクにアイコンを出す", () => {
+      renderLayout({ initialEntry: "/organizations/7/drive", user: outsider() });
+      const nav = screen.getByRole("navigation", { name: "メインナビゲーション" });
+      for (const link of nav.querySelectorAll("a")) {
+        expect(link.querySelector("svg"), link.textContent ?? "").not.toBeNull();
+      }
+    });
+
     it("名前を確かめられない組織は記憶しない", () => {
       localStorage.setItem("mitsubachi.currentOrganizationId", "7");
       renderLayout({ initialEntry: "/organizations/999/drive", user: outsider() });
