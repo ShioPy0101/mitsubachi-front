@@ -26,6 +26,8 @@ import {
   useStoredAudioRunSettings,
 } from "../audioRunSettings";
 import { audioSubmissionKeys } from "../audioSubmissions";
+import { OptionCard } from "../OptionCard";
+import { OneFolderFigure, SameFolderFigure } from "../optionFigures";
 import { useAudioOrganizing } from "../useAudioOrganizing";
 import { DrivePicker, type FolderChoice } from "./DrivePicker";
 import {
@@ -310,25 +312,27 @@ function BatchForm({
       </section>
       <section aria-labelledby="batch-destination-title">
         <h2 id="batch-destination-title">3. 保存先を決める</h2>
-        <div role="radiogroup" aria-labelledby="batch-destination-title">
-          <label className="checkbox-field">
-            <input
-              type="radio"
-              name="batch-destination"
-              checked={folder === null}
-              onChange={() => setFolder(null)}
-            />
-            それぞれの音声と同じフォルダ
-          </label>
-          <label className="checkbox-field">
-            <input
-              type="radio"
-              name="batch-destination"
-              checked={folder !== null}
-              onChange={() => setPicker("folder")}
-            />
-            1つのフォルダに集める
-          </label>
+        <div
+          className="option-cards"
+          role="radiogroup"
+          aria-labelledby="batch-destination-title"
+        >
+          <OptionCard
+            type="radio"
+            name="batch-destination"
+            label="それぞれの音声と同じフォルダ"
+            figure={<SameFolderFigure />}
+            checked={folder === null}
+            onChange={() => setFolder(null)}
+          />
+          <OptionCard
+            type="radio"
+            name="batch-destination"
+            label="1つのフォルダに集める"
+            figure={<OneFolderFigure />}
+            checked={folder !== null}
+            onChange={() => setPicker("folder")}
+          />
         </div>
         {folder && (
           <p className="batch-destination">
