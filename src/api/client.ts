@@ -1,3 +1,4 @@
+import { observeServiceResponse } from "../serviceStatus/serviceStatus";
 import { ApiError, ApiNetworkError, parseApiError } from "./errors";
 
 type ApiRequestOptions = Omit<RequestInit, "body" | "credentials"> & {
@@ -48,8 +49,9 @@ export async function apiFetch(
     headers.set("Content-Type", "application/json");
   }
 
+  let response: Response;
   try {
-    return await fetch(url, {
+    response = await fetch(url, {
       ...init,
       headers,
       credentials: "include",
@@ -57,6 +59,15 @@ export async function apiFetch(
   } catch (error) {
     throw new ApiNetworkError(url, error);
   }
+  if (response.status === 503) {
+    // 呼び出し側も本文を読むので、複製から読む。
+    const body: unknown = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    observeServiceResponse(response.status, body);
+  }
+  return response;
 }
 
 export function apiUrl(path: string) {

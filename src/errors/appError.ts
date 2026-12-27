@@ -1,4 +1,5 @@
 import { ApiError, ApiNetworkError } from "../api/errors";
+import { isServiceSuspensionCode } from "../serviceStatus/serviceStatus";
 
 export type AppError = {
   code: string;
@@ -163,6 +164,8 @@ function codeForStatus(status: number) {
 
 function levelFor(code: string, status: number): AppError["level"] {
   if (status === 401) return "warn";
+  // 計画された停止は、開発者への報告を求める障害ではない。
+  if (isServiceSuspensionCode(code)) return "warn";
   if (["duplicate_name", "name_conflict", "auto_rename_required"].includes(code)) {
     return "info";
   }
