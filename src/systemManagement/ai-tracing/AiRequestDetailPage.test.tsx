@@ -130,6 +130,78 @@ it("shows this call's own result when the Gateway made several, and what has exp
   expect(screen.getByText(/^保存期限/)).toBeVisible();
 });
 
+it("shows what was left out of the answer and what each recording got, without the repeated text", async () => {
+  const batch = { audio_job_id: 7, source_id: 3, source_deleted: false, parts: [] };
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: {
+      ...detail,
+      content: { ...detail.content, recovery: { available: true } },
+      audio: {
+        request_ms: 120_000,
+        unplaced_count: 0,
+        batches: [
+          { ...batch, batch_id: 11, source_name: "正常.wav" },
+          { ...batch, batch_id: 12, source_name: "異常.wav" },
+        ],
+      },
+      recovery: {
+        provider_state: "incomplete",
+        pieces_before: 20_500,
+        pieces_after: 100,
+        repetitions: [
+          {
+            first_index: 40,
+            last_index: 20_439,
+            pattern_words: 20,
+            repeats: 1020,
+            removed_words: 20_400,
+            timed_words: 20_400,
+            short_words: 20_300,
+            reasons: ["short_words", "too_many_words_per_second"],
+            provider_start_ms: 61_000,
+            provider_end_ms: 81_400,
+            batch_ids: [12],
+          },
+        ],
+        batches: [
+          { batch_id: 11, words: 40, status: "complete", reasons: [], missing: [] },
+          {
+            batch_id: 12,
+            words: 60,
+            status: "partial",
+            reasons: ["repetition"],
+            missing: [[1_000, 50_000]],
+          },
+        ],
+      },
+    },
+  });
+  renderPage();
+  const section = await screen.findByRole("region", { name: "応答の部分採用" });
+  expect(section).toHaveTextContent(
+    "20語の並びが1,020回続いたうち、20,400語を除きました",
+  );
+  expect(section).toHaveTextContent("提供元の時刻 01:01.0 – 01:21.4");
+  expect(section).toHaveTextContent("影響した録音：異常.wav");
+  const rows = within(section).getAllByRole("row");
+  expect(rows[1]).toHaveTextContent(/正常\.wav影響なし40—/);
+  expect(rows[2]).toHaveTextContent("使える部分だけを採用（異常反復）");
+  expect(rows[2]).toHaveTextContent("00:01.0 – 00:50.0");
+  // 反復した文は、開いたときだけ読む（閲覧の記録が残る）。
+  expect(reads()).toEqual([]);
+  expect(screen.getByRole("button", { name: "除いた異常反復" })).toBeVisible();
+});
+
+it("does not claim a partial answer for one that was used whole", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({ data: detail });
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "除いた異常反復（なし）" }),
+  );
+  expect(screen.getByText(/検出しなかったか、検出を始める前/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "応答の部分採用" })).toBeNull();
+});
+
 it("reads a body only when opened, and never passes a converted result off as the raw one", async () => {
   vi.mocked(apiRequest).mockImplementation((path) =>
     Promise.resolve(

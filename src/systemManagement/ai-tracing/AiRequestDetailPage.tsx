@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
 import { AiProcessingTabs } from "./AiProcessingTabs";
 import { fetchAiRequest, type AiRequestDetail } from "./api";
+import { AnswerRecovery } from "./AnswerRecovery";
 import { AdoptionBadge, HttpStatus, OutcomeBadge, VerdictBadge } from "./badges";
 import { EventTimeline } from "./EventTimeline";
 import { dateTime, duration, number } from "./format";
@@ -201,6 +202,9 @@ function Detail({ request }: { request: AiRequestDetail }) {
           ]}
         />
       </section>
+      {request.recovery && (
+        <AnswerRecovery recovery={request.recovery} audio={request.audio} />
+      )}
       <RequestContent request={request} />
       {request.audio && <SentAudio audio={request.audio} />}
       <section className="board-section" aria-labelledby="request-attempts">

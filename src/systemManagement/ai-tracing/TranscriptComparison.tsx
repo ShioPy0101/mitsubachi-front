@@ -13,10 +13,12 @@ function Step({
   title,
   text,
   previous,
+  missing,
 }: {
   title: string;
   text?: string | null;
   previous?: string | null;
+  missing?: boolean | null;
 }) {
   return (
     <div className="ai-trace-step">
@@ -24,7 +26,11 @@ function Step({
       {text == null ? (
         <p className="board-muted">記録がありません</p>
       ) : text === "" ? (
-        <p className="board-muted">発話なし（空の結果）</p>
+        <p className="board-muted">
+          {missing
+            ? "文字起こしがありません（無音ではありません）"
+            : "発話なし（空の結果）"}
+        </p>
       ) : previous === text ? (
         <p className="board-muted">前の段階と同じです</p>
       ) : (
@@ -44,7 +50,16 @@ function MaterialComparison({ material }: { material: Material }) {
           {position(material.start_ms)} – {position(material.end_ms)}
         </span>
       </h4>
-      <Step title="割り当てられた文字起こし" text={material.assigned} />
+      {material.transcript_missing && (
+        <p className="ai-trace-missing">
+          この素材には、提供元の応答の異常で文字起こしがない音声があります。
+        </p>
+      )}
+      <Step
+        title="割り当てられた文字起こし"
+        text={material.assigned}
+        missing={material.transcript_missing}
+      />
       <Step
         title="文章補正の後"
         text={material.text_model}

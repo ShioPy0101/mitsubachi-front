@@ -83,6 +83,35 @@ const audioBatch = z.object({
   parts: z.array(audioPart),
 });
 export type AudioBatch = z.infer<typeof audioBatch>;
+const recovery = z.object({
+  provider_state: text,
+  pieces_before: count,
+  pieces_after: count,
+  repetitions: z.array(
+    z.object({
+      first_index: z.number(),
+      last_index: z.number(),
+      pattern_words: z.number(),
+      repeats: z.number(),
+      removed_words: z.number(),
+      timed_words: z.number(),
+      short_words: z.number(),
+      reasons: z.array(z.string()),
+      provider_start_ms: count,
+      provider_end_ms: count,
+      batch_ids: z.array(z.number()),
+    }),
+  ),
+  batches: z.array(
+    z.object({
+      batch_id: z.number(),
+      words: count,
+      status: z.string(),
+      reasons: z.array(z.string()),
+      missing: z.array(z.tuple([z.number(), z.number()])),
+    }),
+  ),
+});
 const requestDetail = requestRow.extend({
   validation: z
     .object({
@@ -104,7 +133,10 @@ const requestDetail = requestRow.extend({
     raw: availability,
     parsed: availability,
     text: availability,
+    // 部分採用を記録する前のサーバーは返さない。
+    recovery: availability.default({ available: false, reason: "nothing_removed" }),
   }),
+  recovery: recovery.nullish(),
   audio: z
     .object({
       request_ms: z.number(),
@@ -285,6 +317,7 @@ const transcripts = z.object({
       position: z.number(),
       start_ms: z.number(),
       end_ms: z.number(),
+      transcript_missing: z.boolean().nullish(),
       assigned: text,
       text_model: text,
       corrected: text,

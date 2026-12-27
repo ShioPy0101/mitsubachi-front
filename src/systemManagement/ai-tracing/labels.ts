@@ -111,6 +111,8 @@ export const failureReasons: Record<string, string> = {
   incomplete_transcription:
     "文字起こしの単語の時刻を素材に対応付けられませんでした（同じ音声は再送しません）",
   provider_incomplete_transcription: "提供元の文字起こし応答が不完全でした",
+  transcription_missing:
+    "提供元の応答に、この録音の使える文字起こしがありませんでした（無音ではありません）",
   provider_missing_timestamps: "提供元の文字起こしに単語の時刻がありませんでした",
   provider_invalid_timestamps: "提供元の文字起こしの単語の時刻が不正でした",
   invalid_batch: "文字起こしバッチの構成が不正でした",
@@ -193,6 +195,8 @@ const stageReasons: Record<string, string> = {
   tag_call_failed: "タグを尋ねた呼び出しが失敗しました（ほかの結果は反映済み）",
   tagging_failed: "タグを付けられませんでした（ほかの結果は反映済み）",
   not_asked: "モデルに尋ねた記録がありません",
+  transcript_partially_missing:
+    "一部の音声は、提供元の応答の異常で文字起こしがありません（無音ではありません）",
   before_word_records: "語ごとの記録を始める前のジョブです",
   partial: "一部の結果だけを割り当てました",
   queue: "実行の順番を待っています",
@@ -253,6 +257,7 @@ export const contentParts = {
   raw: "提供元の生レスポンス",
   parsed: "Gatewayの変換後",
   text: "抽出したテキスト",
+  recovery: "除いた異常反復",
 } as const;
 export type ContentPart = keyof typeof contentParts;
 
@@ -278,10 +283,27 @@ export const missingReasons: Record<string, string> = {
     "未保存です。提供元が2xx以外で返したエラーの本文は保存していません。",
   only_adopted_result_stored:
     "未保存です。変換後の応答そのものは残していません。採用した結果は、処理履歴の「文字起こしの比較」で確認できます。",
+  nothing_removed:
+    "ありません。異常反復も途中終了も検出しなかったか、検出を始める前のリクエストです。",
   no_text_in_answer: "この応答からは文章を取り出せませんでした。",
 };
 
 export const textBasis: Record<string, string> = {
   raw_answer: "提供元の生レスポンスから取り出した文章です。",
   gateway_pieces: "Gatewayが取り出した語をつないだ文章です。",
+};
+
+export const recoveryStatuses: Record<string, string> = {
+  complete: "影響なし",
+  partial: "使える部分だけを採用",
+  missing: "使える文字起こしなし",
+};
+export const missingTranscriptReasons: Record<string, string> = {
+  repetition: "異常反復",
+  provider_incomplete: "応答の途中終了",
+};
+export const repetitionReasons: Record<string, string> = {
+  short_words: "発話としてあり得ないほど短い語",
+  too_many_words_per_second: "短い時間への語の集中",
+  more_words_than_audio: "音声の長さに収まらない語数",
 };
