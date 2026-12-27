@@ -16,6 +16,7 @@ import {
   fetchAudioSubmission,
   fetchAudioSubmissions,
   submissionActive,
+  submissionRef,
   type AudioSubmission,
   type SubmissionJob,
   type SubmissionUsage,
@@ -72,7 +73,7 @@ export function SubmissionHistory({
 }: {
   organizationId: number;
   query: ReturnType<typeof useSubmissions>;
-  // 閲覧だけの利用者には渡さない。再試行や、素材の編集・切り出しを出さない。
+  // 閲覧だけの利用者には渡さない。再試行や、素材の本文の編集を出さない。
   controller?: ReturnType<typeof useAudioOrganizing>;
 }) {
   // 人が開閉した履歴だけを持つ。結果へすぐ飛べるよう、触っていなければ最新の1件を開いておく。
@@ -95,13 +96,13 @@ export function SubmissionHistory({
       ) : (
         <ul>
           {submissions.map((submission, index) => {
-            const id = submission.submission_id;
-            const open = toggled[id] ?? index === 0;
+            const ref = submissionRef(submission);
+            const open = toggled[ref] ?? index === 0;
             return (
-              <li key={id}>
+              <li key={ref}>
                 <Disclosure
                   open={open}
-                  onToggle={() => setToggled((before) => ({ ...before, [id]: !open }))}
+                  onToggle={() => setToggled((before) => ({ ...before, [ref]: !open }))}
                 >
                   <span className="batch-history-summary">
                     <span
@@ -139,7 +140,7 @@ export function SubmissionHistory({
                   <SubmissionDetail
                     onOpenMaterial={setPreview}
                     organizationId={organizationId}
-                    submissionId={id}
+                    submissionRef={ref}
                     controller={controller}
                   />
                 )}
@@ -206,19 +207,19 @@ export function jobStatus(job: AudioJob) {
 
 function SubmissionDetail({
   organizationId,
-  submissionId,
+  submissionRef: ref,
   controller,
   onOpenMaterial,
 }: {
   organizationId: number;
-  submissionId: string;
+  submissionRef: string;
   onOpenMaterial: OpenMaterial;
   controller?: ReturnType<typeof useAudioOrganizing>;
 }) {
   const { user } = useAuth();
   const query = useQuery({
-    queryKey: audioSubmissionKeys.detail(organizationId, user?.id, submissionId),
-    queryFn: ({ signal }) => fetchAudioSubmission(organizationId, submissionId, signal),
+    queryKey: audioSubmissionKeys.detail(organizationId, user?.id, ref),
+    queryFn: ({ signal }) => fetchAudioSubmission(organizationId, ref, signal),
     refetchInterval: ({ state }) =>
       state.data && submissionActive(state.data) ? pollInterval : false,
   });
@@ -236,7 +237,7 @@ function SubmissionDetail({
         <JobRow
           key={job.id}
           organizationId={organizationId}
-          submissionId={submissionId}
+          submissionRef={ref}
           job={job}
           // 録音が多い処理で素材を一斉に読まないよう、最初から開くのは1つだけのときに限る。
           initiallyOpen={query.data.jobs.length === 1}
@@ -256,7 +257,7 @@ function SubmissionDetail({
 
 function JobRow({
   organizationId,
-  submissionId,
+  submissionRef: ref,
   job,
   initiallyOpen,
   busy,
@@ -264,7 +265,7 @@ function JobRow({
   onOpenMaterial,
 }: {
   organizationId: number;
-  submissionId: string;
+  submissionRef: string;
   job: SubmissionJob;
   initiallyOpen: boolean;
   busy: boolean;
@@ -305,7 +306,7 @@ function JobRow({
       {open && !!materials && (
         <SubmissionMaterials
           organizationId={organizationId}
-          submissionId={submissionId}
+          submissionRef={ref}
           jobId={job.id}
           sourceName={name}
           total={materials}
