@@ -1146,6 +1146,11 @@ export function useAudioOrganizing(
         : []),
       ...(jobs.data ?? []).filter(audioJobActive).map(({ source_id }) => source_id),
     ]),
+    // 進捗を閉じた後や完了後も含め、一度でも処理を始めた音声。同じ音声を改めて勧めないために使う。
+    startedSources: new Set([
+      ...pendingItems.map(({ id }) => id),
+      ...(jobs.data ?? []).map(({ source_id }) => source_id),
+    ]),
     detecting,
     retry: retry.mutate,
     cancelQuotaWait: cancelQuotaWait.mutate,
