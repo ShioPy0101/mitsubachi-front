@@ -9,7 +9,7 @@ import {
   type AiRequestContent,
   type AiRequestDetail,
 } from "./api";
-import { number } from "./format";
+import { dateTime, number } from "./format";
 import { contentParts, missingReasons, textBasis, type ContentPart } from "./labels";
 import { TextViewer } from "./TextViewer";
 
@@ -62,7 +62,8 @@ function Loaded({
     () => (formatted && value.format === "json" ? pretty(text) : text),
     [formatted, text, value.format],
   );
-  if (!value.available) return <Missing reason={value.reason} />;
+  if (!value.available)
+    return <Missing reason={value.reason} expiredAt={value.expired_at} />;
 
   const copy = async () => {
     try {
@@ -111,10 +112,17 @@ function Loaded({
   );
 }
 
-function Missing({ reason }: { reason?: string | null }) {
+function Missing({
+  reason,
+  expiredAt,
+}: {
+  reason?: string | null;
+  expiredAt?: string | null;
+}) {
   return (
     <p className="ai-trace-missing">
       {(reason && missingReasons[reason]) ?? "未保存です。"}
+      {expiredAt && `（消去 ${dateTime(expiredAt)}）`}
     </p>
   );
 }
@@ -155,7 +163,12 @@ export function RequestContent({ request }: { request: AiRequestDetail }) {
         ))}
       </div>
       {part && availability && !availability.available && (
-        <Missing reason={availability.reason} />
+        <Missing reason={availability.reason} expiredAt={availability.expired_at} />
+      )}
+      {part && availability?.available && availability.expires_at && (
+        <p className="board-muted">
+          保存期限 {dateTime(availability.expires_at)}。以後は本文だけを消去します。
+        </p>
       )}
       {part && availability?.available && (
         <QueryState query={query}>

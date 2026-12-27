@@ -55,7 +55,11 @@ function Statuses({ request }: { request: AiRequestDetail }) {
           {
             label: "提供元の応答内の状態",
             value: statuses.provider_state ?? (
-              <span className="board-muted">未記録</span>
+              <span className="board-muted">
+                {statuses.provider_state_absent
+                  ? "応答に状態の項目がありません"
+                  : "未記録"}
+              </span>
             ),
           },
           {
@@ -174,6 +178,14 @@ function Detail({ request }: { request: AiRequestDetail }) {
                 "未記録"
               ),
             },
+            ...(request.gateway_call && request.gateway_call.count > 1
+              ? [
+                  {
+                    label: "同じGatewayリクエストの呼び出し",
+                    value: `${request.gateway_call.count}回のうち${request.gateway_call.position}回目。上の結果はこの呼び出しだけのものです`,
+                  },
+                ]
+              : []),
             { label: "組織", value: request.organization?.name },
             {
               label: "まとめて送った単位",
@@ -218,7 +230,7 @@ function Detail({ request }: { request: AiRequestDetail }) {
         </ol>
       </section>
       <section className="board-section" aria-labelledby="request-events">
-        <h3 id="request-events">このリクエストのイベント</h3>
+        <h3 id="request-events">Gatewayリクエスト全体のイベント</h3>
         <EventTimeline events={request.events} />
       </section>
     </div>

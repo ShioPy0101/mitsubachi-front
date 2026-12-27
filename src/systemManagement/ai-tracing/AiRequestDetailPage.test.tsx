@@ -96,6 +96,40 @@ it("keeps the six statuses apart when the provider answered 200 but the text was
   expect(screen.getByText("89,971 / 31,965")).toBeVisible();
 });
 
+it("shows this call's own result when the Gateway made several, and what has expired", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: {
+      ...detail,
+      key: "p9.0",
+      gateway_call: { position: 1, count: 2 },
+      statuses: {
+        ...detail.statuses,
+        provider_state: null,
+        provider_state_absent: true,
+      },
+      content: {
+        ...detail.content,
+        raw: {
+          available: false,
+          reason: "expired",
+          expired_at: "2026-12-20T00:00:00Z",
+        },
+        text: { ...saved, expires_at: "2027-01-03T00:00:00Z" },
+      },
+    },
+  });
+  renderPage();
+  expect(await screen.findByText(/2回のうち1回目/)).toBeVisible();
+  expect(screen.getByText("応答に状態の項目がありません")).toBeVisible();
+  await userEvent.click(
+    screen.getByRole("button", { name: "提供元の生レスポンス（なし）" }),
+  );
+  expect(screen.getByText(/保存期間を過ぎたため、本文を消去しました/)).toBeVisible();
+  expect(reads()).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "抽出したテキスト" }));
+  expect(screen.getByText(/^保存期限/)).toBeVisible();
+});
+
 it("reads a body only when opened, and never passes a converted result off as the raw one", async () => {
   vi.mocked(apiRequest).mockImplementation((path) =>
     Promise.resolve(

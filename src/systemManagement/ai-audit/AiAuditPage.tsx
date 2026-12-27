@@ -17,6 +17,7 @@ import {
   failureReasons,
   failureSources,
   operations,
+  missingReasons,
 } from "../ai-tracing/labels";
 
 const providerPost = z.object({
@@ -27,7 +28,9 @@ const providerPost = z.object({
   status: z.number().nullable(),
 });
 const providerPostDetail = z.object({
-  data: z.array(providerPost.extend({ body: z.unknown() })),
+  data: z.array(
+    providerPost.extend({ body: z.unknown(), body_expired_at: z.string().nullish() }),
+  ),
 });
 
 const event = z.object({
@@ -291,9 +294,13 @@ function ProviderPostCell({
               {post.provider_request_id && (
                 <div>提供元リクエストID {post.provider_request_id}</div>
               )}
-              <pre aria-label={`POST ${index + 1} の送信本文`} tabIndex={0}>
-                {JSON.stringify(post.body, null, 2)}
-              </pre>
+              {post.body_expired_at ? (
+                <p>{missingReasons.expired}</p>
+              ) : (
+                <pre aria-label={`POST ${index + 1} の送信本文`} tabIndex={0}>
+                  {JSON.stringify(post.body, null, 2)}
+                </pre>
+              )}
             </div>
           ))}
         </>
