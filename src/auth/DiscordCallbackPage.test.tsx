@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "../components/ToastProvider";
 import { AuthContext, type AuthContextValue } from "./AuthContext";
 import { DiscordCallbackPage } from "./DiscordCallbackPage";
 
@@ -71,13 +72,34 @@ it("連携では、保存済みの戻り先を使わずに設定の画面へ戻�
   callback = json({ linked: true, created_organization: null });
   renderAt("?code=c&state=s", "authenticated");
   expect(await screen.findByText("ユーザー情報")).toBeVisible();
+  expect(screen.getByText("Discordアカウントを連携しました。")).toBeVisible();
 });
 
-it("連携を断られたときは、ログイン画面ではなく設定の画面へ案内する", async () => {
-  callback = json({ error: { code: "discord_account_taken", message: "使用中" } }, 409);
-  renderAt("?code=c&state=s", "authenticated");
-  expect(await screen.findByRole("alert")).toHaveTextContent("使用中");
+it.each([
+  ["discord_account_taken", "使用中", "使用中"],
+  ["discord_authorization_failed", "内部", "Discordアカウントを連携できませんでした。"],
+])(
+  "連携を断られたときは、設定の画面へ案内する（%s）",
+  async (code, message, expected) => {
+    callback = json({ error: { code, message } }, 409);
+    renderAt("?code=c&state=s", "authenticated");
+    expect(await screen.findByRole("alert")).toHaveTextContent(expected);
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/user");
+  },
+);
+
+it("連携を認可画面でキャンセルしたことを示す", () => {
+  renderAt("?error=access_denied&state=s", "authenticated");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Discord連携をキャンセルしました。",
+  );
   expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/user");
+  expect(bodies).toEqual([]);
+});
+
+it("ログインの状態が分かるまで、ログイン用の案内を出さない", () => {
+  renderAt("?error=access_denied&state=s", "checking");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 function renderAt(
@@ -89,16 +111,21 @@ function renderAt(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <AuthContext.Provider value={{ status } as AuthContextValue}>
-          <MemoryRouter initialEntries={[`/auth/discord/callback${query}`]}>
-            <Routes>
-              <Route path="/auth/discord/callback" element={<DiscordCallbackPage />} />
-              <Route path="/organizations/30/drive" element={<p>作成した組織</p>} />
-              <Route path="/settings/user" element={<p>ユーザー情報</p>} />
-              <Route path="/organization-invitations/a" element={<p>招待の確認</p>} />
-            </Routes>
-          </MemoryRouter>
-        </AuthContext.Provider>
+        <ToastProvider>
+          <AuthContext.Provider value={{ status } as AuthContextValue}>
+            <MemoryRouter initialEntries={[`/auth/discord/callback${query}`]}>
+              <Routes>
+                <Route
+                  path="/auth/discord/callback"
+                  element={<DiscordCallbackPage />}
+                />
+                <Route path="/organizations/30/drive" element={<p>作成した組織</p>} />
+                <Route path="/settings/user" element={<p>ユーザー情報</p>} />
+                <Route path="/organization-invitations/a" element={<p>招待の確認</p>} />
+              </Routes>
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </ToastProvider>
       </QueryClientProvider>
     </StrictMode>,
   );

@@ -5,21 +5,21 @@ import { useState } from "react";
 import type { CurrentUser } from "../api/schemas";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastProvider";
 import { authKeys } from "./api";
-import { DiscordButton } from "./DiscordButton";
-import { startDiscordLinking, unlinkDiscord } from "./discordApi";
+import { requestDiscordLink, unlinkDiscord } from "./discordApi";
 import { needsReauthentication } from "./needsReauthentication";
 import { ReauthenticationNotice } from "./ReauthenticationNotice";
-import { useDiscordAvailability, useDiscordRedirect } from "./useDiscord";
+import { useDiscordAvailability } from "./useDiscord";
 
-/** ユーザー情報の画面で、Discord アカウントを連携・解除する。 */
+/** ユーザー情報の画面で、Discord アカウントの連携を申し込む・解除する。連携は確認メールのリンクから進める。 */
 export function DiscordAccountPanel({ user }: { user: CurrentUser }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const available = useDiscordAvailability();
   const [confirming, setConfirming] = useState(false);
-  const link = useDiscordRedirect(startDiscordLinking);
+  const link = useMutation({ mutationFn: requestDiscordLink });
   const unlink = useMutation({
     mutationFn: unlinkDiscord,
     onSuccess: async () => {
@@ -58,7 +58,7 @@ export function DiscordAccountPanel({ user }: { user: CurrentUser }) {
       ) : null}
 
       {needsReauthentication(error) ? (
-        <ReauthenticationNotice action="Discordの連携を変更する" />
+        <ReauthenticationNotice action="Discordの連携を解除する" />
       ) : error ? (
         <p className="field-error" role="alert">
           {error.message}
@@ -84,15 +84,26 @@ export function DiscordAccountPanel({ user }: { user: CurrentUser }) {
             連携を解除
           </Button>
         ) : (
-          <DiscordButton
-            type="button"
-            loading={link.isPending || link.isSuccess}
-            onClick={() => link.mutate()}
-          >
-            Discordと連携
-          </DiscordButton>
+          <Button type="button" loading={link.isPending} onClick={() => link.mutate()}>
+            連携する
+          </Button>
         )}
       </div>
+
+      <Modal
+        open={link.isSuccess}
+        title="確認メールを送信しました"
+        onClose={() => link.reset()}
+      >
+        <p>
+          登録済みのメールアドレスに送信されたリンクから、Discordアカウントの連携に進んでください。
+        </p>
+        <div className="modal-actions">
+          <Button type="button" variant="secondary" onClick={() => link.reset()}>
+            閉じる
+          </Button>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={confirming}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { cancelEmailChange, requestEmailChange, updateCurrentUser } from "./auth
 import { AuthContext } from "./auth/AuthContext";
 import {
   fetchDiscordAvailability,
-  startDiscordLinking,
+  requestDiscordLink,
   unlinkDiscord,
 } from "./auth/discordApi";
 import { ToastProvider } from "./components/ToastProvider";
@@ -29,7 +29,7 @@ vi.mock("./auth/api", async (importOriginal) => {
 vi.mock("./auth/discordApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./auth/discordApi")>()),
   fetchDiscordAvailability: vi.fn(),
-  startDiscordLinking: vi.fn(),
+  requestDiscordLink: vi.fn(),
   unlinkDiscord: vi.fn(),
 }));
 
@@ -59,7 +59,16 @@ describe("UserSettingsPage", () => {
     vi.mocked(requestEmailChange).mockReset();
     vi.mocked(cancelEmailChange).mockReset();
     vi.mocked(fetchDiscordAvailability).mockReset().mockResolvedValue(true);
-    vi.mocked(startDiscordLinking).mockReset();
+    vi.mocked(requestDiscordLink).mockReset();
+    // jsdom は dialog の開閉を実装していない。
+    HTMLDialogElement.prototype.showModal = function showModal(
+      this: HTMLDialogElement,
+    ) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+    };
     vi.mocked(unlinkDiscord).mockReset();
   });
 
@@ -98,29 +107,48 @@ describe("UserSettingsPage", () => {
     expect(screen.getByText(/先にメールアドレスを登録してください/)).toBeVisible();
   });
 
-  it("asks for a fresh login before linking Discord", async () => {
-    vi.mocked(startDiscordLinking).mockRejectedValue(
-      new ApiError(403, "もう一度", [], "reauthentication_required"),
+  it("sends a mail to link Discord without asking for a login", async () => {
+    vi.mocked(requestDiscordLink).mockResolvedValue({});
+    const user = userEvent.setup();
+    renderPage(currentUser);
+    await user.click(await screen.findByRole("button", { name: "連携する" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "確認メールを送信しました",
+    });
+    expect(dialog).toHaveTextContent(
+      "登録済みのメールアドレスに送信されたリンクから、Discordアカウントの連携に進んでください。",
+    );
+    expect(screen.queryByRole("link", { name: "ログインする" })).toBeNull();
+    await user.click(within(dialog).getByText("閉じる"));
+    await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
+  });
+
+  it("shows why the mail for linking Discord was not sent", async () => {
+    vi.mocked(requestDiscordLink).mockRejectedValue(
+      new ApiError(422, "確認メールを送信できませんでした。"),
     );
     const user = userEvent.setup();
     renderPage(currentUser);
-    await user.click(await screen.findByRole("button", { name: "Discordと連携" }));
+    await user.click(await screen.findByRole("button", { name: "連携する" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Discordの連携を変更するには、もう一度ログインしてください",
+      "確認メールを送信できませんでした。",
     );
-    expect(screen.getByRole("link", { name: "ログインする" })).toBeVisible();
+  });
+
+  it("asks for a fresh login before unlinking Discord", async () => {
+    vi.mocked(unlinkDiscord).mockRejectedValue(
+      new ApiError(403, "もう一度", [], "reauthentication_required"),
+    );
+    const user = userEvent.setup();
+    renderPage({ ...currentUser, discord_username: "maru" });
+    await user.click(screen.getByRole("button", { name: "連携を解除" }));
+    await user.click(screen.getByRole("button", { name: "解除する" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Discordの連携を解除するには、もう一度ログインしてください",
+    );
   });
 
   it("unlinks Discord only after a confirmation", async () => {
-    // jsdom は dialog の開閉を実装していない。
-    HTMLDialogElement.prototype.showModal = function showModal(
-      this: HTMLDialogElement,
-    ) {
-      this.open = true;
-    };
-    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
-      this.open = false;
-    };
     vi.mocked(unlinkDiscord).mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderPage({ ...currentUser, discord_username: "maru" });

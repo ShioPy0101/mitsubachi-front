@@ -7,6 +7,7 @@ import { AUTH_RETURN_PATH_KEY } from "./LoginPage";
 /** 認証を確定し、新しいsessionで保護画面へ進む。認証方式ごとの画面で共通。 */
 export function useCompleteAuthentication<T>(
   authenticate: (input: T) => Promise<Verification>,
+  options: { onLinked?: () => void } = {},
 ) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -35,6 +36,7 @@ export function useCompleteAuthentication<T>(
     },
     onSuccess: ({ created_organization: created, linked }) => {
       if (linked) {
+        options.onLinked?.();
         void navigate("/settings/user", { replace: true });
         return;
       }

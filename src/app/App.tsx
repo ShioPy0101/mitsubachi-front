@@ -16,6 +16,7 @@ import { RequireAuth } from "../auth/RequireAuth";
 import { VerifyPage } from "../auth/VerifyPage";
 import { useAuth } from "../auth/useAuth";
 import { DiscordCallbackPage } from "../auth/DiscordCallbackPage";
+import { DiscordLinkPage } from "../auth/DiscordLinkPage";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ToastProvider } from "../components/ToastProvider";
 import { selectedOrganizationIdFor } from "../drive/organizationSelection";
@@ -46,6 +47,7 @@ const router = createBrowserRouter([
   { path: "/privacy", element: <PrivacyPolicyPage /> },
   { path: "/auth/verify", element: <VerifyPage /> },
   { path: "/auth/discord/callback", element: <DiscordCallbackPage /> },
+  { path: "/settings/discord-link", element: <DiscordLinkPage /> },
   { path: "/settings/email-change/verify", element: <EmailChangeVerifyPage /> },
   { path: "/share/:token", element: <PublicSharePage /> },
   {
