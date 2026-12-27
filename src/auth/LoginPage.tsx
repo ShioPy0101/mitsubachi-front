@@ -43,7 +43,8 @@ export function LoginPage({ mode }: { mode: "login" | "register" }) {
     localStorage.setItem(AUTH_RETURN_PATH_KEY, returnPath);
   }, [returnPath]);
 
-  // LP は招待コードを /sign-up に付けて案内する。専用の画面へ移し、この画面では受け取らない。
+  // 配布済みの招待リンクは /sign-up?invite= のままなので、転送を無くさないこと。
+  // 専用の画面へ移し、この画面では招待コードを受け取らない。
   if (mode === "register") {
     const invite = new URLSearchParams(location.search).get("invite");
     if (invite)
