@@ -18,7 +18,11 @@ import { formatStorage } from "../../storage/storageUnits";
 import { AudioOrganizingProgress } from "../AudioOrganizingProgress";
 import { AudioRunSettingsPanel } from "../AudioRunSettingsPanel";
 import { audioFileAccept, type AudioOrganizingOptions } from "../audioJobs";
-import { fallbackAudioLimits, type AudioLimits } from "../audioLimits";
+import {
+  fallbackAudioLimits,
+  formatAudioBytes,
+  type AudioLimits,
+} from "../audioLimits";
 import {
   canStartOrganizing,
   readOnlyReason,
@@ -256,6 +260,9 @@ function BatchForm({
 
   const usage = submissions.data?.pages[0]?.usage;
   const failed = sources.some(({ upload }) => upload?.status === "failed");
+  const oversized = sources.find(
+    ({ item }) => (item?.file_size ?? 0) > limits.max_source_bytes,
+  );
   const blocked =
     usage?.remaining === 0
       ? "本日の実行回数の上限に達しています。"
@@ -267,13 +274,15 @@ function BatchForm({
             ? "アップロードに失敗した音声を、再試行するか一覧から外してください。"
             : sources.length > maxSources
               ? `一度に処理できる音声は ${maxSources} 件までです。`
-              : sources.some(
-                    ({ item }) => item && controller.activeSources.has(item.id),
-                  )
-                ? "処理中の音声が含まれています。一覧から外すか、完了までお待ちください。"
-                : audioRunDoesNothing(settings)
-                  ? "処理内容で、素材の分割か内容の解析を選んでください。"
-                  : undefined;
+              : oversized
+                ? `1ファイル${formatAudioBytes(limits.max_source_bytes)}までです。「${oversized.name}」を一覧から外してください。`
+                : sources.some(
+                      ({ item }) => item && controller.activeSources.has(item.id),
+                    )
+                  ? "処理中の音声が含まれています。一覧から外すか、完了までお待ちください。"
+                  : audioRunDoesNothing(settings)
+                    ? "処理内容で、素材の分割か内容の解析を選んでください。"
+                    : undefined;
 
   const addDeviceFiles = (files: File[]) => {
     if (files.length) batch.addFiles(files, folder?.id ?? null);

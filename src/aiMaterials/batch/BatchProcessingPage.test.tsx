@@ -794,4 +794,18 @@ describe("アップロード直後の音声の受け取り", () => {
     fireEvent.click(screen.getByRole("button", { name: "夜.mp3を一覧から外す" }));
     expect(await startButton()).toBeEnabled();
   });
+
+  it("keeps a file over the size limit and names it until it is removed", async () => {
+    arrive(13, [
+      audio(41, "朝"),
+      { ...audio(42, "長時間"), file_size: 101 * 1024 * 1024 },
+    ]);
+    renderFromHistory();
+    expect(
+      await screen.findByText(/「長時間.mp3」を一覧から外して/),
+    ).toBeInTheDocument();
+    expect(await startButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "長時間.mp3を一覧から外す" }));
+    expect(await startButton()).toBeEnabled();
+  });
 });
