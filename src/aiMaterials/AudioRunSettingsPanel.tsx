@@ -1,6 +1,13 @@
 import { useState } from "react";
 import type { AudioOrganizingOptions } from "./audioJobs";
 import { audioScopes, type AudioRunSettings } from "./audioRunSettings";
+import { OptionCard } from "./OptionCard";
+import {
+  KeepFileFigure,
+  RenameFigure,
+  SplitFilesFigure,
+  TranscribeFigure,
+} from "./optionFigures";
 
 export function AudioRunSettingsPanel({
   options,
@@ -24,32 +31,36 @@ export function AudioRunSettingsPanel({
     >
       <fieldset className="form-group">
         <legend>保存形式</legend>
-        {(
-          [
-            ["rename", "元ファイルのまま保存する"],
-            ["split", "個別の素材ファイルに分割する"],
-          ] as const
-        ).map(([value, label]) => (
-          <label className="checkbox-field" key={value}>
-            <input
+        <div className="option-choices">
+          {(
+            [
+              ["rename", "元ファイルのまま保存する", <KeepFileFigure />],
+              ["split", "個別の素材ファイルに分割する", <SplitFilesFigure />],
+            ] as const
+          ).map(([value, label, figure]) => (
+            <OptionCard
+              key={value}
               type="radio"
               name="audio-output"
+              label={label}
+              figure={figure}
               checked={settings.output === value}
               onChange={() => {
                 setNotice("");
                 onChange({ ...settings, output: value });
               }}
             />
-            {label}
-          </label>
-        ))}
+          ))}
+        </div>
       </fieldset>
       <hr />
       <fieldset className="form-group">
         <legend>AI処理</legend>
-        <label className="checkbox-field">
-          <input
+        <div className="option-toggles">
+          <OptionCard
             type="checkbox"
+            label="素材の内容を解析する"
+            figure={<TranscribeFigure />}
             checked={analysis}
             disabled={!canAnalyze}
             onChange={(event) => {
@@ -66,12 +77,10 @@ export function AudioRunSettingsPanel({
               });
             }}
           />
-          素材の内容を解析する
-        </label>
-        {!canAnalyze && <small>素材解析は組織の設定で利用できません。</small>}
-        <label className="checkbox-field">
-          <input
+          <OptionCard
             type="checkbox"
+            label="内容に合わせて名前を変更する"
+            figure={<RenameFigure />}
             checked={settings.rename === true}
             disabled={!canName}
             onChange={(event) => {
@@ -88,8 +97,8 @@ export function AudioRunSettingsPanel({
               });
             }}
           />
-          内容に合わせて名前を変更する
-        </label>
+        </div>
+        {!canAnalyze && <small>素材解析は組織の設定で利用できません。</small>}
         {!canName && <small>名前の変更は組織の設定で利用できません。</small>}
         <small role="status">{notice}</small>
       </fieldset>

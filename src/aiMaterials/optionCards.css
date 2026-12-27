@@ -1,0 +1,168 @@
+/* 図の色は mitsubachi-lp の図と同じ値。暗い画面では線と文字だけを明るくする。 */
+:root {
+  --figure-ink: #3f313a;
+  --figure-soft: #6e5b65;
+  --figure-material-0: #9a83cb;
+  --figure-material-1: #e48299;
+  --figure-material-2: #ec9a5e;
+}
+
+:root[data-color-mode="dark"] {
+  --figure-ink: #e6dce1;
+  --figure-soft: #b5a7af;
+}
+
+/* 択一は1つの枠を選択肢で分け合い、複数選択は1枚ずつ独立させて、選び方の違いを形で示す。 */
+.option-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.option-toggles {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.option-card {
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.option-card-radio {
+  display: grid;
+  align-content: start;
+}
+
+/* 項目名と図が並ばない幅では、図を縮めずに下へ折り返す。 */
+.option-card-checkbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-inline-end: var(--space-1);
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.option-card:hover {
+  background: var(--color-surface-hover);
+}
+
+/* 枠を太くしても中身が動かないよう、内側の影で補う。 */
+.option-card:has(input:checked) {
+  background: var(--color-surface-selected);
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+
+.option-card:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.option-card input:focus-visible {
+  outline: none;
+}
+
+.option-card:has(input:disabled) {
+  color: var(--color-disabled-text);
+  background: var(--color-disabled-bg);
+  border-color: var(--color-border);
+  cursor: not-allowed;
+}
+
+.option-card:has(input:disabled) .option-figure {
+  opacity: 0.45;
+}
+
+.option-card-label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-3);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+
+.option-card-checkbox > .option-card-label {
+  flex: 1 1 15rem;
+  padding-block: var(--space-2);
+}
+
+.option-card-checkbox > .option-figure {
+  flex: 0 1 264px;
+  padding-block: var(--space-1);
+}
+
+.option-card input {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin: 0.1em 0 0;
+  accent-color: var(--color-primary);
+  cursor: inherit;
+}
+
+/* 図の中の文字が 12px を下回らないよう、等倍より小さくしない幅で置く。 */
+.option-figure {
+  width: 100%;
+  max-width: 280px;
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-1);
+  fill: var(--figure-ink);
+  font-size: 12px;
+}
+
+.option-figure-file,
+.option-figure-folder,
+.option-figure-arrow {
+  fill: none;
+  stroke: var(--figure-ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.option-figure-file,
+.option-figure-folder {
+  stroke-opacity: 0.72;
+}
+
+.option-figure-file {
+  fill: var(--color-surface);
+}
+
+.option-figure-plain,
+.option-figure-note {
+  fill: var(--figure-soft);
+}
+
+.option-figure-material-0 {
+  fill: var(--figure-material-0);
+}
+
+.option-figure-material-1 {
+  fill: var(--figure-material-1);
+}
+
+.option-figure-material-2 {
+  fill: var(--figure-material-2);
+}
+
+.option-figure-range {
+  opacity: 0.22;
+}
+
+.option-figure-name {
+  font-weight: 700;
+}
