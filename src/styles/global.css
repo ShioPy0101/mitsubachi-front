@@ -4310,6 +4310,13 @@ tr.dragging-row .drive-item-info-action {
   .upload-progress-compact .upload-progress-actions .button {
     flex: 1 1 140px;
   }
+
+  .upload-progress[aria-label="アップロード進捗"]
+    > .upload-progress-header
+    > .upload-progress-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
 }
 
 /* 全体補正の処理状況（システム管理） */
