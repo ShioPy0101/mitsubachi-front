@@ -1,4 +1,5 @@
 import {
+  Building2,
   LogOut,
   Menu,
   Moon,
@@ -28,13 +29,17 @@ import { useAuth } from "../auth/useAuth";
 import { BrandMark } from "../components/BrandMark";
 import { IconButton } from "../components/IconButton";
 import { useToast } from "../components/ToastProvider";
-import { selectedOrganizationIdFor } from "../drive/organizationSelection";
+import {
+  rememberOrganization,
+  selectedOrganizationIdFor,
+} from "../drive/organizationSelection";
 import {
   currentDriveFolderId,
   useSidebarUploadRequest,
   type SidebarUploadContext,
 } from "../drive/sidebarUpload";
 import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
+import { useSelectedOrganization } from "../organization/useSelectedOrganization";
 import { organizationManagementPath } from "../organizationManagement/paths";
 import { SidebarStorageUsage } from "../storage/SidebarStorageUsage";
 import {
@@ -59,11 +64,14 @@ export function AppLayout() {
     location.pathname,
     auth.user,
   );
-  const selectedMembership = auth.user?.memberships.find(
-    (membership) =>
-      membership.status === "active" &&
-      membership.organization.id === selectedOrganizationId,
-  );
+  const { membership: selectedMembership, outside: outsideOrganization } =
+    useSelectedOrganization(selectedOrganizationId, auth.user);
+  // 切り替えが終わったら忘れる。残すと、ブラウザの「戻る」で元の組織に戻ったときに切り替え中のままになる。
+  if (
+    switchingOrganizationId !== null &&
+    switchingOrganizationId === selectedOrganizationId
+  )
+    setSwitchingOrganizationId(null);
   const isSwitchingOrganization =
     switchingOrganizationId !== null &&
     switchingOrganizationId !== selectedOrganizationId;
@@ -91,7 +99,10 @@ export function AppLayout() {
     if (folderId === undefined)
       void navigate(`/organizations/${selectedOrganizationId}/drive`);
   };
-  const organizationName = selectedMembership?.organization.name ?? "Organization";
+  // 実在を確かめられた組織だけを記憶し、間違った URL を次に開く組織にしない。
+  const confirmedOrganizationId =
+    selectedMembership?.organization.id ??
+    (outsideOrganization?.name === undefined ? undefined : outsideOrganization.id);
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSettled: async () => {
@@ -111,13 +122,9 @@ export function AppLayout() {
   }, [colorMode]);
 
   useEffect(() => {
-    if (selectedMembership) {
-      window.localStorage.setItem(
-        "mitsubachi.currentOrganizationId",
-        String(selectedMembership.organization.id),
-      );
-    }
-  }, [selectedMembership]);
+    if (confirmedOrganizationId !== undefined)
+      rememberOrganization(confirmedOrganizationId);
+  }, [confirmedOrganizationId]);
 
   const nextColorMode = colorMode === "light" ? "dark" : "light";
   const colorModeLabel =
@@ -139,7 +146,7 @@ export function AppLayout() {
           <span className="brand-name">Mitsubachi Drive</span>
         </div>
         <div className="header-user">
-          {activeMemberships.length ? (
+          {activeMemberships.length || outsideOrganization ? (
             <select
               className="organization-switcher"
               aria-label="Organizationを切り替え"
@@ -151,13 +158,16 @@ export function AppLayout() {
                 queryClient.removeQueries({ queryKey: ["drive-items"] });
                 queryClient.removeQueries({ queryKey: ["group"] });
                 queryClient.removeQueries({ queryKey: ["tags"] });
-                window.localStorage.setItem(
-                  "mitsubachi.currentOrganizationId",
-                  String(nextOrganizationId),
-                );
+                rememberOrganization(nextOrganizationId);
                 void navigate(`/organizations/${nextOrganizationId}/drive`);
               }}
             >
+              {outsideOrganization && (
+                <option value={outsideOrganization.id}>
+                  {/* 長い組織名は末尾が切れるので、未所属であることを先に示す。 */}
+                  {`未所属：${outsideOrganization.name ?? `組織 ${outsideOrganization.id}`}`}
+                </option>
+              )}
               {activeMemberships.map((membership) => (
                 <option
                   key={membership.organization.id}
@@ -168,7 +178,7 @@ export function AppLayout() {
               ))}
             </select>
           ) : (
-            <span className="org-name">{organizationName}</span>
+            <span className="org-name">Organization</span>
           )}
           <span className="user-chip">
             {auth.user?.display_name ?? auth.user?.name ?? "未設定ユーザー"}
@@ -285,18 +295,15 @@ function Sidebar({
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
-  // 一括処理型を許可した組織にだけ入口を出す。確認できるまでは出さない。
-  const canBatch = canStartOrganizing(
-    useAudioPreferences(organizationId).data,
-    "batch",
-  );
+  const audioPreferences = useAudioPreferences(organizationId);
+  // 一括処理型を許可した組織にだけ入口を出す。確認できるまでは出さない。権限を失った後の再取得の失敗でも隠す。
+  // システム管理者は処理を始められない組織でも履歴を閲覧するので、AI 機能が有効なら出す。
+  const canBatch =
+    audioPreferences.isSuccess &&
+    (canStartOrganizing(audioPreferences.data, "batch") ||
+      (canUseSystemAdmin(auth.user) && audioPreferences.data.enabled));
   const canOpenOrganizationManagement =
-    organizationId !== null &&
-    auth.user?.memberships.some(
-      ({ organization, status }) =>
-        organization.id === organizationId && status === "active",
-    ) &&
-    canManageOrganization(auth.user, organizationId);
+    organizationId !== null && canManageOrganization(auth.user, organizationId);
   const drivePath = organizationId
     ? `/organizations/${organizationId}/drive`
     : "/drive";
@@ -373,6 +380,10 @@ function Sidebar({
           <NavLink to="/system-admin/dashboard" onClick={onNavigate}>
             <Shield size={18} aria-hidden="true" />
             システム管理
+          </NavLink>
+          <NavLink to="/system-admin/organizations" onClick={onNavigate}>
+            <Building2 size={18} aria-hidden="true" />
+            ほかの組織を開く
           </NavLink>
         </div>
       ) : null}

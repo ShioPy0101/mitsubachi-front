@@ -111,6 +111,24 @@ describe("組織管理のルーティング", () => {
   });
 
   it.each([
+    ["組織管理者", { memberships: [membership(20, "organization_admin")] }],
+    ["未所属のシステム管理者", { system_admin: true }],
+  ])("%sは、管理していた組織のドライブへ戻る", async (_name, user) => {
+    localStorage.setItem(driveSelectionKey, "10");
+    mockApi({ ...fixtureUser, ...user });
+    renderRoute(organizationManagementPath(20));
+    expect(await screen.findByRole("link", { name: "ドライブへ戻る" })).toHaveAttribute(
+      "href",
+      "/organizations/20/drive",
+    );
+  });
+
+  it.each<{
+    name: string;
+    user: Partial<CurrentUser>;
+    to: string;
+    selected?: string | null;
+  }>([
     {
       name: "選択中の組織の管理者",
       user: {
@@ -127,7 +145,13 @@ describe("組織管理のルーティング", () => {
       to: organizationManagementPath(20),
     },
     {
-      name: "未所属のシステム管理者",
+      name: "選択中の組織に所属しないシステム管理者",
+      user: { system_admin: true },
+      to: organizationManagementPath(20),
+    },
+    {
+      name: "まだ組織を開いていないシステム管理者",
+      selected: null,
       user: { system_admin: true },
       to: "/system-admin/organizations",
     },
@@ -148,8 +172,8 @@ describe("組織管理のルーティング", () => {
       },
       to: "/403",
     },
-  ])("旧一覧 URL を開いた$nameを $to へ送る", async ({ user, to }) => {
-    localStorage.setItem(driveSelectionKey, "20");
+  ])("旧一覧 URL を開いた$nameを $to へ送る", async ({ user, to, selected = "20" }) => {
+    if (selected) localStorage.setItem(driveSelectionKey, selected);
     const fetch = mockApi({ ...fixtureUser, ...user });
     const { router } = renderRoute(organizationManagementHome);
     await waitFor(() => expect(router.state.location.pathname).toBe(to));
