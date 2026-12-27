@@ -1,11 +1,14 @@
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
 
 import { Button } from "../../components/Button";
-import { monitoringLinks } from "./adminNavigation";
+import { aiProcessingLinks, monitoringLinks } from "./adminNavigation";
 
 export function AdminLayout() {
   const { pathname } = useLocation();
   const monitoringActive = monitoringLinks.some(
+    ({ to }) => pathname === to || pathname.startsWith(to + "/"),
+  );
+  const aiProcessingActive = aiProcessingLinks.some(
     ({ to }) => pathname === to || pathname.startsWith(to + "/"),
   );
   const section = pathname.split("/")[2];
@@ -42,9 +45,14 @@ export function AdminLayout() {
           >
             ログ・利用状況
           </NavLink>
+          <NavLink
+            to="/system-admin/ai-status"
+            className={aiProcessingActive ? "active" : undefined}
+          >
+            AI処理
+          </NavLink>
           <NavLink to="/system-admin/ai-usage-policies">AI利用ポリシー</NavLink>
           <NavLink to="/system-admin/ai-provider-quota">AI利用枠</NavLink>
-          <NavLink to="/system-admin/ai-collection-board">全体補正の処理状況</NavLink>
         </nav>
         {sectionLabel || activeLog ? (
           <nav className="admin-breadcrumbs" aria-label="パンくず">

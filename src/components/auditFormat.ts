@@ -1,6 +1,9 @@
 const actionLabels: Record<string, string> = {
   "audit_log.index": "操作履歴を閲覧",
   "audit_log.show": "操作履歴の詳細を閲覧",
+  "ai_request.content_viewed": "AIリクエストの内容を閲覧",
+  "ai_request.content_downloaded": "AIリクエストの内容をダウンロード",
+  "ai_job.transcripts_viewed": "AI処理の文字起こしを閲覧",
   "organization.created": "組織を作成",
   "organization.signup_link_created": "セルフサービス招待リンクを発行",
   "organization.signup_link_remaining_uses_changed":

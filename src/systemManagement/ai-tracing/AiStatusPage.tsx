@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { apiRequest } from "../../api/client";
 import { Button } from "../../components/Button";
 import { AdminFrame, AdminSearch, QueryState } from "../components/AdminScaffold";
+import { AiJobsTable } from "./AiJobsTable";
+import { AiProcessingTabs } from "./AiProcessingTabs";
+import { fetchAiJobs } from "./api";
 
 const path = "/api/v1/system_admin/ai_collection_board";
 const count = z.number().int().nonnegative();
@@ -34,26 +37,6 @@ const fileCard = z.object({
     .nullable(),
   actual_tokens: tokens.extend({ requests: count.nullable() }).nullable().optional(),
 });
-const requestCard = z.object({
-  decision_id: z.string(),
-  dispatched_at: z.string(),
-  reason,
-  waited_ms: count.nullable(),
-  organization_id: z.number().nullable(),
-  review_count: count,
-  submission_count: count,
-  segment_count: count.nullable(),
-  estimated_input_tokens: count,
-  actual_tokens: tokens.nullable(),
-  gateway_request_ids: z.array(z.string()),
-  reviews: z.array(
-    z.object({
-      audio_job_id: z.number(),
-      saved: z.boolean(),
-      state: z.string().nullable(),
-    }),
-  ),
-});
 const pool = z.object({
   provider: z.string().optional(),
   model: z.string().nullable(),
@@ -74,26 +57,16 @@ const quota = z.object({
     .nullable(),
 });
 const schema = z.object({
-  data: z.union([
-    z.object({
-      view: z.literal("files"),
-      generated_at: z.string(),
-      lanes: z.record(z.string(), z.array(fileCard)),
-      quota,
-    }),
-    z.object({
-      view: z.literal("requests"),
-      generated_at: z.string(),
-      requests: z.array(requestCard),
-      quota,
-    }),
-  ]),
+  data: z.object({
+    generated_at: z.string(),
+    lanes: z.record(z.string(), z.array(fileCard)),
+    quota,
+  }),
 });
 type FileCard = z.infer<typeof fileCard>;
-type RequestCard = z.infer<typeof requestCard>;
 type Pool = z.infer<typeof pool>;
 
-// カンバンは進行中の状態だけ。終わったもの（完了・失敗・スキップ）は下の履歴の表に出す。
+// カンバンは進行中の状態だけ。終わったもの（完了・失敗・スキップ）は AI処理履歴に出る。
 const activeLanes: { key: string; label: string; hint: string }[] = [
   {
     key: "queued",
@@ -205,8 +178,8 @@ function actual(
     : "—";
 }
 
-function auditHref(id: number) {
-  return `/system-admin/ai-audit-logs?audio_job_id=${id}`;
+function jobHref(id: number) {
+  return `/system-admin/ai-jobs/${id}`;
 }
 
 function Meter({
@@ -345,7 +318,7 @@ function FileCardView({ card }: { card: FileCard }) {
   return (
     <li className="board-card">
       <div className="board-card-header">
-        <Link to={auditHref(card.audio_job_id)} title="監査ログを開く">
+        <Link to={jobHref(card.audio_job_id)} title="AI処理の詳細を開く">
           #{card.audio_job_id}
         </Link>
         <span className="board-card-org" title={card.organization_name ?? undefined}>
@@ -397,11 +370,11 @@ function Kanban({ lanes }: { lanes: Record<string, FileCard[]> }) {
   return (
     <section className="board-section" aria-labelledby="board-active">
       <div className="board-section-header">
-        <h3 id="board-active">進行中</h3>
+        <h3 id="board-active">文章補正の待ちと実行</h3>
         <span className="board-muted">{total} 件</span>
       </div>
       <div className="board-lanes-scroll">
-        <div className="board-lanes" role="group" aria-label="進行中のステータス">
+        <div className="board-lanes" role="group" aria-label="文章補正のステータス">
           {activeLanes.map(({ key, label, hint }) => {
             const cards = lanes[key] ?? [];
             return (
@@ -433,263 +406,51 @@ function Kanban({ lanes }: { lanes: Record<string, FileCard[]> }) {
   );
 }
 
-const historyResults = [
-  { value: "", label: "すべて" },
-  { value: "succeeded", label: "完了" },
-  { value: "failed", label: "失敗" },
-  { value: "skipped", label: "スキップ" },
-];
-
-// 列ではなく状態からスキップを見分ける。Rails の更新が後になっても、
-// 以前の API が失敗の列に入れて返すスキップを失敗と表示しないため。
-function historyResult(row: FileCard) {
-  return row.state === "skipped" ? "skipped" : row.lane;
-}
-
-// 利用枠待ちの取り消しは失敗の列に届くが、失敗とは表示しない。
-function historyBadge(row: FileCard) {
-  const result = historyResult(row);
-  if (result === "skipped") return { label: "スキップ", className: "" };
-  if (result !== "failed") return { label: "完了", className: " board-badge-done" };
-  return row.error_code === "review_cancelled"
-    ? { label: "取り消し", className: " board-badge-done" }
-    : { label: "失敗", className: " board-badge-failed" };
-}
-
-// 表示中の履歴の内訳。件数のない結果は省く。
-function historyBreakdown(rows: FileCard[]) {
-  const labels = rows.map((row) => historyBadge(row).label);
-  return ["完了", "失敗", "取り消し", "スキップ"]
-    .map((label) => ({ label, total: labels.filter((it) => it === label).length }))
-    .filter(({ total }) => total > 0)
-    .map(({ label, total }) => `${label} ${total}`)
-    .join("・");
-}
-
-function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
-  const [result, setResult] = useState("");
-  const [organization, setOrganization] = useState("");
-  const [error, setError] = useState("");
-  const [keyword, setKeyword] = useState("");
-  const rows = [
-    ...(lanes.succeeded ?? []),
-    ...(lanes.failed ?? []),
-    ...(lanes.skipped ?? []),
-  ].sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
-  const organizations = [
-    ...new Map(
-      rows.map((row) => [row.organization_id, row.organization_name]),
-    ).entries(),
-  ];
-  const codes = [
-    ...new Set(rows.flatMap((row) => (row.error_code ? [row.error_code] : []))),
-  ];
-  const term = keyword.trim();
-  const visible = rows.filter(
-    (row) =>
-      (!result || historyResult(row) === result) &&
-      (!organization || String(row.organization_id) === organization) &&
-      (!error || row.error_code === error) &&
-      (!term ||
-        String(row.audio_job_id) === term ||
-        (row.submission_id ?? "").startsWith(term)),
-  );
-  const breakdown = historyBreakdown(visible);
+// 文章補正より前の工程（分割・文字起こし）で動いているジョブ。
+function ActiveJobs() {
+  const [params] = useSearchParams();
+  const filters = new URLSearchParams({ outcome: "active", sort: "oldest" });
+  for (const key of ["organization_id", "submission_id"]) {
+    const value = params.get(key);
+    if (value) filters.set(key, value);
+  }
+  const query = useQuery({
+    queryKey: ["system-admin", "ai-jobs", "active", filters.toString()],
+    queryFn: ({ signal }) => fetchAiJobs(`?${filters}`, signal),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
   return (
-    <section className="board-section" aria-labelledby="board-history">
+    <section className="board-section" aria-labelledby="active-jobs">
       <div className="board-section-header">
-        <h3 id="board-history">完了・失敗・スキップの履歴</h3>
+        <h3 id="active-jobs">処理中のジョブ</h3>
         <span className="board-muted">
-          直近の完了・失敗・スキップ（それぞれ上限 30 件）
+          分割から反映まで、終わっていないもの（古い順）
         </span>
+        {query.data && query.data.meta.total_count > query.data.data.length && (
+          <Link to={`/system-admin/ai-jobs?outcome=active`}>
+            全{number(query.data.meta.total_count)}件を見る
+          </Link>
+        )}
       </div>
-      <div className="board-history-filters" role="group" aria-label="履歴の絞り込み">
-        <label className="field">
-          <span>結果</span>
-          <select value={result} onChange={(event) => setResult(event.target.value)}>
-            {historyResults.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>組織</span>
-          <select
-            value={organization}
-            onChange={(event) => setOrganization(event.target.value)}
-          >
-            <option value="">すべて</option>
-            {organizations.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name ?? `組織 ${id}`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>理由</span>
-          <select value={error} onChange={(event) => setError(event.target.value)}>
-            <option value="">すべて</option>
-            {codes.map((code) => (
-              <option key={code} value={code}>
-                {errorCodes[code] ?? code}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>音声ジョブID・アップロードID</span>
-          <input value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-        </label>
-        <span className="board-muted" role="status">
-          {visible.length} / {rows.length} 件{breakdown && `（${breakdown}）`}
-        </span>
-      </div>
-      <div className="admin-table-scroll board-history-scroll">
-        <table className="admin-table board-history-table">
-          <thead>
-            <tr>
-              <th scope="col">終了</th>
-              <th scope="col">結果</th>
-              <th scope="col">音声ジョブ</th>
-              <th scope="col">組織</th>
-              <th scope="col">アップロード</th>
-              <th scope="col">区間</th>
-              <th scope="col">理由</th>
-              <th scope="col">再試行</th>
-              <th scope="col">入力/出力</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="board-muted">
-                  該当する履歴はありません
-                </td>
-              </tr>
-            ) : (
-              visible.map((row) => {
-                const badge = historyBadge(row);
-                return (
-                  <tr key={row.audio_job_id}>
-                    <td className="admin-table-compact">{time(row.updated_at)}</td>
-                    <td className="admin-table-compact">
-                      <span className={`status-badge${badge.className}`}>
-                        {badge.label}
-                      </span>
-                    </td>
-                    <td className="admin-table-number">
-                      <Link to={auditHref(row.audio_job_id)}>#{row.audio_job_id}</Link>
-                    </td>
-                    <td
-                      className="board-history-org"
-                      title={row.organization_name ?? undefined}
-                    >
-                      {row.organization_name ?? row.organization_id}
-                    </td>
-                    <td
-                      className="admin-table-compact"
-                      title={row.submission_id ?? undefined}
-                    >
-                      {row.submission_id?.slice(0, 8) ?? "—"}
-                    </td>
-                    <td className="admin-table-number">{row.segment_count}</td>
-                    <td>
-                      {row.error_code
-                        ? (errorCodes[row.error_code] ?? row.error_code)
-                        : "—"}
-                    </td>
-                    <td className="admin-table-number">{row.retry_count}</td>
-                    <td className="admin-table-number">{actual(row.actual_tokens)}</td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+      <QueryState query={query}>
+        {({ data }) =>
+          data.length ? (
+            <AiJobsTable rows={data} />
+          ) : (
+            <p className="board-muted">処理中のジョブはありません。</p>
+          )
+        }
+      </QueryState>
     </section>
   );
 }
 
-function Requests({ requests }: { requests: RequestCard[] }) {
-  return (
-    <section className="board-section" aria-labelledby="board-requests">
-      <div className="board-section-header">
-        <h3 id="board-requests">AIリクエスト</h3>
-        <span className="board-muted">
-          1行が1回のAIリクエスト。同じメンバーの複数のアップロードの素材がまとめられることがあります
-        </span>
-      </div>
-      <div className="admin-table-scroll">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th scope="col">送信</th>
-              <th scope="col">送信理由</th>
-              <th scope="col">最古の待機</th>
-              <th scope="col">素材</th>
-              <th scope="col">アップロード</th>
-              <th scope="col">区間</th>
-              <th scope="col">入力（推定）</th>
-              <th scope="col">入力/出力</th>
-              <th scope="col">結果</th>
-            </tr>
-          </thead>
-          <tbody>
-            {requests.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="board-muted">
-                  直近24時間のリクエストはありません
-                </td>
-              </tr>
-            ) : (
-              requests.map((card) => (
-                <tr key={card.decision_id}>
-                  <td className="admin-table-compact">{time(card.dispatched_at)}</td>
-                  <td className="admin-table-compact">
-                    {card.reason ? reasons[card.reason] : "—"}
-                  </td>
-                  <td className="admin-table-number">{seconds(card.waited_ms)}</td>
-                  <td className="admin-table-number">{card.review_count}</td>
-                  <td className="admin-table-number">{card.submission_count}</td>
-                  <td className="admin-table-number">{card.segment_count ?? "—"}</td>
-                  <td className="admin-table-number">
-                    {number(card.estimated_input_tokens)}
-                  </td>
-                  <td className="admin-table-number">{actual(card.actual_tokens)}</td>
-                  <td>
-                    <ul className="board-request-reviews">
-                      {card.reviews.map((review) => (
-                        <li key={review.audio_job_id}>
-                          <Link to={auditHref(review.audio_job_id)}>
-                            #{review.audio_job_id}
-                          </Link>
-                          {review.saved ? " 保存済み" : " 未保存"}
-                          {review.state ? `（${review.state}）` : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
-// 全体補正の処理状況。操作は利用枠待ちの取り消しだけ。表示中だけ 30 秒ごとに更新し、
-// タブが裏にある間や画面を閉じている間は取得しない。
-export function CollectionBoardPage() {
-  const [params, setParams] = useSearchParams();
-  const view = params.get("view") === "requests" ? "requests" : "files";
-  const filters = new URLSearchParams();
-  filters.set("view", view);
+// いま動いているもの・待っているもの。操作は利用枠待ちの取り消しだけ。表示中だけ 30 秒ごとに更新し、
+// タブが裏にある間や画面を閉じている間は取得しない。終わった処理は AI処理履歴で調べる。
+export function AiStatusPage() {
+  const [params] = useSearchParams();
+  const filters = new URLSearchParams({ view: "files" });
   for (const key of ["organization_id", "submission_id"]) {
     const value = params.get(key);
     if (value) filters.set(key, value);
@@ -700,15 +461,10 @@ export function CollectionBoardPage() {
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
-  const switchView = (next: string) => {
-    const updated = new URLSearchParams(params);
-    if (next === "requests") updated.set("view", next);
-    else updated.delete("view");
-    setParams(updated, { replace: true });
-  };
 
   return (
-    <AdminFrame title="全体補正の処理状況">
+    <AdminFrame title="AI処理状況">
+      <AiProcessingTabs />
       <AdminSearch
         busy={query.isFetching}
         fields={[
@@ -717,24 +473,6 @@ export function CollectionBoardPage() {
         ]}
       />
       <div className="board-toolbar">
-        <div className="board-view-switch" role="group" aria-label="表示単位">
-          <Button
-            type="button"
-            variant={view === "files" ? "secondary" : "ghost"}
-            aria-pressed={view === "files"}
-            onClick={() => switchView("files")}
-          >
-            ファイル単位
-          </Button>
-          <Button
-            type="button"
-            variant={view === "requests" ? "secondary" : "ghost"}
-            aria-pressed={view === "requests"}
-            onClick={() => switchView("requests")}
-          >
-            リクエスト単位
-          </Button>
-        </div>
         <span className="board-muted" role="status">
           {query.data ? `${time(query.data.generated_at)} 時点` : ""}
         </span>
@@ -747,21 +485,17 @@ export function CollectionBoardPage() {
           更新
         </Button>
       </div>
-      <QueryState query={query}>
-        {(data) => (
-          <div className="board-page">
-            <QuotaSection value={data.quota} />
-            {data.view === "files" ? (
-              <>
-                <Kanban lanes={data.lanes} />
-                <History lanes={data.lanes} />
-              </>
-            ) : (
-              <Requests requests={data.requests} />
-            )}
-          </div>
-        )}
-      </QueryState>
+      <div className="board-page">
+        <ActiveJobs />
+        <QueryState query={query}>
+          {(data) => (
+            <>
+              <Kanban lanes={data.lanes} />
+              <QuotaSection value={data.quota} />
+            </>
+          )}
+        </QueryState>
+      </div>
     </AdminFrame>
   );
 }

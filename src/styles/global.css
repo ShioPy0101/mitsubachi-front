@@ -4319,7 +4319,7 @@ tr.dragging-row .drive-item-info-action {
   }
 }
 
-/* 全体補正の処理状況（システム管理） */
+/* AI処理状況（システム管理） */
 .board-page {
   display: grid;
   gap: var(--space-4);
@@ -4358,12 +4358,6 @@ tr.dragging-row .drive-item-info-action {
   align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
-}
-
-.board-view-switch {
-  display: inline-flex;
-  gap: var(--space-1);
-  margin-inline-end: auto;
 }
 
 .board-figures {
@@ -4549,70 +4543,360 @@ tr.dragging-row .drive-item-info-action {
   overflow-wrap: anywhere;
 }
 
-.board-history-filters {
+/* AI処理の履歴とリクエスト（システム管理） */
+.ai-trace-tabs {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-3);
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
 }
 
-.board-history-filters .field {
-  min-width: 10rem;
-}
-
-.board-history-filters .field span {
+.ai-trace-tabs a {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.ai-trace-tabs a:hover {
+  color: var(--color-text-primary);
+}
+
+.ai-trace-tabs a.active {
+  color: var(--color-text-primary);
   font-weight: 600;
+  border-bottom-color: var(--color-primary);
 }
 
-.board-history-scroll {
-  max-height: 30rem;
-  overflow-y: auto;
+.status-badge.ai-trace-badge[data-tone="success"],
+:root[data-color-mode="dark"] .ai-trace-badge[data-tone="success"] {
+  color: var(--color-success);
 }
 
-.board-history-table th,
-.board-history-table td {
-  padding-block: var(--space-1);
-  font-size: var(--font-size-sm);
-}
-
-.board-history-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  white-space: nowrap;
-}
-
-.board-history-org {
-  max-width: 14rem;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.board-history-filters select,
-.board-history-filters input {
-  width: 100%;
-  max-width: 16rem;
-}
-
-.board-badge-failed {
+.status-badge.ai-trace-badge[data-tone="danger"],
+:root[data-color-mode="dark"] .ai-trace-badge[data-tone="danger"] {
   color: var(--color-danger);
   background: var(--color-danger-soft);
 }
 
-.board-badge-done {
-  color: var(--color-success);
+.status-badge.ai-trace-badge[data-tone="warning"],
+:root[data-color-mode="dark"] .ai-trace-badge[data-tone="warning"] {
+  color: var(--color-warning);
 }
 
-.board-request-reviews {
+.status-badge.ai-trace-badge[data-tone="active"],
+:root[data-color-mode="dark"] .ai-trace-badge[data-tone="active"] {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.ai-trace-note {
+  margin-bottom: var(--space-3);
+}
+
+.ai-trace-table td,
+.ai-trace-table th {
+  height: auto;
+  padding-block: var(--space-2);
+  vertical-align: top;
+}
+
+.ai-trace-table thead th {
+  white-space: nowrap;
+}
+
+.board-section > h3 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+/* 値の中の入れ子まで、項目の行として組まない。 */
+.board-section .detail-list dd div {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+.ai-trace-batch {
+  min-width: 0;
+}
+
+.ai-trace-table tbody th {
+  font-weight: 600;
+  text-align: start;
+}
+
+.ai-trace-wrap {
+  min-inline-size: 11rem;
+  overflow-wrap: anywhere;
+}
+
+.ai-trace-tabular {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ai-trace-list,
+.ai-trace-events,
+.ai-trace-stages,
+.ai-trace-changes,
+.ai-trace-words {
   display: grid;
-  gap: 2px;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.ai-trace-list li,
+.ai-trace-words li {
+  overflow-wrap: anywhere;
+}
+
+.ai-trace-list,
+.ai-trace-words {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+.ai-trace-events li {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.ai-trace-events time {
+  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-trace-stages li {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 3px solid var(--color-border-strong);
+}
+
+.ai-trace-stages li[data-status="succeeded"] {
+  border-inline-start-color: var(--color-success);
+}
+
+.ai-trace-stages li[data-status="failed"] {
+  border-inline-start-color: var(--color-danger);
+}
+
+.ai-trace-stages li[data-status="partial"],
+.ai-trace-stages li[data-status="no_result"] {
+  border-inline-start-color: var(--color-warning);
+}
+
+.ai-trace-stages li[data-status="running"] {
+  border-inline-start-color: var(--color-primary);
+}
+
+.ai-trace-stages li[data-status="not_applicable"],
+.ai-trace-stages li[data-status="blocked"],
+.ai-trace-stages li[data-status="unrecorded"] {
+  border-inline-start-style: dashed;
+}
+
+.ai-trace-stage-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ai-trace-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.ai-trace-missing {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.ai-trace-callout {
+  padding: var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+}
+
+.ai-trace-callout ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-trace-callout li {
+  display: grid;
+  grid-template-columns: minmax(12rem, auto) minmax(0, 1fr);
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.ai-trace-viewer {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-trace-viewer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.ai-trace-viewer-tools > .board-muted {
+  align-self: center;
+}
+
+.ai-trace-viewer-tools .field {
+  flex: 0 1 18rem;
+  min-width: 0;
+}
+
+.ai-trace-viewer-tools input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+}
+
+.ai-trace-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+}
+
+.ai-trace-viewer pre {
+  max-height: 32rem;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-trace-viewer mark[data-current] {
+  outline: 2px solid var(--color-primary);
+}
+
+.ai-trace-player {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ai-trace-player audio {
+  width: 100%;
+}
+
+.ai-trace-material {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.ai-trace-material h4,
+.ai-trace-step h5 {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+
+.ai-trace-step h5 {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.ai-trace-step p {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ai-trace-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.ai-trace-changes del {
+  color: var(--color-danger);
+}
+
+.ai-trace-changes ins {
+  color: var(--color-success);
+}
+
+/* 狭い画面では表を横に送らせず、1行を縦に並べる。 */
+@media (max-width: 639px) {
+  .ai-trace-table,
+  .ai-trace-table tbody,
+  .ai-trace-table tr,
+  .ai-trace-table td,
+  .ai-trace-table tbody th {
+    display: block;
+    width: auto;
+  }
+
+  .ai-trace-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ai-trace-table tr {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .ai-trace-table td,
+  .ai-trace-table tbody th {
+    padding: var(--space-1) var(--space-3);
+    text-align: start;
+    white-space: normal;
+    border: 0;
+  }
+
+  .ai-trace-table td::before {
+    display: block;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    content: attr(data-label);
+  }
+
+  .ai-trace-events li,
+  .ai-trace-callout li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 .audio-transcript-list li > button {
