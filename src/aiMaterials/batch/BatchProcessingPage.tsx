@@ -313,7 +313,7 @@ function BatchForm({
       <section aria-labelledby="batch-destination-title">
         <h2 id="batch-destination-title">3. 保存先を決める</h2>
         <div
-          className="option-cards"
+          className="option-choices"
           role="radiogroup"
           aria-labelledby="batch-destination-title"
         >

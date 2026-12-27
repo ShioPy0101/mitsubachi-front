@@ -12,24 +12,46 @@
   --figure-soft: #b5a7af;
 }
 
-.option-cards {
+/* 択一は1つの枠を選択肢で分け合い、複数選択は1枚ずつ独立させて、選び方の違いを形で示す。 */
+.option-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));
-  gap: var(--space-3);
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.option-toggles {
+  display: grid;
+  gap: var(--space-2);
 }
 
 .option-card {
-  display: grid;
-  align-content: start;
   min-width: 0;
-  overflow: hidden;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition:
     background-color 160ms ease,
     border-color 160ms ease;
+}
+
+.option-card-radio {
+  display: grid;
+  align-content: start;
+}
+
+/* 項目名と図が並ばない幅では、図を縮めずに下へ折り返す。 */
+.option-card-checkbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-inline-end: var(--space-1);
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  border-radius: var(--radius-md);
 }
 
 .option-card:hover {
@@ -70,6 +92,16 @@
   padding: var(--space-1) var(--space-3) var(--space-3);
   font-size: var(--font-size-md);
   font-weight: 600;
+}
+
+.option-card-checkbox > .option-card-label {
+  flex: 1 1 15rem;
+  padding-block: var(--space-2);
+}
+
+.option-card-checkbox > .option-figure {
+  flex: 0 1 264px;
+  padding-block: var(--space-1);
 }
 
 .option-card input {

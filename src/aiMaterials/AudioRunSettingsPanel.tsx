@@ -31,7 +31,7 @@ export function AudioRunSettingsPanel({
     >
       <fieldset className="form-group">
         <legend>保存形式</legend>
-        <div className="option-cards">
+        <div className="option-choices">
           {(
             [
               ["rename", "元ファイルのまま保存する", <KeepFileFigure />],
@@ -56,7 +56,7 @@ export function AudioRunSettingsPanel({
       <hr />
       <fieldset className="form-group">
         <legend>AI処理</legend>
-        <div className="option-cards">
+        <div className="option-toggles">
           <OptionCard
             type="checkbox"
             label="素材の内容を解析する"

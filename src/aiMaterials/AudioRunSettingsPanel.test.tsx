@@ -19,7 +19,8 @@ function renderPanel(gemini = true) {
   return { settings, onChange };
 }
 
-const figureOf = (name: string) => screen.getByText(name).parentElement!.firstChild!;
+const figureOf = (name: string) =>
+  screen.getByText(name).closest("label")!.querySelector("svg")!;
 
 it("図を押しても、保存形式とAI処理を選べる", () => {
   const { settings, onChange } = renderPanel();
