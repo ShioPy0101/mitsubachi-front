@@ -14,8 +14,7 @@ export function DiscordAuthForm({
   mode,
   resolveInviteCode,
   onInvitationError,
-  description,
-}: AuthFormProps & { description?: string }) {
+}: AuthFormProps) {
   const [error, setError] = useState<string | null>(null);
   const start = useDiscordRedirect(startDiscordAuthentication, {
     onError: (cause) => setError(onInvitationError(cause) ? null : cause.message),
@@ -32,7 +31,6 @@ export function DiscordAuthForm({
         if (inviteCode !== null) start.mutate(inviteCode);
       }}
     >
-      {description ? <p>{description}</p> : null}
       <DiscordButton
         type="submit"
         // 移動が始まるまで画面は残るので、成功した後も二重に押せないようにする。
@@ -40,9 +38,6 @@ export function DiscordAuthForm({
       >
         {mode === "login" ? "Discordでログイン" : "Discordで登録"}
       </DiscordButton>
-      <small className="field-hint">
-        利用するのは、DiscordのユーザーID・ユーザー名・表示名だけです。メールアドレスや参加しているサーバーの情報は取得しません。
-      </small>
       {error ? (
         <p className="field-error" role="alert">
           {error}
