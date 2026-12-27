@@ -11,7 +11,7 @@ export const audioOutput = z.enum(["split", "rename"]);
 const storedSettings = z.object({
   scope: audioScope,
   output: audioOutput.optional(),
-  // 内容に合わせて名前を変更するか。未指定は変更しない。
+  // 内容に合わせて名前を変更するか。保存値で未指定なら変更しない。
   rename: z.boolean().optional(),
   folderMode: z.enum(["none", "original", "ai"]).optional(),
   mode: audioMode.nullable(),
@@ -100,7 +100,8 @@ export function normalizeAudioRunSettings(
           : "fast";
   }
   const output: AudioOutput = saved ? (saved.output ?? "split") : "rename";
-  const rename = scope === "full" && saved?.rename === true;
+  // 初回だけ改名を既定で有効にする。保存済みの設定は、未指定（旧形式）も含めて利用者の選択を優先する。
+  const rename = scope === "full" && (saved ? saved.rename === true : true);
   const folderMode = folderModeFor({ output, rename, scope });
   return {
     scope,

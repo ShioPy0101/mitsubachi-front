@@ -27,7 +27,7 @@ it("図を押しても、保存形式とAI処理を選べる", () => {
   fireEvent.click(figureOf("個別の素材ファイルに分割する"));
   expect(onChange).toHaveBeenLastCalledWith({ ...settings, output: "split" });
   fireEvent.click(figureOf("内容に合わせて名前を変更する"));
-  expect(onChange).toHaveBeenLastCalledWith({ ...settings, rename: true });
+  expect(onChange).toHaveBeenLastCalledWith({ ...settings, rename: false });
 });
 
 it("利用できないAI処理は、図を押しても変わらない", () => {
@@ -40,5 +40,5 @@ it("図の中の文字を、選択肢の名前に含めない", () => {
   renderPanel();
   expect(
     screen.getByRole("checkbox", { name: "内容に合わせて名前を変更する" }),
-  ).not.toBeChecked();
+  ).toBeChecked();
 });

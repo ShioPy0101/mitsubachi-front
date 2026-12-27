@@ -5,18 +5,31 @@ const options = { transcription: "cloud", gemini: true } as Parameters<
   typeof normalizeAudioRunSettings
 >[0];
 
-it("既定は元ファイル保存と解析、物理分割ではフォルダを作成する", () => {
+it("既定は元ファイル保存と解析と改名、物理分割ではフォルダを作成する", () => {
   const settings = normalizeAudioRunSettings(options, "available");
   expect(settings).toMatchObject({
     scope: "full",
     output: "rename",
-    rename: false,
+    rename: true,
     folderMode: "none",
     destination: "current",
   });
   expect(
     normalizeAudioRunSettings(options, "available", { ...settings, output: "split" }),
-  ).toMatchObject({ folderMode: "original" });
+  ).toMatchObject({ folderMode: "ai" });
+});
+
+it.each([false, undefined])("保存済みの改名設定が%sなら改名しない", (rename) => {
+  const initial = normalizeAudioRunSettings(options, "available");
+  expect(
+    normalizeAudioRunSettings(options, "available", { ...initial, rename }),
+  ).toMatchObject({ scope: "full", rename: false });
+});
+
+it("AI命名を利用できない組織では、既定でも改名しない", () => {
+  expect(
+    normalizeAudioRunSettings({ ...options, gemini: false }, "available"),
+  ).toMatchObject({ scope: "transcription", rename: false });
 });
 
 it("元ファイル保存に戻すとフォルダを作らず、分割に戻すとフォルダを作る", () => {

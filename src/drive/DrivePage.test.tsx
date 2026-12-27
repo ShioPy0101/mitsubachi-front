@@ -1989,7 +1989,7 @@ describe("DrivePage drag and drop upload", () => {
         within(menu).queryByRole("checkbox", { name: "新規フォルダにまとめる" }),
       ).not.toBeInTheDocument();
       expect(box("素材の内容を解析する")).toBeChecked();
-      expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
+      expect(box("内容に合わせて名前を変更する")).toBeChecked();
       fireEvent.click(split);
       expect(within(menu).getAllByRole("checkbox")).toHaveLength(2);
       expect(split).not.toHaveAccessibleDescription();
@@ -1999,7 +1999,7 @@ describe("DrivePage drag and drop upload", () => {
           { exact: true },
         ),
       ).not.toBeInTheDocument();
-      expect(box("内容に合わせて名前を変更する")).not.toBeChecked();
+      expect(box("内容に合わせて名前を変更する")).toBeChecked();
       fireEvent.click(box("素材の内容を解析する"));
       expect(box("内容に合わせて名前を変更する")).toBeEnabled();
       fireEvent.click(box("内容に合わせて名前を変更する"));
@@ -2328,7 +2328,7 @@ describe("DrivePage drag and drop upload", () => {
     }
   });
 
-  it("未保存設定は元ファイルを分割せず、名前を変えない全体補正を依頼する", async () => {
+  it("未保存設定は元ファイルを分割せず、内容に合わせた改名を依頼する", async () => {
     localStorage.removeItem("drive-audio-settings:13:undefined");
     mocks.uploadFile.mockResolvedValue({
       id: 92,
@@ -2354,7 +2354,6 @@ describe("DrivePage drag and drop upload", () => {
       routing: false,
       folder_mode: "none",
       naming_only: true,
-      keep_names: true,
     });
   });
 
