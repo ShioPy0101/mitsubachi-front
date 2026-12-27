@@ -9,13 +9,14 @@ import { ErrorState } from "../../components/ErrorState";
 import { LoadingIndicator } from "../../components/LoadingIndicator";
 import { formatDateTime } from "../../components/auditFormat";
 import { audioJobFailure } from "../audioJobFailure";
-import { quotaResumeLabel } from "../audioJobs";
+import { quotaResumeLabel, type AudioJob } from "../audioJobs";
 import { OrganizedAudioLinks } from "../OrganizedAudioLinks";
 import {
   audioSubmissionKeys,
   fetchAudioSubmission,
   fetchAudioSubmissions,
   submissionActive,
+  submissionRef,
   type AudioSubmission,
   type SubmissionJob,
   type SubmissionUsage,
@@ -72,7 +73,8 @@ export function SubmissionHistory({
 }: {
   organizationId: number;
   query: ReturnType<typeof useSubmissions>;
-  controller: ReturnType<typeof useAudioOrganizing>;
+  // 閲覧だけの利用者には渡さない。再試行や、素材の本文の編集を出さない。
+  controller?: ReturnType<typeof useAudioOrganizing>;
 }) {
   // 人が開閉した履歴だけを持つ。結果へすぐ飛べるよう、触っていなければ最新の1件を開いておく。
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -94,13 +96,13 @@ export function SubmissionHistory({
       ) : (
         <ul>
           {submissions.map((submission, index) => {
-            const id = submission.submission_id;
-            const open = toggled[id] ?? index === 0;
+            const ref = submissionRef(submission);
+            const open = toggled[ref] ?? index === 0;
             return (
-              <li key={id}>
+              <li key={ref}>
                 <Disclosure
                   open={open}
-                  onToggle={() => setToggled((before) => ({ ...before, [id]: !open }))}
+                  onToggle={() => setToggled((before) => ({ ...before, [ref]: !open }))}
                 >
                   <span className="batch-history-summary">
                     <span
@@ -118,6 +120,11 @@ export function SubmissionHistory({
                       {stateLabels[submission.state]}
                     </span>
                     <span>{formatDateTime(submission.started_at)}</span>
+                    {submission.started_by && (
+                      <span className="batch-started-by">
+                        {submission.started_by.name}
+                      </span>
+                    )}
                     <span className="batch-source-state">
                       {submission.completed_count} / {submission.source_count} 件完了
                       {submission.failed_count > 0 &&
@@ -133,7 +140,7 @@ export function SubmissionHistory({
                   <SubmissionDetail
                     onOpenMaterial={setPreview}
                     organizationId={organizationId}
-                    submissionId={id}
+                    submissionRef={ref}
                     controller={controller}
                   />
                 )}
@@ -155,6 +162,7 @@ export function SubmissionHistory({
       <MaterialPreview
         organizationId={organizationId}
         material={preview}
+        readOnly={!controller}
         onClose={() => setPreview(null)}
       />
     </section>
@@ -184,7 +192,7 @@ function Disclosure({
   );
 }
 
-function jobStatus(job: SubmissionJob) {
+export function jobStatus(job: AudioJob) {
   const failure = audioJobFailure(job);
   if (failure) return `${failure.label}に失敗しました：${failure.message}`;
   if (job.quota_wait_cancelled) return "待機を取り消しました";
@@ -199,19 +207,19 @@ function jobStatus(job: SubmissionJob) {
 
 function SubmissionDetail({
   organizationId,
-  submissionId,
+  submissionRef: ref,
   controller,
   onOpenMaterial,
 }: {
   organizationId: number;
-  submissionId: string;
+  submissionRef: string;
   onOpenMaterial: OpenMaterial;
-  controller: ReturnType<typeof useAudioOrganizing>;
+  controller?: ReturnType<typeof useAudioOrganizing>;
 }) {
   const { user } = useAuth();
   const query = useQuery({
-    queryKey: audioSubmissionKeys.detail(organizationId, user?.id, submissionId),
-    queryFn: ({ signal }) => fetchAudioSubmission(organizationId, submissionId, signal),
+    queryKey: audioSubmissionKeys.detail(organizationId, user?.id, ref),
+    queryFn: ({ signal }) => fetchAudioSubmission(organizationId, ref, signal),
     refetchInterval: ({ state }) =>
       state.data && submissionActive(state.data) ? pollInterval : false,
   });
@@ -229,13 +237,16 @@ function SubmissionDetail({
         <JobRow
           key={job.id}
           organizationId={organizationId}
-          submissionId={submissionId}
+          submissionRef={ref}
           job={job}
           // 録音が多い処理で素材を一斉に読まないよう、最初から開くのは1つだけのときに限る。
           initiallyOpen={query.data.jobs.length === 1}
-          busy={controller.busy}
-          onRetry={() =>
-            controller.retry(job, { onSettled: () => void query.refetch() })
+          busy={!!controller?.busy}
+          // ほかの人が始めた処理は、システム管理者でも閲覧だけができる。
+          onRetry={
+            controller && job.operable !== false
+              ? () => controller.retry(job, { onSettled: () => void query.refetch() })
+              : undefined
           }
           onOpenMaterial={onOpenMaterial}
         />
@@ -246,7 +257,7 @@ function SubmissionDetail({
 
 function JobRow({
   organizationId,
-  submissionId,
+  submissionRef: ref,
   job,
   initiallyOpen,
   busy,
@@ -254,11 +265,11 @@ function JobRow({
   onOpenMaterial,
 }: {
   organizationId: number;
-  submissionId: string;
+  submissionRef: string;
   job: SubmissionJob;
   initiallyOpen: boolean;
   busy: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
   onOpenMaterial: OpenMaterial;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
@@ -286,7 +297,7 @@ function JobRow({
       )}
       <div className="batch-history-links">
         <OrganizedAudioLinks organizationId={organizationId} job={job} />
-        {(audioJobFailure(job)?.retryable || job.quota_wait_cancelled) && (
+        {onRetry && (audioJobFailure(job)?.retryable || job.quota_wait_cancelled) && (
           <Button type="button" variant="ghost" disabled={busy} onClick={onRetry}>
             {job.quota_wait_cancelled ? "再開" : "再試行"}
           </Button>
@@ -295,7 +306,7 @@ function JobRow({
       {open && !!materials && (
         <SubmissionMaterials
           organizationId={organizationId}
-          submissionId={submissionId}
+          submissionRef={ref}
           jobId={job.id}
           sourceName={name}
           total={materials}

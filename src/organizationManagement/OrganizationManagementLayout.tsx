@@ -25,13 +25,15 @@ export function OrganizationManagementLayout() {
     return <Navigate to="/403" replace />;
   }
 
+  // 記憶している選択ではなく、管理していた組織のドライブへ戻る。
+  const drivePath = `/organizations/${organizationId}/drive`;
   return (
     <div className="admin-shell">
       <header className="admin-header">
         <div className="admin-header-inner">
           <h1>組織管理</h1>
           <div className="action-row">
-            <Link to="/" className="button button-secondary">
+            <Link to={drivePath} className="button button-secondary">
               ドライブへ戻る
             </Link>
             {canUseSystemAdmin(user) ? (
@@ -49,7 +51,7 @@ export function OrganizationManagementLayout() {
                   {canUseSystemAdmin(user) ? (
                     <Link to="/system-admin/organizations">組織一覧</Link>
                   ) : (
-                    <Link to="/">ドライブ</Link>
+                    <Link to={drivePath}>ドライブ</Link>
                   )}
                   <span aria-hidden="true">/</span>
                   <span>{data.name}</span>

@@ -24,6 +24,7 @@ export function SentenceRow({
   selected,
   playing,
   selectable,
+  readOnly = false,
   onSelect,
   onSaved,
 }: {
@@ -32,6 +33,8 @@ export function SentenceRow({
   selected: boolean;
   playing: boolean;
   selectable: boolean;
+  // 編集と復元を出さず、本文と編集履歴の閲覧だけにする。
+  readOnly?: boolean;
   onSelect: () => void;
   onSaved: () => void;
 }) {
@@ -81,6 +84,7 @@ export function SentenceRow({
   const time = `${formatAudioTime(entry.start_ms, 1)} – ${formatAudioTime(entry.end_ms, 1)}`;
 
   const restoreButton = (number: number, head: number) =>
+    !readOnly &&
     number !== head && (
       <div className="audio-transcript-history-actions">
         <Button
@@ -97,7 +101,7 @@ export function SentenceRow({
   return (
     <li data-selected={selected} data-playing={playing} data-open={mode !== undefined}>
       <div className="audio-transcript-sentence">
-        {mode === "edit" ? (
+        {mode === "edit" && !readOnly ? (
           <div className="audio-transcript-revision-editor">
             <span className="audio-transcript-time">{time}</span>
             <textarea
@@ -138,18 +142,20 @@ export function SentenceRow({
           </button>
         )}
         <div className="audio-transcript-sentence-tools">
-          <IconButton
-            label="編集"
-            aria-pressed={mode === "edit"}
-            onClick={() => {
-              if (mode === "edit") return setMode(undefined);
-              setDraft(text);
-              setError("");
-              setMode("edit");
-            }}
-          >
-            <Pencil size={16} aria-hidden="true" />
-          </IconButton>
+          {!readOnly && (
+            <IconButton
+              label="編集"
+              aria-pressed={mode === "edit"}
+              onClick={() => {
+                if (mode === "edit") return setMode(undefined);
+                setDraft(text);
+                setError("");
+                setMode("edit");
+              }}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </IconButton>
+          )}
           <IconButton
             label="編集履歴"
             aria-pressed={mode === "history"}

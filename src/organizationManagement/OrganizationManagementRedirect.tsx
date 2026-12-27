@@ -13,7 +13,7 @@ export function OrganizationManagementRedirect() {
   if (selected !== null && canManageOrganization(user, selected)) {
     to = organizationManagementPath(selected);
   } else if (canUseSystemAdmin(user)) {
-    // どの組織にも所属しないシステム管理者は選択中の組織を持たないので、システム管理の一覧から選ぶ。
+    // 所属が無く、まだどの組織も開いていないシステム管理者は、システム管理の一覧から選ぶ。
     to = "/system-admin/organizations";
   } else if (canManageOrganization(user)) {
     // 選択中の組織は管理できないが、別の組織の管理者ではある。組織はドライブで切り替える。

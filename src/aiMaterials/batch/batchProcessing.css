@@ -191,6 +191,12 @@ div.batch-disclosure {
   min-width: 0;
 }
 
+/* 長い表示名でも、狭い画面で横にはみ出さない。 */
+.batch-started-by {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .batch-history .batch-history-jobs {
   margin-block-end: var(--space-3);
   padding-inline-start: var(--space-5);

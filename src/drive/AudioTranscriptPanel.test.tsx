@@ -452,7 +452,12 @@ it("文章の本文をその場で編集し、編集履歴の差分からAIの�
 describe("モデルの途中の出力", () => {
   type Role = "member" | "organization_admin" | "system_admin";
 
-  async function openHistory(role: Role, rawText?: string, textModelText?: string) {
+  async function openHistory(
+    role: Role,
+    rawText?: string,
+    textModelText?: string,
+    readOnly = false,
+  ) {
     request.mockReset().mockResolvedValue({
       data: {
         sentence_id: 101,
@@ -506,6 +511,7 @@ describe("モデルの途中の出力", () => {
                 downloadable: true,
               }}
               path="/revisions"
+              readOnly={readOnly}
               selected={false}
               playing={false}
               selectable
@@ -537,6 +543,19 @@ describe("モデルの途中の出力", () => {
     expect(
       within(original).getByRole("button", { name: "この版に戻す" }),
     ).toBeVisible();
+  });
+
+  it("閲覧だけのときは、履歴とモデルの出力を表示し、編集と復元を出さない", async () => {
+    const items = await openHistory(
+      "system_admin",
+      "次は心得です。",
+      "次は信徳です。",
+      true,
+    );
+    expect(items).toHaveLength(4);
+    expect(within(items[3]).getByText("次は心得です。")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "編集" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "この版に戻す" })).toBeNull();
   });
 
   it("文章生成モデルの補正結果は、AIの初期出力と生出力の間に閲覧専用で表示する", async () => {

@@ -62,6 +62,8 @@ export function AudioTranscriptPanel({
   onSelect,
   fallback,
   selection,
+  readOnly = false,
+  readOnlyNote,
   gainDb = 0,
   onRunChange,
   focusMaterial,
@@ -75,6 +77,10 @@ export function AudioTranscriptPanel({
   fallback?: React.ReactNode;
   // ダウンロードする素材区間の選択（波形の上の選択と同じ状態）。
   selection?: MaterialSelection;
+  // 本文の編集を出さない（API も拒否する）。音声区間のダウンロードは閲覧できる利用者に許されているので出す。
+  readOnly?: boolean;
+  // 閲覧だけができる理由の案内。
+  readOnlyNote?: string;
   // 再生画面の「音量を自動調整」の倍率（dB）。ダウンロードにも同じ値を掛ける。0 は元の音量、負は小さくする。
   gainDb?: number;
   onRunChange?: (run: TranscriptRun | undefined) => void;
@@ -277,6 +283,9 @@ export function AudioTranscriptPanel({
           </Button>
         </div>
       </div>
+      {readOnly && readOnlyNote && (
+        <p className="form-message form-message-info">{readOnlyNote}</p>
+      )}
       {run.needs_retranscription && (
         <p role="status">一部の時刻情報または元音声の確認情報がありません。</p>
       )}
@@ -389,6 +398,7 @@ export function AudioTranscriptPanel({
                     ([start, end]) => timeMs >= start && timeMs < end,
                   )}
                   selectable={run.source_verified}
+                  readOnly={readOnly}
                   onSelect={() => {
                     setSentence(entry);
                     onSelect(entry);

@@ -7,7 +7,12 @@ import { limitsSchema } from "./audioLimits";
 
 const schema = z.object({
   data: z.object({
+    // 結果と履歴を閲覧できるか。
     enabled: z.boolean(),
+    // 編集・再試行などの操作もできるか（canOperateAudio で読む）。
+    can_operate: z.boolean().optional(),
+    // 操作できない理由（readOnlyReason で読む）。知らない理由が増えても、設定全体を読めなくしない。
+    operation_blockers: z.array(z.string()).optional(),
     audio_organizing: z
       .object({
         detection: z.enum(["silence", "browser_vad"]),
@@ -24,7 +29,29 @@ const schema = z.object({
 
 export type ProcessingMode = "drive" | "batch";
 
-// 閲覧・編集の可否（enabled）とは別に、新しい処理を始められるかを決める。
+// システム管理者は、所属していない組織や AI 機能が無効な組織では、結果を閲覧できても編集や再試行はできない。
+// 操作の可否を返さない（更新前の）API では、閲覧できる利用者は操作もできる。
+export function canOperateAudio(
+  preferences: z.infer<typeof schema>["data"] | undefined,
+) {
+  return !!preferences?.enabled && (preferences.can_operate ?? true);
+}
+
+// 閲覧とダウンロードだけができる理由。所属していないことと AI 機能が無効なことは、必要な対応が違うので分けて伝える。
+export function readOnlyReason(
+  preferences: z.infer<typeof schema>["data"] | undefined,
+) {
+  if (!preferences?.enabled || canOperateAudio(preferences)) return undefined;
+  const reasons = [
+    preferences.operation_blockers?.includes("not_member") &&
+      "この組織に所属していない",
+    preferences.operation_blockers?.includes("ai_disabled") &&
+      "この組織のAI機能が無効になっている",
+  ].filter(Boolean);
+  return `${reasons.length ? `${reasons.join("、")}ため、` : ""}処理の開始・再試行と、本文の編集はできません。保存済みの結果と履歴の閲覧と、音声区間のダウンロードはできます。`;
+}
+
+// 閲覧の可否（enabled）とは別に、新しい処理を始められるかを決める。
 // 入口を返さない（更新前の）API では、許可された組織はドライブからだけ始められる。
 export function canStartOrganizing(
   preferences: z.infer<typeof schema>["data"] | undefined,

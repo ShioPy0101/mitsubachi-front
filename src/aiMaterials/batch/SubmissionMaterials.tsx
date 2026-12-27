@@ -22,14 +22,14 @@ export type OpenMaterial = (material: { id: number; name: string }) => void;
 // 1つの元音声から生成した素材。件数が多くても履歴を押し流さないよう、高さを決めて中でスクロールする。
 export function SubmissionMaterials({
   organizationId,
-  submissionId,
+  submissionRef,
   jobId,
   sourceName,
   total,
   onOpen,
 }: {
   organizationId: number;
-  submissionId: string;
+  submissionRef: string;
   jobId: number;
   sourceName: string;
   // このジョブで生成した件数（削除した分も含む）。一覧も削除した行を含むので、差が未表示の件数になる。
@@ -41,11 +41,11 @@ export function SubmissionMaterials({
     queryKey: audioSubmissionKeys.materials(
       organizationId,
       user?.id,
-      submissionId,
+      submissionRef,
       jobId,
     ),
     queryFn: ({ pageParam, signal }) =>
-      fetchSubmissionMaterials(organizationId, submissionId, jobId, pageParam, signal),
+      fetchSubmissionMaterials(organizationId, submissionRef, jobId, pageParam, signal),
     initialPageParam: 0,
     getNextPageParam: (page) => page.meta.next_after ?? undefined,
   });
@@ -126,10 +126,12 @@ function MaterialRow({
 export function MaterialPreview({
   organizationId,
   material,
+  readOnly,
   onClose,
 }: {
   organizationId: number;
   material: { id: number; name: string } | null;
+  readOnly: boolean;
   onClose: () => void;
 }) {
   const { user } = useAuth();
@@ -156,6 +158,7 @@ export function MaterialPreview({
           actor={user?.id}
           item={item.data}
           showAnalysis={isAudioItem(item.data)}
+          readOnly={readOnly}
         />
       ) : (
         <LoadingIndicator label="素材を読み込んでいます" />

@@ -1,12 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthContext, type AuthContextValue } from "../auth/AuthContext";
 import { ToastProvider } from "../components/ToastProvider";
 import { useSidebarUpload } from "../drive/sidebarUpload";
+import { organizationManagementKeys } from "../organizationManagement/api";
 import { AppLayout } from "./AppLayout";
+
+type Memberships = NonNullable<AuthContextValue["user"]>["memberships"];
+const audioKey = (organizationId: number) => [
+  "organization-audio-preferences",
+  1,
+  organizationId,
+];
 
 describe("AppLayout organization navigation", () => {
   beforeEach(() => {
@@ -85,14 +99,132 @@ describe("AppLayout organization navigation", () => {
     expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
   });
 
-  it("links to the system console independently of Drive membership", () => {
-    renderLayout({ user: authUser({ system_admin: true, memberships: [] }) });
+  describe("所属していない組織を開いたシステム管理者", () => {
+    const outsider = (memberships: Memberships = []) =>
+      authUser({ system_admin: true, memberships });
+    const withNames = (names: Record<number, string>) => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      });
+      for (const [id, name] of Object.entries(names))
+        queryClient.setQueryData(
+          organizationManagementKeys.organization(1, Number(id)),
+          { id: Number(id), name, description: null },
+        );
+      return queryClient;
+    };
+    const switcher = () => screen.getByLabelText("Organizationを切り替え");
 
-    expect(screen.queryByRole("link", { name: "組織管理" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "システム管理" })).toHaveAttribute(
-      "href",
-      "/system-admin/dashboard",
+    it("組織名を未所属と分かる形で表示し、選択を記憶する", () => {
+      renderLayout({
+        initialEntry: "/organizations/7/drive",
+        user: outsider(),
+        queryClient: withNames({ 7: "放送部" }),
+      });
+      expect(switcher()).toHaveDisplayValue("未所属：放送部");
+      expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("7");
+    });
+
+    it("組織が URL に無い画面でも、記憶した組織を選んだままにする", () => {
+      localStorage.setItem("mitsubachi.currentOrganizationId", "7");
+      renderLayout({
+        initialEntry: "/settings/user",
+        user: outsider(),
+        queryClient: withNames({ 7: "放送部" }),
+      });
+      expect(switcher()).toHaveDisplayValue("未所属：放送部");
+      expect(screen.getByRole("link", { name: "ドライブ" })).toHaveAttribute(
+        "href",
+        "/organizations/7/drive",
+      );
+    });
+
+    it("名前を確かめられない組織は記憶しない", () => {
+      localStorage.setItem("mitsubachi.currentOrganizationId", "7");
+      renderLayout({ initialEntry: "/organizations/999/drive", user: outsider() });
+      expect(switcher()).toHaveDisplayValue("未所属：組織 999");
+      expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("7");
+    });
+
+    it("組織管理・システム管理・組織一覧への導線を出す", () => {
+      renderLayout({ initialEntry: "/organizations/7/drive", user: outsider() });
+      expect(screen.getByRole("link", { name: "組織管理" })).toHaveAttribute(
+        "href",
+        "/organization-management/organizations/7",
+      );
+      expect(screen.getByRole("link", { name: "システム管理" })).toHaveAttribute(
+        "href",
+        "/system-admin/dashboard",
+      );
+      expect(screen.getByRole("link", { name: "ほかの組織を開く" })).toHaveAttribute(
+        "href",
+        "/system-admin/organizations",
+      );
+    });
+
+    it("所属する組織へ切り替えると、前の組織のキャッシュと表示を残さない", () => {
+      const queryClient = withNames({ 7: "放送部" });
+      queryClient.setQueryData(["drive-items", 7, "list"], ["前の組織"]);
+      renderLayout({
+        initialEntry: "/organizations/7/drive",
+        user: outsider(authUser().memberships),
+        queryClient,
+      });
+      fireEvent.change(switcher(), { target: { value: "2" } });
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/organizations/2/drive",
+      );
+      expect(switcher()).toHaveDisplayValue("大学プロジェクト");
+      expect(screen.queryByText("未所属：放送部")).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(["drive-items", 7, "list"])).toBeUndefined();
+      expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("2");
+    });
+
+    it("処理を始められない組織でも、閲覧できるなら履歴への入口を出す", () => {
+      const queryClient = withNames({ 7: "放送部" });
+      const preferences = (enabled: boolean) => ({
+        enabled,
+        can_operate: false,
+        audio_organizing: null,
+        processing_modes: { drive: false, batch: false },
+      });
+      queryClient.setQueryData(audioKey(7), preferences(true));
+      const { unmount } = renderLayout({
+        initialEntry: "/organizations/7/drive",
+        user: outsider(),
+        queryClient,
+      });
+      expect(screen.getByRole("link", { name: "素材整理AI" })).toHaveAttribute(
+        "href",
+        "/organizations/7/ai-batch",
+      );
+      unmount();
+      queryClient.setQueryData(audioKey(1), preferences(false));
+      renderLayout({ user: authUser(), queryClient });
+      expect(screen.queryByRole("link", { name: "素材整理AI" })).toBeNull();
+    });
+  });
+
+  it("システム管理者でなくなると、記憶した未所属の組織を選ばない", () => {
+    localStorage.setItem("mitsubachi.currentOrganizationId", "7");
+    renderLayout({ initialEntry: "/settings/user", user: authUser() });
+    expect(screen.getByLabelText("Organizationを切り替え")).toHaveDisplayValue(
+      "映像制作部",
     );
+    expect(
+      screen.queryByRole("link", { name: "ほかの組織を開く" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("切り替えた後に戻っても、切り替え中のままにならない", () => {
+    renderLayout();
+    fireEvent.change(screen.getByLabelText("Organizationを切り替え"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "戻る" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/organizations/1/drive");
+    expect(screen.queryByText("組織を切り替えています")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Organizationを切り替え")).toBeEnabled();
   });
 
   it.each([
@@ -258,10 +390,14 @@ function authUser(
 
 function LocationProbe() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { sidebarUpload } = useSidebarUpload();
   return (
     <>
       <div data-testid="location">{location.pathname}</div>
+      <button type="button" onClick={() => void navigate(-1)}>
+        戻る
+      </button>
       <div data-testid="upload">
         {sidebarUpload &&
           JSON.stringify({

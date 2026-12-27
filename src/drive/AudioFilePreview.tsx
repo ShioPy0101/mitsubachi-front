@@ -29,12 +29,17 @@ export function AudioFilePreview({
   item,
   startMs,
   showAnalysis,
+  readOnly = false,
+  readOnlyNote,
 }: {
   organizationId: number | null;
   actor?: number;
   item: DriveItem;
   startMs?: number;
   showAnalysis?: boolean;
+  // 解析結果の編集を出さない。
+  readOnly?: boolean;
+  readOnlyNote?: string;
 }) {
   const location = useLocation();
   const player = useRef<HTMLAudioElement>(null);
@@ -243,6 +248,8 @@ export function AudioFilePreview({
         actor={actor}
         timeMs={time * 1000}
         selection={materialSelection}
+        readOnly={readOnly}
+        readOnlyNote={readOnlyNote}
         gainDb={exportGainDb}
         onRunChange={setTranscriptRun}
         fallback={
