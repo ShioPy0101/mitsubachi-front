@@ -93,7 +93,7 @@ type FileCard = z.infer<typeof fileCard>;
 type RequestCard = z.infer<typeof requestCard>;
 type Pool = z.infer<typeof pool>;
 
-// カンバンは進行中の状態だけ。完了・失敗は下の履歴の表に出す。
+// カンバンは進行中の状態だけ。完了・失敗・スキップは下の履歴の表に出す。
 const activeLanes: { key: string; label: string; hint: string }[] = [
   {
     key: "queued",
@@ -140,6 +140,7 @@ const errorCodes: Record<string, string> = {
   review_stale: "素材が変更され結果が古い",
   review_stalled: "30分進展なし",
   review_timeout: "処理が時間内に終わらなかった",
+  review_no_segments: "補正対象の素材が0件",
 };
 const quotaReasons: Record<string, string> = {
   provider: "提供元の上限",
@@ -436,16 +437,37 @@ const historyResults = [
   { value: "", label: "すべて" },
   { value: "succeeded", label: "完了" },
   { value: "failed", label: "失敗" },
+  { value: "skipped", label: "スキップ" },
 ];
+
+// 結果はレビューの状態から決める。スキップを失敗の列に入れて返す（更新前の）API でも、失敗と混ぜない。
+function historyResult(row: FileCard) {
+  return row.state === "skipped" ? "skipped" : row.lane;
+}
+
+function HistoryBadge({ row }: { row: FileCard }) {
+  const result = historyResult(row);
+  // 対象が無かっただけなので、失敗の赤も完了の緑も使わない。
+  if (result === "skipped") return <span className="status-badge">スキップ</span>;
+  if (result !== "failed")
+    return <span className="status-badge board-badge-done">完了</span>;
+  return row.error_code === "review_cancelled" ? (
+    <span className="status-badge board-badge-done">取り消し</span>
+  ) : (
+    <span className="status-badge board-badge-failed">失敗</span>
+  );
+}
 
 function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
   const [result, setResult] = useState("");
   const [organization, setOrganization] = useState("");
   const [error, setError] = useState("");
   const [keyword, setKeyword] = useState("");
-  const rows = [...(lanes.succeeded ?? []), ...(lanes.failed ?? [])].sort((a, b) =>
-    (b.updated_at ?? "").localeCompare(a.updated_at ?? ""),
-  );
+  const rows = [
+    ...(lanes.succeeded ?? []),
+    ...(lanes.failed ?? []),
+    ...(lanes.skipped ?? []),
+  ].sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
   const organizations = [
     ...new Map(
       rows.map((row) => [row.organization_id, row.organization_name]),
@@ -457,7 +479,7 @@ function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
   const term = keyword.trim();
   const visible = rows.filter(
     (row) =>
-      (!result || row.lane === result) &&
+      (!result || historyResult(row) === result) &&
       (!organization || String(row.organization_id) === organization) &&
       (!error || row.error_code === error) &&
       (!term ||
@@ -467,8 +489,8 @@ function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
   return (
     <section className="board-section" aria-labelledby="board-history">
       <div className="board-section-header">
-        <h3 id="board-history">完了・失敗の履歴</h3>
-        <span className="board-muted">直近の完了・失敗（それぞれ上限 30 件）</span>
+        <h3 id="board-history">完了・失敗・スキップの履歴</h3>
+        <span className="board-muted">それぞれ直近 30 件まで</span>
       </div>
       <div className="board-history-filters" role="group" aria-label="履歴の絞り込み">
         <label className="field">
@@ -541,17 +563,7 @@ function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
                 <tr key={row.audio_job_id}>
                   <td className="admin-table-compact">{time(row.updated_at)}</td>
                   <td className="admin-table-compact">
-                    <span
-                      className={`status-badge${row.lane === "failed" && row.error_code !== "review_cancelled" ? " board-badge-failed" : " board-badge-done"}`}
-                    >
-                      {row.lane === "failed"
-                        ? row.state === "skipped"
-                          ? "対象外"
-                          : row.error_code === "review_cancelled"
-                            ? "取り消し"
-                            : "失敗"
-                        : "完了"}
-                    </span>
+                    <HistoryBadge row={row} />
                   </td>
                   <td className="admin-table-number">
                     <Link to={auditHref(row.audio_job_id)}>#{row.audio_job_id}</Link>

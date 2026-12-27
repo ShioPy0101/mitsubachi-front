@@ -275,3 +275,64 @@ it("cancels a quota wait from its card and reloads the board", async () => {
     expect(calls.filter((call) => call.startsWith("GET")).length).toBeGreaterThan(1),
   );
 });
+
+it.each([
+  ["スキップを分けて返す API", "skipped"],
+  ["スキップを失敗の列に入れて返す更新前の API", "failed"],
+])("スキップを失敗と区別し、理由と絞り込みを出す（%s）", async (_name, lane) => {
+  const skipped = (id: number, error_code: string | null, updated_at: string) =>
+    card(id, lane, { state: "skipped", segment_count: 0, error_code, updated_at });
+  const lanes: Record<string, ReturnType<typeof card>[]> = {
+    succeeded: [
+      card(4, "succeeded", {
+        state: "succeeded",
+        updated_at: "2026-12-16T00:50:00Z",
+      }),
+    ],
+    failed: [
+      card(5, "failed", {
+        state: "failed",
+        error_code: "review_provider_failed",
+        updated_at: "2026-12-16T00:40:00Z",
+      }),
+    ],
+  };
+  lanes[lane] = [
+    ...(lanes[lane] ?? []),
+    skipped(6, "review_no_segments", "2026-12-16T00:55:00Z"),
+    // 理由の記録が無い以前の行。理由は推測しない。
+    skipped(7, null, "2026-12-16T00:30:00Z"),
+  ];
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: { view: "files", generated_at: "2026-12-16T01:00:00Z", quota, lanes },
+  });
+  renderPage();
+
+  const history = await screen.findByRole("region", {
+    name: "完了・失敗・スキップの履歴",
+  });
+  const cells = () =>
+    within(within(history).getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => {
+        const values = within(row).getAllByRole("cell");
+        return [2, 1, 6].map((index) => values[index].textContent);
+      });
+  expect(cells()).toEqual([
+    ["#6", "スキップ", "補正対象の素材が0件"],
+    ["#4", "完了", "—"],
+    ["#5", "失敗", "提供元の失敗・応答不能"],
+    ["#7", "スキップ", "—"],
+  ]);
+  expect(within(history).queryByText("対象外")).toBeNull();
+  for (const badge of within(history).getAllByText("スキップ", { selector: "span" }))
+    expect(badge.className).toBe("status-badge");
+
+  const result = within(history).getByLabelText("結果");
+  await userEvent.selectOptions(result, "スキップ");
+  expect(cells().map(([id]) => id)).toEqual(["#6", "#7"]);
+  expect(within(history).getByRole("status")).toHaveTextContent("2 / 4 件");
+  await userEvent.selectOptions(result, "失敗");
+  expect(cells().map(([id]) => id)).toEqual(["#5"]);
+});
