@@ -1,5 +1,6 @@
 import { apiFetch, apiRequest, apiUrl, getCsrfToken } from "../api/client";
 import { parseApiError } from "../api/errors";
+import { observeServiceResponse } from "../serviceStatus/serviceStatus";
 import { z } from "zod";
 import {
   driveItemSchema,
@@ -352,6 +353,7 @@ async function uploadFileWithProgress(
         resolve(driveItemSchema.parse(body));
         return;
       }
+      observeServiceResponse(xhr.status, body);
       reject(parseApiError(xhr.status, body, url));
     };
     xhr.onerror = () => {

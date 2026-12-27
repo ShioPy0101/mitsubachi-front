@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
+import { repeatsSuspensionNotice } from "../serviceStatus/serviceStatus";
 import { IconButton } from "./IconButton";
 
 type Toast = {
@@ -15,7 +16,14 @@ type ToastContextValue = {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-export function ToastProvider({ children }: { children: React.ReactNode }) {
+/** pinned には、自動では消えない通知を渡す。 */
+export function ToastProvider({
+  children,
+  pinned,
+}: {
+  children: React.ReactNode;
+  pinned?: React.ReactNode;
+}) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const remove = useCallback((id: number) => {
@@ -24,6 +32,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const show = useCallback(
     (toast: Omit<Toast, "id">) => {
+      if (repeatsSuspensionNotice(toast.message)) return;
       const id = Date.now() + Math.random();
       setToasts((current) => [...current, { ...toast, id }]);
       window.setTimeout(() => remove(id), toast.tone === "danger" ? 6500 : 4200);
@@ -37,6 +46,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+        {pinned}
         {toasts.map((toast) => (
           <div className={`toast toast-${toast.tone}`} key={toast.id}>
             <span>{toast.message}</span>
