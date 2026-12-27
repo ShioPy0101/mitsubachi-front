@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { apiRequest } from "../../api/client";
 import {
@@ -10,6 +10,14 @@ import {
   adminQueryString,
 } from "../components/AdminScaffold";
 import { formatCompactDateTime } from "../components/logFormat";
+import { AiProcessingTabs } from "../ai-tracing/AiProcessingTabs";
+import {
+  events,
+  failureClasses,
+  failureReasons,
+  failureSources,
+  operations,
+} from "../ai-tracing/labels";
 
 const providerPost = z.object({
   destination: z.string(),
@@ -43,46 +51,6 @@ const response = z.object({
     total_pages: z.number(),
   }),
 });
-const events: Record<string, string> = {
-  queued: "受付",
-  claimed: "実行開始",
-  saved: "端末の結果を保存",
-  provider_post: "外部API送信",
-  stage_saved: "補正結果を保存",
-  dispatched: "まとめて送信",
-  completed: "完了",
-  failed: "失敗",
-  retry_scheduled: "再試行待ち",
-  quota_wait: "利用枠の回復待ち",
-  quota_waiting: "利用枠の回復待ち",
-  quota_wait_cancelled: "利用枠待ちを取り消し",
-  interrupted: "異常中断",
-  usage_rejected: "使用量上限で拒否",
-  settings_updated: "設定変更",
-  policy_migrated: "AI利用ポリシーへ移行",
-  policy_created: "ポリシーを追加",
-  policy_updated: "ポリシーを変更",
-  policy_deleted: "ポリシーを削除",
-  policy_default_changed: "標準ポリシーを変更",
-  policy_assigned: "所属ポリシーを変更",
-  system_settings_updated: "共通設定を変更",
-  audio_metrics: "音声長の集計",
-};
-const operations: Record<string, string> = {
-  split: "音声分割",
-  transcription: "クラウド文字起こし",
-  browser_transcription: "ブラウザ文字起こし",
-  summary: "クラウド補正・要約",
-  collection_review: "全体補正",
-  quota_wait: "利用枠待ち",
-  tenant_settings: "組織設定",
-  gateway_settings: "AI Gateway設定",
-  devkit_gateway_settings: "開発用Gateway設定",
-  membership_settings: "ユーザー設定",
-  ai_usage_policy: "AI利用ポリシー",
-  ai_system_settings: "AI共通設定",
-};
-
 // 音声処理の各段階の長さ（分割・送信バッチ・区間・ジョブの集計に付く）。
 const audioLengths = z
   .object({
@@ -136,27 +104,6 @@ function AudioLengthSummary({ lengths }: { lengths: z.infer<typeof audioLengths>
   return <div>{parts.join(" / ")}</div>;
 }
 
-const failureSources = {
-  mitsubachi: "Mitsubachi",
-  gateway: "AI Gateway",
-  gemini: "Gemini",
-  workers_ai: "Cloudflare Workers AI",
-} as const;
-// 停止させた側。HTTP ステータスや失敗コードとは別に記録される。
-const failureClasses = {
-  provider_error: "提供元の障害",
-  provider_quota: "提供元の利用枠",
-  network: "通信障害",
-  provider_contract: "提供元の応答が API の形式に反する",
-  provider_rejected: "提供元が内容を拒否",
-  rejected: "Mitsubachi が結果を採用しなかった",
-  apply_failed: "結果を反映できなかった",
-  stale: "元データの変更で結果が古くなった",
-  stalled: "待つ理由がないまま進展なし",
-  timeout: "処理が時間内に終わらなかった",
-  prerequisite: "前段の処理の失敗",
-  internal: "Mitsubachi 内部の障害",
-} as const;
 const failureDetails = z.object({
   failure_source: z.enum(["mitsubachi", "gateway", "gemini", "workers_ai"]),
   failure_code: z.string(),
@@ -172,76 +119,6 @@ const failureDetails = z.object({
   retry_attempt: z.number().optional(),
   retry_delay_seconds: z.number().optional(),
 });
-const failureReasons: Record<string, string> = {
-  prepare_failed: "解析の準備に失敗",
-  save_failed: "解析結果の保存に失敗",
-  connection_failed: "Gatewayに接続できませんでした",
-  invalid_response: "Gatewayからの応答を読み取れませんでした",
-  gateway_http_error: "GatewayからHTTPエラーが返りました",
-  usage_limit: "Gatewayの使用量上限（種類未記録）",
-  development_limit: "開発用Gatewayのリクエスト回数上限",
-  gateway_settings_unavailable: "Gatewayの上限設定を取得できませんでした",
-  development_settings_unavailable: "開発用Gatewayの上限設定を取得できませんでした",
-  invalid_development_signature: "開発用Gatewayが上限値の署名を確認できませんでした",
-  gateway_monthly_cost: "Gatewayの月額費用上限",
-  gateway_daily_gemini_calls: "Gatewayのクラウド補正・要約の日次呼び出し回数上限",
-  gateway_daily_audio: "Gatewayの日次音声時間上限",
-  gateway_rate: "Gatewayの毎分リクエスト数上限",
-  gateway_concurrency: "Gatewayの同時実行数上限",
-  gateway_duplicate_request: "Gatewayで処理中のリクエストと重複",
-  provider_limit: "提供元のリクエスト制限",
-  provider_rpm_limit: "提供元の毎分リクエスト数上限（RPM）",
-  provider_error: "提供元で推論処理に失敗",
-  provider_invalid_request: "提供元がリクエスト内容を拒否",
-  invalid_provider_response: "提供元の応答が必要な形式を満たしませんでした",
-  provider_output_truncated: "提供元の出力上限に達し、補正結果が途中で切れました",
-  provider_invalid_json: "提供元の補正結果をJSONとして読み取れませんでした",
-  provider_invalid_review_items: "提供元の補正結果が必要な形式ではありませんでした",
-  gateway_authentication_failed: "Gatewayの送信元IPまたは認証設定を確認してください",
-  meter_unavailable: "Gatewayの利用制限を確認できませんでした",
-  inference_paused: "Gatewayの実行設定で推論が停止しています",
-  review_source_unavailable: "全体補正の対象区間を取得できませんでした",
-  review_prerequisite_failed:
-    "文字起こしまたは要約が失敗したため全体補正を実行できませんでした",
-  review_stale: "補正後に素材が変更されたため、古い結果を反映しませんでした",
-  review_cancelled: "利用枠の回復待ちを取り消しました（失敗ではありません）",
-  quota_wait_cancelled: "利用枠の回復待ちを取り消しました（失敗ではありません）",
-  review_stalled: "待機理由がないまま30分以上進展がなかったため全体補正を止めました",
-  ambiguous_transcription:
-    "時刻のない文字をどの素材に含めるか決められないため、文字起こしをやり直します",
-  distribute_failed: "文字起こしの結果を素材に振り分けられませんでした",
-  quota_unavailable: "提供元の障害で全モデルが休止中のため待機しています",
-  incomplete_transcription:
-    "文字起こしの単語の時刻を素材に対応付けられませんでした（同じ音声は再送しません）",
-  provider_incomplete_transcription: "提供元の文字起こし応答が不完全でした",
-  provider_missing_timestamps: "提供元の文字起こしに単語の時刻がありませんでした",
-  provider_invalid_timestamps: "提供元の文字起こしの単語の時刻が不正でした",
-  invalid_batch: "文字起こしバッチの構成が不正でした",
-  analysis_permit_failed: "文字起こしの実行許可を確認できませんでした",
-  gateway_batch_above_quota: "1回の文字起こしが利用枠に収まらないため短く組み直します",
-  review_invalid: "全体補正の区間または本文が検証条件を満たしませんでした",
-  review_checkpoint_failed: "全体補正の結果を保存できませんでした",
-  review_apply_rejected: "全体補正の反映条件を満たしませんでした",
-  review_apply_failed: "全体補正の結果を反映できませんでした",
-  review_timeout: "全体補正が時間内に完了しませんでした",
-  provider_safety_block: "提供元の安全性チェックで停止",
-  provider_timeout: "提供元の応答がタイムアウト",
-  provider_unreachable: "提供元から応答がありませんでした",
-  quota_rpm: "1分のリクエスト数（RPM）の利用枠で待機",
-  quota_tpm: "1分の入力トークン数（TPM）の利用枠で待機",
-  quota_rpd: "1日のリクエスト数（RPD）の利用枠で待機",
-  quota_tpd: "1日の入力トークン数（TPD）の利用枠で待機",
-  quota_neurons_per_day: "1日のNeuron数の利用枠で待機",
-  quota_concurrency: "同時実行数の利用枠で待機",
-  quota_provider: "提供元が返した利用枠の上限で待機",
-  quota_not_configured:
-    "Gatewayにこのモデルの利用枠が設定されていません（PROVIDER_LIMITS）",
-  quota_request_too_large: "1回の要求が利用枠に収まりません",
-  provider_quota_exhausted: "提供元の利用枠が上限に達しました（回復後に自動再開）",
-  provider_quota_disabled:
-    "提供元でこのモデルの利用枠が0です（プロジェクトの設定を確認してください）",
-};
-
 // Replaces whole provider and model names only, so identifiers that merely
 // contain one (gemini_transcribe) are not cut in half.
 function withoutProviderName(value: string) {
@@ -436,6 +313,7 @@ export function AiAuditPage() {
 
   return (
     <AdminFrame title="AI監査ログ">
+      <AiProcessingTabs />
       <AdminSearch
         fields={[
           {
@@ -530,7 +408,15 @@ export function AiAuditPage() {
                                 ? "未記録"
                                 : "—"}
                       </td>
-                      <td className="admin-table-number">{row.audio_job_id ?? "—"}</td>
+                      <td className="admin-table-number">
+                        {row.audio_job_id ? (
+                          <Link to={`/system-admin/ai-jobs/${row.audio_job_id}`}>
+                            {row.audio_job_id}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                       <td className="admin-table-number">{row.analysis_id ?? "—"}</td>
                       <td>
                         <ProviderPostCell
