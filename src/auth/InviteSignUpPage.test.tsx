@@ -124,11 +124,12 @@ function expectNoTrace() {
   expect(places).not.toContain(encodeURIComponent(CODE));
 }
 
-it("Discord のみのリンクでは、Discord の案内とボタンだけを出す", async () => {
+it("Discord のみのリンクでは、余分な案内なしで Discord のボタンを出す", async () => {
   replies[INVITATION] = invitation({ registration_method: "discord" });
   const { container } = open(LINK);
   expect(await screen.findByRole("button", { name: "Discordで登録" })).toBeVisible();
-  expect(screen.getByText(DISCORD_ONLY)).toBeVisible();
+  expect(screen.queryByText(DISCORD_ONLY)).toBeNull();
+  expect(screen.queryByText(/利用するのは、DiscordのユーザーID/)).toBeNull();
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(container).not.toHaveTextContent(/組織|管理者|招待コード|ドライブ/);
@@ -142,6 +143,9 @@ it.each([
   replies[INVITATION] = invitation(extra);
   const { container } = open(LINK);
   expect(await screen.findByRole("button", { name: "メールを送信" })).toBeVisible();
+  expect(
+    screen.queryByText("入力したメールアドレスに確認メールを送信します。"),
+  ).toBeNull();
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("button", { name: /Discord/ })).toBeNull();
   expect(container).not.toHaveTextContent(/招待コード|ドライブ/);
@@ -158,6 +162,8 @@ it("両方のリンクではメールアドレスを初めに選び、Discord �
   await act(() => client.refetchQueries());
   expect(screen.getByRole("radio", { name: "Discord" })).toBeChecked();
   expect(screen.getByRole("button", { name: "Discordで登録" })).toBeVisible();
+  expect(screen.queryByText(DISCORD_ONLY)).toBeNull();
+  expect(screen.queryByText(/利用するのは、DiscordのユーザーID/)).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 
@@ -335,6 +341,9 @@ it("招待コードの無い URL（再読み込みの後）では、招待リン
   expect(
     await screen.findByRole("heading", { name: "招待リンクをもう一度開いてください" }),
   ).toBeVisible();
+  expect(
+    screen.queryByText("登録を続けるには、元の招待リンクを開き直してください。"),
+  ).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
 });
