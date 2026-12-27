@@ -5124,6 +5124,76 @@ tr.dragging-row .drive-item-info-action {
 }
 
 /* ダウンロードの設定（ダウンロードを押したときだけ開く） */
+.audio-download-ranges {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.audio-download-range {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.audio-download-range:has(input:checked) {
+  background: var(--color-surface-selected);
+  border-color: var(--color-primary);
+}
+.audio-download-range:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.audio-download-range:has(input:disabled) {
+  color: var(--color-disabled-text);
+  background: var(--color-disabled-bg);
+  cursor: not-allowed;
+}
+.audio-download-range input {
+  flex: 0 0 auto;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin: 0;
+  outline: none;
+  accent-color: var(--color-primary);
+}
+.audio-download-range-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+.audio-download-range-text strong {
+  font-size: var(--font-size-md);
+}
+.audio-download-range-amount {
+  font-variant-numeric: tabular-nums;
+}
+.audio-download-range:not(:has(input:disabled)) .audio-download-range-text > span {
+  color: var(--color-text-secondary);
+}
+.audio-download-figure {
+  flex: 0 0 auto;
+  inline-size: 5.5rem;
+  fill: var(--color-border-strong);
+}
+.audio-download-figure-part {
+  fill: var(--color-primary);
+  opacity: 0.15;
+}
+.audio-download-figure [data-included="true"] {
+  fill: var(--color-primary);
+}
+.audio-download-range:has(input:disabled) .audio-download-figure {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
 .audio-download-padding {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

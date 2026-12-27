@@ -8,12 +8,18 @@ import { useMaterialSelection } from "./materialSelection";
 import { SentenceRow } from "./SentenceRevisions";
 
 const request = vi.hoisted(() => vi.fn());
+const downloadDriveItem = vi.hoisted(() => vi.fn());
+vi.mock("./api", async (original) => ({
+  ...(await original<typeof import("./api")>()),
+  downloadDriveItem,
+}));
 vi.mock("../api/client", async (original) => ({
   ...(await original<typeof import("../api/client")>()),
   apiRequest: request,
 }));
 
 beforeEach(() => {
+  downloadDriveItem.mockReset().mockResolvedValue(undefined);
   HTMLDialogElement.prototype.showModal = vi.fn(function showModal(
     this: HTMLDialogElement,
   ) {
@@ -101,15 +107,9 @@ it("46分の全体結果と素材・文章の選択、ダウンロードを保�
     // 選んだ文章の時刻と本文は一覧の 1 か所だけ。
     expect(screen.getAllByText(/23:20\.1/)).toHaveLength(1);
     expect(screen.getAllByText("中間の発話。")).toHaveLength(1);
-    // ダウンロードの設定は、ボタンを押したときだけ開く。素材の一覧が無いときは一覧で選んだ素材・文章が対象。
+    // 文章だけのダウンロードは、選んでいる文章の操作として行う。設定のダイアログは開かない。
+    fireEvent.click(screen.getByRole("button", { name: "この文章をダウンロード" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
-    const dialog = screen.getByRole("dialog", { name: "ダウンロード" });
-    expect(
-      within(dialog).getByRole("radio", { name: /一覧で選んだ素材・文章/ }),
-    ).toBeChecked();
-    expect(within(dialog).queryByLabelText("前の余白（秒）")).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "ダウンロード" }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(
         expect.stringMatching(/\/exports$/),
@@ -287,9 +287,7 @@ it("すべての素材を既定で選び、外した素材を除いて余白と�
     expect(screen.queryByLabelText("前の余白（秒）")).toBeNull();
     fireEvent.click(download);
     const dialog = screen.getByRole("dialog", { name: "ダウンロード" });
-    expect(
-      within(dialog).getByRole("radio", { name: /チェックした素材/ }),
-    ).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /選択した素材/ })).toBeChecked();
     expect(
       within(dialog).getByText("再生中の「音量を自動調整」を反映します。"),
     ).toBeVisible();
@@ -315,7 +313,8 @@ it("すべての素材を既定で選び、外した素材を除いて余白と�
     );
     fireEvent.click(screen.getByRole("button", { name: "全解除" }));
     expect(box).not.toBeChecked();
-    expect(download).toBeDisabled();
+    // チェックが無くても、元の音声とすべての素材はダウンロードできる。
+    expect(download).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "全選択" }));
     expect(box).toBeChecked();
     expect(screen.getByText(/149\/150件/)).toBeVisible();
@@ -323,6 +322,181 @@ it("すべての素材を既定で選び、外した素材を除いて余白と�
     click.mockRestore();
     client.clear();
   }
+});
+
+describe("ダウンロードする範囲", () => {
+  const ranges = [
+    { id: 1, start_ms: 10_000, end_ms: 20_000, downloadable: true },
+    { id: 2, start_ms: 50_000, end_ms: 60_000, downloadable: true },
+    { id: 3, start_ms: 100_000, end_ms: 110_000, downloadable: true },
+  ];
+  const sentence = {
+    id: 101,
+    start_ms: 10_000,
+    end_ms: 12_000,
+    source_ranges: [[10_000, 12_000]],
+    text: "次は新得です。",
+    downloadable: true,
+  };
+  const click = vi.fn();
+
+  async function openPanel({ verified = true, gainDb = 0 } = {}) {
+    click.mockReset();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(click);
+    request.mockReset().mockImplementation((path: string) => {
+      if (path.endsWith("/exports")) return Promise.resolve({ data: { token: "t" } });
+      if (path.includes("view=material_ranges"))
+        return Promise.resolve({ data: { materials: ranges } });
+      if (path.includes("/spans?"))
+        return Promise.resolve({
+          data: {
+            materials: ranges.map((range) => ({
+              ...range,
+              source_ranges: [[range.start_ms, range.end_ms]],
+              text: `素材${range.id}`,
+              sentences: [],
+            })),
+            sentences: [sentence, { ...sentence, id: 102, text: "お忘れ物です。" }],
+            next_page: null,
+          },
+        });
+      return Promise.resolve({
+        data: [{ ...runs(120_000).data[0], source_verified: verified }],
+      });
+    });
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <SelectionPanel gainDb={gainDb} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: /次は新得です。/ });
+    if (verified) await screen.findByText(/3\/3件/);
+  }
+  const openDialog = () => {
+    fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
+    return within(screen.getByRole("dialog", { name: "ダウンロード" }));
+  };
+  const submit = (dialog: ReturnType<typeof openDialog>) =>
+    fireEvent.click(dialog.getByRole("button", { name: "ダウンロード" }));
+  const exported = () =>
+    request.mock.calls
+      .filter(([path]) => String(path).endsWith("/exports"))
+      .map(([, options]) => (options as { body: unknown }).body);
+
+  it("3択だけを出し、チェックに関係なくすべての素材を余白付きでつなげる", async () => {
+    await openPanel();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "0:50.0からの素材をダウンロードする" }),
+    );
+    const dialog = openDialog();
+    expect(
+      dialog.getAllByRole("radio").map((radio) => radio.closest("label")?.textContent),
+    ).toEqual([
+      "元の音声無加工のファイル2:00.0",
+      "すべての素材全素材を1つに結合3件・0:36.0",
+      "選択した素材チェックした素材を結合2件・0:24.0",
+    ]);
+    expect(dialog.getByRole("radio", { name: /選択した素材/ })).toBeChecked();
+    fireEvent.click(dialog.getByRole("radio", { name: /すべての素材/ }));
+    submit(dialog);
+    await waitFor(() =>
+      expect(exported()).toEqual([
+        {
+          span_ids: [1, 2, 3],
+          selection: "materials",
+          before_ms: 1000,
+          after_ms: 1000,
+        },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole("radio")).toBeNull());
+  });
+
+  it("元の音声は余白も音量の倍率も使わず、元のファイルをそのままダウンロードする", async () => {
+    await openPanel({ gainDb: 6 });
+    const dialog = openDialog();
+    fireEvent.change(dialog.getByLabelText("前の余白（秒）"), {
+      target: { value: "2.5" },
+    });
+    fireEvent.click(dialog.getByRole("radio", { name: /元の音声/ }));
+    expect(dialog.queryByLabelText(/余白/)).toBeNull();
+    expect(dialog.queryByText(/音量を自動調整/)).toBeNull();
+    // 切り替えて戻しても、入力した余白は残る。
+    fireEvent.click(dialog.getByRole("radio", { name: /すべての素材/ }));
+    expect(dialog.getByLabelText("前の余白（秒）")).toHaveValue(2.5);
+    // 余白が正しくなくても、使わない元の音声はダウンロードできる。
+    fireEvent.change(dialog.getByLabelText("前の余白（秒）"), {
+      target: { value: "31" },
+    });
+    expect(dialog.getByRole("button", { name: "ダウンロード" })).toBeDisabled();
+    fireEvent.click(dialog.getByRole("radio", { name: /元の音声/ }));
+    submit(dialog);
+    await waitFor(() => expect(downloadDriveItem).toHaveBeenCalledWith(9, 1793));
+    await waitFor(() => expect(screen.queryByRole("radio")).toBeNull());
+    expect(exported()).toEqual([]);
+  });
+
+  it("開くたびに、チェックの有無から初期の範囲を決める", async () => {
+    await openPanel();
+    let dialog = openDialog();
+    fireEvent.click(dialog.getByRole("radio", { name: /元の音声/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "キャンセル" }));
+    fireEvent.click(screen.getByRole("button", { name: "全解除" }));
+    dialog = openDialog();
+    expect(dialog.getByRole("radio", { name: /選択した素材/ })).toBeDisabled();
+    expect(dialog.getByRole("radio", { name: /すべての素材/ })).toBeChecked();
+    fireEvent.click(dialog.getByRole("button", { name: "キャンセル" }));
+    fireEvent.click(screen.getByRole("button", { name: "全選択" }));
+    expect(openDialog().getByRole("radio", { name: /選択した素材/ })).toBeChecked();
+  });
+
+  it("元音声の確認情報が無ければ、元の音声だけを選べる", async () => {
+    await openPanel({ verified: false });
+    const dialog = openDialog();
+    expect(dialog.getByRole("radio", { name: /元の音声/ })).toBeChecked();
+    expect(dialog.getByRole("radio", { name: /すべての素材/ })).toBeDisabled();
+    expect(dialog.getByRole("radio", { name: /選択した素材/ })).toBeDisabled();
+  });
+
+  it("元の音声を取得できなければ、ダイアログを閉じずに理由を出す", async () => {
+    downloadDriveItem.mockRejectedValue(new Error("ファイルが見つかりません"));
+    await openPanel();
+    const dialog = openDialog();
+    fireEvent.click(dialog.getByRole("radio", { name: /元の音声/ }));
+    submit(dialog);
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "ファイルが見つかりません",
+    );
+  });
+
+  it("文章のダウンロードは選んだ文章だけに出し、失敗はその文章に出す", async () => {
+    await openPanel({ gainDb: 6 });
+    const name = "この文章をダウンロード";
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /お忘れ物です。/ }));
+    const button = screen.getByRole("button", { name });
+    expect(button.closest("li")).toHaveTextContent("お忘れ物です。");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(exported()).toEqual([
+        {
+          span_ids: [102],
+          selection: "sentences",
+          before_ms: 0,
+          after_ms: 0,
+          gain_db: 6,
+        },
+      ]),
+    );
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    await waitFor(() => expect(button).toBeEnabled());
+    request.mockRejectedValue(new Error("切り出せません"));
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("切り出せません");
+    expect(screen.getByRole("alert").closest("li")).toHaveTextContent("お忘れ物です。");
+  });
 });
 
 it("文章の本文をその場で編集し、編集履歴の差分からAIの出力に戻す", async () => {

@@ -2,136 +2,161 @@ import { useState } from "react";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
+import { DownloadRangeFigure } from "./DownloadRangeFigure";
 
-type Range = { id: number; start_ms: number; end_ms: number };
-export type DownloadRequest = { target: "materials" | "active" };
+// source：元の音声、all：すべての素材、selected：チェックした素材。
+export type DownloadRange = "source" | "all" | "selected";
+// 件数と、余白を含めた合計時間（ミリ秒。余白が正しくないときは undefined）。
+export type DownloadMaterials = { count: number; totalMs?: number };
 
-// 「ダウンロード」を押したときに開く設定。対象（チェックした素材・一覧で選んだ素材・文章）と前後の余白を選ぶ。
+type DialogProps = {
+  // 分からないときは undefined。
+  sourceDurationMs?: number;
+  all: DownloadMaterials;
+  selected: DownloadMaterials;
+  before: number;
+  after: number;
+  paddingValid: boolean;
+  onPaddingChange: (before: number, after: number) => void;
+  autoVolume: boolean;
+  exporting: boolean;
+  error: string;
+  onClose: () => void;
+  onDownload: (range: DownloadRange) => void;
+};
+
+// 「ダウンロード」を押したときに開く設定。素材の個別の選択は、開く前のプレビューで行う。
 export function AudioDownloadDialog({
   open,
-  chosen,
-  total,
+  ...props
+}: DialogProps & { open: boolean }) {
+  return (
+    <Modal open={open} title="ダウンロード" onClose={props.onClose}>
+      {/* 開くたびに作り直し、そのときのチェックの有無から初期の範囲を選び直す。 */}
+      {open && <DownloadForm {...props} />}
+    </Modal>
+  );
+}
+
+function materialsLabel({ count, totalMs }: DownloadMaterials) {
+  if (count === 0) return "0件";
+  return `${count}件・${totalMs === undefined ? "—" : formatAudioTime(totalMs, 1)}`;
+}
+
+function DownloadForm({
+  sourceDurationMs,
+  all,
+  selected,
   before,
   after,
   paddingValid,
   onPaddingChange,
-  active,
   autoVolume,
   exporting,
   error,
   onClose,
   onDownload,
-}: {
-  open: boolean;
-  // チェックした素材。素材の一覧が無い（元音声の確認情報が無い）ときは undefined。
-  chosen?: Range[];
-  // 余白を含めた合計時間（表示用）。
-  total: string;
-  before: number;
-  after: number;
-  paddingValid: boolean;
-  onPaddingChange: (before: number, after: number) => void;
-  // 一覧で選んでいる素材・文章（ダウンロードできるものだけ）。
-  active?: Range & { label: string };
-  autoVolume: boolean;
-  exporting: boolean;
-  error: string;
-  onClose: () => void;
-  onDownload: (request: DownloadRequest) => void;
-}) {
-  const [picked, setPicked] = useState<"materials" | "active">();
-  const canMaterials = !!chosen?.length;
-  const target = picked ?? (canMaterials || !active ? "materials" : "active");
-  const ready = target === "materials" ? canMaterials && paddingValid : !!active;
+}: DialogProps) {
+  const [picked, setPicked] = useState<DownloadRange>();
+  // 素材が1つも無い（元音声の確認情報が無いなど）ときは、選べるのは元の音声だけ。
+  const range =
+    picked ?? (selected.count > 0 ? "selected" : all.count > 0 ? "all" : "source");
+  const ready = range === "source" || paddingValid;
+  const options = [
+    {
+      value: "source" as const,
+      name: "元の音声",
+      description: "無加工のファイル",
+      amount: sourceDurationMs ? formatAudioTime(sourceDurationMs, 1) : undefined,
+      disabled: false,
+    },
+    {
+      value: "all" as const,
+      name: "すべての素材",
+      description: "全素材を1つに結合",
+      amount: materialsLabel(all),
+      disabled: all.count === 0,
+    },
+    {
+      value: "selected" as const,
+      name: "選択した素材",
+      description: "チェックした素材を結合",
+      amount: materialsLabel(selected),
+      disabled: selected.count === 0,
+    },
+  ];
 
   return (
-    <Modal open={open} title="ダウンロード" onClose={onClose}>
-      {open && (
-        <form
-          className="form-stack audio-download-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!ready) return;
-            onDownload({ target });
-          }}
-        >
-          <fieldset className="form-group">
-            <legend>対象</legend>
-            {chosen && (
-              <label className="checkbox-field">
-                <input
-                  type="radio"
-                  name="audio-download-target"
-                  checked={target === "materials"}
-                  disabled={!canMaterials}
-                  onChange={() => setPicked("materials")}
-                />
-                <span>
-                  チェックした素材（{chosen.length}件・合計 {total}）
-                </span>
-              </label>
-            )}
-            <label className="checkbox-field">
-              <input
-                type="radio"
-                name="audio-download-target"
-                checked={target === "active"}
-                disabled={!active}
-                onChange={() => setPicked("active")}
-              />
-              <span>
-                一覧で選んだ素材・文章
-                {active
-                  ? `（${active.label}・${formatAudioTime(active.start_ms, 1)} – ${formatAudioTime(active.end_ms, 1)}）`
-                  : "（一覧から素材か文章を選んでください）"}
-              </span>
-            </label>
-          </fieldset>
-          {target === "materials" && (
-            <div className="audio-download-padding">
-              <label className="field">
-                前の余白（秒）
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  step={0.1}
-                  value={before}
-                  onChange={(event) =>
-                    onPaddingChange(event.currentTarget.valueAsNumber, after)
-                  }
-                />
-              </label>
-              <label className="field">
-                後の余白（秒）
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  step={0.1}
-                  value={after}
-                  onChange={(event) =>
-                    onPaddingChange(before, event.currentTarget.valueAsNumber)
-                  }
-                />
-              </label>
-              <p className="field-hint">0〜30 秒の範囲で指定します。</p>
-            </div>
-          )}
-          {autoVolume && (
-            <p className="field-hint">再生中の「音量を自動調整」を反映します。</p>
-          )}
-          {error && <p role="alert">{error}</p>}
-          <div className="modal-actions">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              キャンセル
-            </Button>
-            <Button type="submit" loading={exporting} disabled={!ready}>
-              ダウンロード
-            </Button>
-          </div>
-        </form>
+    <form
+      className="form-stack audio-download-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready) onDownload(range);
+      }}
+    >
+      <fieldset className="audio-download-ranges">
+        <legend className="visually-hidden">ダウンロードする範囲</legend>
+        {options.map(({ value, name, description, amount, disabled }) => (
+          <label key={value} className="audio-download-range">
+            <input
+              type="radio"
+              name="audio-download-range"
+              checked={range === value}
+              disabled={disabled}
+              onChange={() => setPicked(value)}
+            />
+            <span className="audio-download-range-text">
+              <strong>{name}</strong>
+              <span>{description}</span>
+              {amount && <span className="audio-download-range-amount">{amount}</span>}
+            </span>
+            <DownloadRangeFigure range={value} />
+          </label>
+        ))}
+      </fieldset>
+      {range !== "source" && (
+        <div className="audio-download-padding">
+          <label className="field">
+            前の余白（秒）
+            <input
+              type="number"
+              min={0}
+              max={30}
+              step={0.1}
+              value={before}
+              onChange={(event) =>
+                onPaddingChange(event.currentTarget.valueAsNumber, after)
+              }
+            />
+          </label>
+          <label className="field">
+            後の余白（秒）
+            <input
+              type="number"
+              min={0}
+              max={30}
+              step={0.1}
+              value={after}
+              onChange={(event) =>
+                onPaddingChange(before, event.currentTarget.valueAsNumber)
+              }
+            />
+          </label>
+          <p className="field-hint">0〜30 秒の範囲で指定します。</p>
+        </div>
       )}
-    </Modal>
+      {range !== "source" && autoVolume && (
+        <p className="field-hint">再生中の「音量を自動調整」を反映します。</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="modal-actions">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          キャンセル
+        </Button>
+        <Button type="submit" loading={exporting} disabled={!ready}>
+          ダウンロード
+        </Button>
+      </div>
+    </form>
   );
 }
