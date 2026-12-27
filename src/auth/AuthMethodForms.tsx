@@ -12,14 +12,12 @@ import { EmailAuthForm } from "./EmailAuthForm";
 export function AuthMethodForms({
   methods,
   sentNotice,
-  discordDescription,
   onMethodChange,
   ...formProps
 }: AuthFormProps & {
   /** 1つ以上。 */
   methods: AuthMethod[];
   sentNotice?: string;
-  discordDescription?: string;
   onMethodChange?: () => void;
 }) {
   // 本人が選んだ方式だけを持つ。初期値と分けておけば、再描画や methods の変化で選び直されない。
@@ -47,7 +45,7 @@ export function AuthMethodForms({
       {method === "email" ? (
         <EmailAuthForm {...formProps} sentNotice={sentNotice} />
       ) : (
-        <DiscordAuthForm {...formProps} description={discordDescription} />
+        <DiscordAuthForm {...formProps} />
       )}
     </>
   );
