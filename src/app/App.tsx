@@ -31,6 +31,7 @@ import {
 } from "../organizationInvitations/OrganizationInvitationPage";
 import { PrivacyPolicyPage } from "../PrivacyPolicyPage";
 import { UserSettingsPage } from "../UserSettingsPage";
+import { ServiceStatusNotice } from "../serviceStatus/ServiceStatusNotice";
 import { systemManagementRoute } from "../systemManagement/routes";
 import { TagsPage } from "../tags/TagsPage";
 import { AppLayout } from "./AppLayout";
@@ -107,7 +108,7 @@ function LegacyLoginRoute() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
+      <ToastProvider pinned={<ServiceStatusNotice />}>
         <AuthProvider>
           <ErrorBoundary>
             <RouterProvider router={router} />

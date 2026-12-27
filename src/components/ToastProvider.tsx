@@ -15,7 +15,14 @@ type ToastContextValue = {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-export function ToastProvider({ children }: { children: React.ReactNode }) {
+/** pinned には、自動では消えない通知を渡す。 */
+export function ToastProvider({
+  children,
+  pinned,
+}: {
+  children: React.ReactNode;
+  pinned?: React.ReactNode;
+}) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const remove = useCallback((id: number) => {
@@ -37,6 +44,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+        {pinned}
         {toasts.map((toast) => (
           <div className={`toast toast-${toast.tone}`} key={toast.id}>
             <span>{toast.message}</span>
