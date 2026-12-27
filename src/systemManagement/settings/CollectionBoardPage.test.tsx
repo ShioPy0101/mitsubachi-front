@@ -173,6 +173,77 @@ it("shows quota meters, only in-progress lanes as a kanban, and finished work in
   expect(within(filters).getByRole("status")).toHaveTextContent("1 / 2 件");
 });
 
+it("shows skipped reviews apart from failures, with the recorded reason", async () => {
+  const skip = { state: "skipped", segment_count: 0 };
+  vi.mocked(apiRequest).mockResolvedValue({
+    data: {
+      view: "files",
+      generated_at: "2026-12-16T01:00:00Z",
+      quota,
+      lanes: {
+        succeeded: [card(1, "succeeded", { state: "succeeded" })],
+        failed: [
+          card(2, "failed", { state: "failed", error_code: "review_timeout" }),
+          card(3, "failed", { state: "failed", error_code: "review_cancelled" }),
+          // 更新前の Rails は、スキップを失敗の列に入れて返す。
+          card(4, "failed", { ...skip, error_code: "review_no_segments" }),
+        ],
+        skipped: [
+          card(5, "skipped", { ...skip, error_code: "review_no_segments" }),
+          card(6, "skipped", skip),
+        ],
+      },
+    },
+  });
+  renderPage();
+
+  expect(
+    await screen.findByRole("heading", { name: "完了・失敗・スキップの履歴" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("直近の完了・失敗・スキップ（それぞれ上限 30 件）"),
+  ).toBeVisible();
+  const history = screen.getByRole("table");
+  const cells = (id: number) =>
+    within(
+      within(history)
+        .getByRole("link", { name: `#${id}` })
+        .closest("tr")!,
+    ).getAllByRole("cell");
+  for (const id of [4, 5, 6]) {
+    const badge = within(cells(id)[1]).getByText("スキップ");
+    expect(badge).toHaveClass("status-badge", { exact: true });
+  }
+  expect(cells(5)[6]).toHaveTextContent("補正対象の素材が0件");
+  // 理由が記録されていなければ、区間が0件でも推測しない。
+  expect(cells(6)[6]).toHaveTextContent("—");
+  expect(within(cells(2)[1]).getByText("失敗")).toHaveClass("board-badge-failed");
+  expect(within(cells(3)[1]).getByText("取り消し")).not.toHaveClass(
+    "board-badge-failed",
+  );
+
+  const filters = screen.getByRole("group", { name: "履歴の絞り込み" });
+  const status = within(filters).getByRole("status");
+  const links = () =>
+    within(history)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+  expect(status).toHaveTextContent(
+    "6 / 6 件（完了 1・失敗 1・取り消し 1・スキップ 3）",
+  );
+  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "スキップ");
+  expect(links()).toEqual(["#4", "#5", "#6"]);
+  expect(status).toHaveTextContent("3 / 6 件（スキップ 3）");
+  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "失敗");
+  expect(links()).toEqual(["#2", "#3"]);
+  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "");
+  await userEvent.selectOptions(
+    within(filters).getByLabelText("理由"),
+    "補正対象の素材が0件",
+  );
+  expect(links()).toEqual(["#4", "#5"]);
+});
+
 it("switches to requests, showing how many uploads one request combined", async () => {
   vi.mocked(apiRequest).mockImplementation((path) =>
     Promise.resolve(

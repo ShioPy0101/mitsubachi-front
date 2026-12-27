@@ -93,7 +93,7 @@ type FileCard = z.infer<typeof fileCard>;
 type RequestCard = z.infer<typeof requestCard>;
 type Pool = z.infer<typeof pool>;
 
-// カンバンは進行中の状態だけ。完了・失敗は下の履歴の表に出す。
+// カンバンは進行中の状態だけ。終わったもの（完了・失敗・スキップ）は下の履歴の表に出す。
 const activeLanes: { key: string; label: string; hint: string }[] = [
   {
     key: "queued",
@@ -132,6 +132,7 @@ const errorCodes: Record<string, string> = {
   quota_waiting: "利用枠待ち",
   review_cancelled: "利用枠待ちを取り消し",
   review_provider_failed: "提供元の失敗・応答不能",
+  review_no_segments: "補正対象の素材が0件",
   review_invalid: "Mitsubachiが結果を採用せず",
   review_source_unavailable: "素材を読み込めない",
   review_apply_failed: "反映に失敗",
@@ -436,16 +437,45 @@ const historyResults = [
   { value: "", label: "すべて" },
   { value: "succeeded", label: "完了" },
   { value: "failed", label: "失敗" },
+  { value: "skipped", label: "スキップ" },
 ];
+
+// 列ではなく状態からスキップを見分ける。Rails の更新が後になっても、
+// 以前の API が失敗の列に入れて返すスキップを失敗と表示しないため。
+function historyResult(row: FileCard) {
+  return row.state === "skipped" ? "skipped" : row.lane;
+}
+
+// 利用枠待ちの取り消しは失敗の列に届くが、失敗とは表示しない。
+function historyBadge(row: FileCard) {
+  const result = historyResult(row);
+  if (result === "skipped") return { label: "スキップ", className: "" };
+  if (result !== "failed") return { label: "完了", className: " board-badge-done" };
+  return row.error_code === "review_cancelled"
+    ? { label: "取り消し", className: " board-badge-done" }
+    : { label: "失敗", className: " board-badge-failed" };
+}
+
+// 表示中の履歴の内訳。件数のない結果は省く。
+function historyBreakdown(rows: FileCard[]) {
+  const labels = rows.map((row) => historyBadge(row).label);
+  return ["完了", "失敗", "取り消し", "スキップ"]
+    .map((label) => ({ label, total: labels.filter((it) => it === label).length }))
+    .filter(({ total }) => total > 0)
+    .map(({ label, total }) => `${label} ${total}`)
+    .join("・");
+}
 
 function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
   const [result, setResult] = useState("");
   const [organization, setOrganization] = useState("");
   const [error, setError] = useState("");
   const [keyword, setKeyword] = useState("");
-  const rows = [...(lanes.succeeded ?? []), ...(lanes.failed ?? [])].sort((a, b) =>
-    (b.updated_at ?? "").localeCompare(a.updated_at ?? ""),
-  );
+  const rows = [
+    ...(lanes.succeeded ?? []),
+    ...(lanes.failed ?? []),
+    ...(lanes.skipped ?? []),
+  ].sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
   const organizations = [
     ...new Map(
       rows.map((row) => [row.organization_id, row.organization_name]),
@@ -457,18 +487,21 @@ function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
   const term = keyword.trim();
   const visible = rows.filter(
     (row) =>
-      (!result || row.lane === result) &&
+      (!result || historyResult(row) === result) &&
       (!organization || String(row.organization_id) === organization) &&
       (!error || row.error_code === error) &&
       (!term ||
         String(row.audio_job_id) === term ||
         (row.submission_id ?? "").startsWith(term)),
   );
+  const breakdown = historyBreakdown(visible);
   return (
     <section className="board-section" aria-labelledby="board-history">
       <div className="board-section-header">
-        <h3 id="board-history">完了・失敗の履歴</h3>
-        <span className="board-muted">直近の完了・失敗（それぞれ上限 30 件）</span>
+        <h3 id="board-history">完了・失敗・スキップの履歴</h3>
+        <span className="board-muted">
+          直近の完了・失敗・スキップ（それぞれ上限 30 件）
+        </span>
       </div>
       <div className="board-history-filters" role="group" aria-label="履歴の絞り込み">
         <label className="field">
@@ -511,7 +544,7 @@ function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
           <input value={keyword} onChange={(event) => setKeyword(event.target.value)} />
         </label>
         <span className="board-muted" role="status">
-          {visible.length} / {rows.length} 件
+          {visible.length} / {rows.length} 件{breakdown && `（${breakdown}）`}
         </span>
       </div>
       <div className="admin-table-scroll board-history-scroll">
@@ -537,47 +570,42 @@ function History({ lanes }: { lanes: Record<string, FileCard[]> }) {
                 </td>
               </tr>
             ) : (
-              visible.map((row) => (
-                <tr key={row.audio_job_id}>
-                  <td className="admin-table-compact">{time(row.updated_at)}</td>
-                  <td className="admin-table-compact">
-                    <span
-                      className={`status-badge${row.lane === "failed" && row.error_code !== "review_cancelled" ? " board-badge-failed" : " board-badge-done"}`}
+              visible.map((row) => {
+                const badge = historyBadge(row);
+                return (
+                  <tr key={row.audio_job_id}>
+                    <td className="admin-table-compact">{time(row.updated_at)}</td>
+                    <td className="admin-table-compact">
+                      <span className={`status-badge${badge.className}`}>
+                        {badge.label}
+                      </span>
+                    </td>
+                    <td className="admin-table-number">
+                      <Link to={auditHref(row.audio_job_id)}>#{row.audio_job_id}</Link>
+                    </td>
+                    <td
+                      className="board-history-org"
+                      title={row.organization_name ?? undefined}
                     >
-                      {row.lane === "failed"
-                        ? row.state === "skipped"
-                          ? "対象外"
-                          : row.error_code === "review_cancelled"
-                            ? "取り消し"
-                            : "失敗"
-                        : "完了"}
-                    </span>
-                  </td>
-                  <td className="admin-table-number">
-                    <Link to={auditHref(row.audio_job_id)}>#{row.audio_job_id}</Link>
-                  </td>
-                  <td
-                    className="board-history-org"
-                    title={row.organization_name ?? undefined}
-                  >
-                    {row.organization_name ?? row.organization_id}
-                  </td>
-                  <td
-                    className="admin-table-compact"
-                    title={row.submission_id ?? undefined}
-                  >
-                    {row.submission_id?.slice(0, 8) ?? "—"}
-                  </td>
-                  <td className="admin-table-number">{row.segment_count}</td>
-                  <td>
-                    {row.error_code
-                      ? (errorCodes[row.error_code] ?? row.error_code)
-                      : "—"}
-                  </td>
-                  <td className="admin-table-number">{row.retry_count}</td>
-                  <td className="admin-table-number">{actual(row.actual_tokens)}</td>
-                </tr>
-              ))
+                      {row.organization_name ?? row.organization_id}
+                    </td>
+                    <td
+                      className="admin-table-compact"
+                      title={row.submission_id ?? undefined}
+                    >
+                      {row.submission_id?.slice(0, 8) ?? "—"}
+                    </td>
+                    <td className="admin-table-number">{row.segment_count}</td>
+                    <td>
+                      {row.error_code
+                        ? (errorCodes[row.error_code] ?? row.error_code)
+                        : "—"}
+                    </td>
+                    <td className="admin-table-number">{row.retry_count}</td>
+                    <td className="admin-table-number">{actual(row.actual_tokens)}</td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
