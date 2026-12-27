@@ -190,6 +190,16 @@ it("loads the transcripts only on request", async () => {
                 changes: [{ start_ms: 0, before: "きしゃ", after: "汽車" }],
                 delivered: [{ id: 1, start_ms: 0, text: "汽車です", edited: true }],
               },
+              {
+                id: 2,
+                position: 2,
+                start_ms: 1000,
+                end_ms: 2000,
+                transcript_missing: true,
+                assigned: "",
+                changes: [],
+                delivered: [],
+              },
             ],
             unassigned: {
               word_count: 1,
@@ -210,4 +220,9 @@ it("loads the transcripts only on request", async () => {
   expect(await screen.findByText("前の段階と同じです")).toBeVisible();
   expect(screen.getByText(/人が編集した文を含む/)).toBeVisible();
   expect(screen.getByText(/割り当てられなかった認識結果（1語）/)).toBeVisible();
+  // 文字起こしの欠けた素材を、発話が無かったものとして示さない。
+  expect(
+    screen.getByText("文字起こしがありません（無音ではありません）"),
+  ).toBeVisible();
+  expect(screen.queryByText("発話なし（空の結果）")).toBeNull();
 });
