@@ -4,7 +4,12 @@ import { apiRequest, apiUrl } from "../api/client";
 import { Download } from "lucide-react";
 import { Button } from "../components/Button";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
-import { AudioDownloadDialog, type DownloadRequest } from "./AudioDownloadDialog";
+import { downloadDriveItem } from "./api";
+import {
+  AudioDownloadDialog,
+  type DownloadMaterials,
+  type DownloadRange,
+} from "./AudioDownloadDialog";
 import {
   paddedDuration,
   transcriptPath,
@@ -151,50 +156,78 @@ export function AudioTranscriptPanel({
   }, [material]);
   if (!run) return runs.isPending ? null : (fallback ?? null);
   const data = rows.data?.data;
-  const active = sentence ?? material;
   // 本文を直した後に読み直した一覧から、選んでいる素材区間の文章区間を引く。
   const visibleSentences =
     (material && data?.materials.find(({ id }) => id === material.id))?.sentences ??
     material?.sentences ??
     data?.sentences ??
     [];
-  const chosen = ranges?.filter(({ id }) => selection?.selectedIds.includes(id)) ?? [];
+  // ダウンロードできる素材。元音声の確認情報が無いときは、どれも切り出せない。
+  const downloadable = run.source_verified
+    ? (ranges?.filter((entry) => entry.downloadable) ?? [])
+    : [];
+  const chosen = downloadable.filter(({ id }) => selection?.selectedIds.includes(id));
   const select = (next?: Material) => {
     setMaterial(next);
     setSentence(undefined);
     onSelect(next);
     onMaterialChange?.(next?.id);
   };
-  const download = async (
+  // 素材か文章の区間を、サーバーで切り出してつなげ、ブラウザのダウンロードとして受け取る。
+  const exportSpans = async (
     spans: { id: number }[],
     selection: "materials" | "sentences",
     beforeMs = 0,
     afterMs = 0,
   ) => {
+    const reply = await apiRequest<{ data: { token: string } }>(
+      `${path}/${run.id}/exports`,
+      {
+        method: "POST",
+        body: {
+          span_ids: spans.map(({ id }) => id),
+          selection,
+          before_ms: beforeMs,
+          after_ms: afterMs,
+          ...(gainDb !== 0 ? { gain_db: gainDb } : {}),
+        },
+      },
+    );
+    const link = document.createElement("a");
+    link.href = apiUrl(
+      `${path.replace(/\/audio_transcripts$/, "")}/audio_exports/${reply.data.token}/download`,
+    );
+    link.download = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  };
+  const materialsAvailable = run.source_verified && !!ranges && ranges.length > 0;
+  const paddingValid = [before, after].every(
+    (seconds) => Number.isFinite(seconds) && seconds >= 0 && seconds <= 30,
+  );
+  const beforeMs = Math.round(before * 1000);
+  const afterMs = Math.round(after * 1000);
+  const amount = (spans: typeof downloadable): DownloadMaterials => ({
+    count: spans.length,
+    totalMs: paddingValid
+      ? paddedDuration(spans, beforeMs, afterMs, run.duration_ms ?? 0)
+      : undefined,
+  });
+  const chosenAmount = amount(chosen);
+  const startDownload = async (range: DownloadRange) => {
     setExporting(true);
     setExportError("");
     try {
-      const reply = await apiRequest<{ data: { token: string } }>(
-        `${path}/${run.id}/exports`,
-        {
-          method: "POST",
-          body: {
-            span_ids: spans.map(({ id }) => id),
-            selection,
-            before_ms: beforeMs,
-            after_ms: afterMs,
-            ...(gainDb !== 0 ? { gain_db: gainDb } : {}),
-          },
-        },
-      );
-      const link = document.createElement("a");
-      link.href = apiUrl(
-        `${path.replace(/\/audio_transcripts$/, "")}/audio_exports/${reply.data.token}/download`,
-      );
-      link.download = "";
-      document.body.append(link);
-      link.click();
-      link.remove();
+      // 元の音声は切り出しや音量の調整を通さず、ドライブのダウンロードで元のファイルをそのまま受け取る。
+      if (range === "source") await downloadDriveItem(organizationId, itemId);
+      else
+        await exportSpans(
+          range === "all" ? downloadable : chosen,
+          "materials",
+          beforeMs,
+          afterMs,
+        );
       setDownloadOpen(false);
     } catch (err) {
       setExportError(
@@ -203,27 +236,6 @@ export function AudioTranscriptPanel({
     } finally {
       setExporting(false);
     }
-  };
-  // 素材の一覧から選べるとき（元音声の確認情報がある）だけ、チェックした素材をダウンロードできる。
-  const materialsAvailable = run.source_verified && !!ranges && ranges.length > 0;
-  const paddingValid = [before, after].every(
-    (seconds) => Number.isFinite(seconds) && seconds >= 0 && seconds <= 30,
-  );
-  const total = paddedDuration(
-    chosen,
-    Math.round(before * 1000),
-    Math.round(after * 1000),
-    run.duration_ms ?? 0,
-  );
-  const startDownload = (request: DownloadRequest) => {
-    if (request.target === "materials")
-      void download(
-        chosen,
-        "materials",
-        Math.round(before * 1000),
-        Math.round(after * 1000),
-      );
-    else if (active) void download([active], sentence ? "sentences" : "materials");
   };
   const pageControls = (data?.next_page || page > 1) && (
     <div className="audio-transcript-pages">
@@ -266,13 +278,14 @@ export function AudioTranscriptPanel({
           {materialsAvailable && (
             <span className="audio-transcript-download-summary" aria-live="polite">
               {chosen.length}/{ranges.length}件・合計{" "}
-              {paddingValid ? formatAudioTime(total, 1) : "—"}
+              {chosenAmount.totalMs === undefined
+                ? "—"
+                : formatAudioTime(chosenAmount.totalMs, 1)}
             </span>
           )}
           <Button
             type="button"
             variant="secondary"
-            disabled={!(materialsAvailable && chosen.length) && !active?.downloadable}
             onClick={() => {
               setExportError("");
               setDownloadOpen(true);
@@ -399,6 +412,11 @@ export function AudioTranscriptPanel({
                   )}
                   selectable={run.source_verified}
                   readOnly={readOnly}
+                  onDownload={
+                    entry.downloadable
+                      ? () => exportSpans([entry], "sentences")
+                      : undefined
+                  }
                   onSelect={() => {
                     setSentence(entry);
                     onSelect(entry);
@@ -420,8 +438,9 @@ export function AudioTranscriptPanel({
       </div>
       <AudioDownloadDialog
         open={downloadOpen}
-        chosen={materialsAvailable ? chosen : undefined}
-        total={paddingValid ? formatAudioTime(total, 1) : "—"}
+        sourceDurationMs={run.duration_ms ?? undefined}
+        all={amount(downloadable)}
+        selected={chosenAmount}
         before={before}
         after={after}
         paddingValid={paddingValid}
@@ -429,16 +448,11 @@ export function AudioTranscriptPanel({
           setBefore(nextBefore);
           setAfter(nextAfter);
         }}
-        active={
-          active?.downloadable
-            ? { ...active, label: sentence ? "文章" : "素材" }
-            : undefined
-        }
         autoVolume={gainDb !== 0}
         exporting={exporting}
         error={exportError}
         onClose={() => setDownloadOpen(false)}
-        onDownload={startDownload}
+        onDownload={(range) => void startDownload(range)}
       />
     </section>
   );

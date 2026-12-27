@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, Pencil } from "lucide-react";
+import { Download, History, Pencil } from "lucide-react";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import { ApiError } from "../api/errors";
@@ -17,6 +17,7 @@ import {
 } from "./transcriptRevisions";
 
 // 文字起こしの 1 文。押すとその位置を再生し、右のアイコンで本文の編集と編集履歴（差分・復元）を開く。
+// 文章だけのダウンロードはあまり使わないので、アイコンはその文章を選んでいる間だけ出す。
 // AI の本文と元の時刻はサーバーに残る。
 export function SentenceRow({
   entry,
@@ -25,6 +26,7 @@ export function SentenceRow({
   playing,
   selectable,
   readOnly = false,
+  onDownload,
   onSelect,
   onSaved,
 }: {
@@ -35,6 +37,8 @@ export function SentenceRow({
   selectable: boolean;
   // 編集と復元を出さず、本文と編集履歴の閲覧だけにする。
   readOnly?: boolean;
+  // この文章の音声だけをダウンロードする。切り出せない文章には渡さない。
+  onDownload?: () => Promise<void>;
   onSelect: () => void;
   onSaved: () => void;
 }) {
@@ -47,6 +51,7 @@ export function SentenceRow({
   const [mode, setMode] = useState<"edit" | "history">();
   const [draft, setDraft] = useState(text);
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
   // 本文の量に合わせてテキスト欄の高さを変える。
@@ -79,6 +84,19 @@ export function SentenceRow({
       setError(err instanceof Error ? err.message : "本文を保存できませんでした。");
     } finally {
       setSaving(false);
+    }
+  };
+  const download = async () => {
+    setDownloading(true);
+    setError("");
+    try {
+      await onDownload?.();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "ダウンロードを準備できませんでした。",
+      );
+    } finally {
+      setDownloading(false);
     }
   };
   const time = `${formatAudioTime(entry.start_ms, 1)} – ${formatAudioTime(entry.end_ms, 1)}`;
@@ -142,6 +160,15 @@ export function SentenceRow({
           </button>
         )}
         <div className="audio-transcript-sentence-tools">
+          {selected && onDownload && (
+            <IconButton
+              label="この文章をダウンロード"
+              disabled={downloading}
+              onClick={() => void download()}
+            >
+              <Download size={16} aria-hidden="true" />
+            </IconButton>
+          )}
           {!readOnly && (
             <IconButton
               label="編集"
