@@ -5,11 +5,14 @@ import { useEffect } from "react";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
 import { checkService, hasNewVersion } from "./recovery";
-import { setServiceStatus, useServiceStatus } from "./serviceStatus";
+import {
+  setServiceStatus,
+  suspensionMessages,
+  useServiceStatus,
+} from "./serviceStatus";
 
 const messages = {
-  update: "アップデート中です。しばらくお待ちください。",
-  maintenance: "メンテナンス中です。しばらくお待ちください。",
+  ...suspensionMessages,
   unreachable: "サーバーに接続できません。しばらくお待ちください。",
   updated: "アップデートが完了しました。",
 };

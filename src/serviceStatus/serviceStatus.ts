@@ -14,6 +14,11 @@ const suspensions: Record<string, "update" | "maintenance"> = {
   service_maintenance: "maintenance",
 };
 
+export const suspensionMessages = {
+  update: "アップデート中です。しばらくお待ちください。",
+  maintenance: "メンテナンス中です。しばらくお待ちください。",
+};
+
 let status: ServiceStatus = "available";
 const listeners = new Set<() => void>();
 
@@ -44,6 +49,14 @@ export function observeServiceResponse(httpStatus: number, body: unknown) {
 
 export function isServiceSuspensionCode(code: string | undefined) {
   return code !== undefined && code in suspensions;
+}
+
+/** 停止の案内と同じ内容か。個々の操作の失敗として重ねて通知しないために使う。 */
+export function repeatsSuspensionNotice(message: string) {
+  return (
+    (status === "update" || status === "maintenance") &&
+    message.includes(suspensionMessages[status])
+  );
 }
 
 function subscribe(listener: () => void) {

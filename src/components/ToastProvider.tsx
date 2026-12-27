@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
+import { repeatsSuspensionNotice } from "../serviceStatus/serviceStatus";
 import { IconButton } from "./IconButton";
 
 type Toast = {
@@ -31,6 +32,7 @@ export function ToastProvider({
 
   const show = useCallback(
     (toast: Omit<Toast, "id">) => {
+      if (repeatsSuspensionNotice(toast.message)) return;
       const id = Date.now() + Math.random();
       setToasts((current) => [...current, { ...toast, id }]);
       window.setTimeout(() => remove(id), toast.tone === "danger" ? 6500 : 4200);

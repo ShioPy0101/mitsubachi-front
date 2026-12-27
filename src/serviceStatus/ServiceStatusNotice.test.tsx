@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { API_BASE_URL, apiRequest } from "../api/client";
 import { createAppQueryClient } from "../api/queryClient";
-import { ToastProvider } from "../components/ToastProvider";
+import { ToastProvider, useToast } from "../components/ToastProvider";
 import { ServiceStatusNotice } from "./ServiceStatusNotice";
 
 const LIVE = `${API_BASE_URL}/api/health/live`;
@@ -46,6 +46,17 @@ describe("ServiceStatusNotice", () => {
     expect(await screen.findByText(message)).toBeVisible();
     // 停止中は、同じ要求を繰り返さない。
     expect(calls(`${API_BASE_URL}/items`)).toBe(1);
+  });
+
+  it("停止による操作の失敗は、停止の案内と重ねて通知しない", async () => {
+    const message = "アップデート中です。しばらくお待ちください。";
+    replies[`${API_BASE_URL}/items`] = () => suspended("service_update", message);
+    renderApp();
+    await screen.findByText(message);
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(screen.getByRole("button", { name: "失敗を通知" }));
+    expect(screen.getAllByText(message)).toHaveLength(1);
   });
 
   it("停止と関係のない 503 では案内しない", async () => {
@@ -120,12 +131,22 @@ function renderApp(...paths: string[]) {
           名前
           <input />
         </label>
+        <FailingAction />
         {(paths.length ? paths : ["/items"]).map((path) => (
           <Items key={path} path={path} />
         ))}
       </ToastProvider>
     </QueryClientProvider>,
   );
+}
+
+function FailingAction() {
+  const toast = useToast();
+  const run = () =>
+    apiRequest("/items").catch((error: Error) =>
+      toast.show({ tone: "danger", message: error.message }),
+    );
+  return <button onClick={() => void run()}>失敗を通知</button>;
 }
 
 function Items({ path }: { path: string }) {
