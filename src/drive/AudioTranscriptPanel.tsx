@@ -63,6 +63,7 @@ export function AudioTranscriptPanel({
   fallback,
   selection,
   readOnly = false,
+  readOnlyNote,
   gainDb = 0,
   onRunChange,
   focusMaterial,
@@ -76,8 +77,10 @@ export function AudioTranscriptPanel({
   fallback?: React.ReactNode;
   // ダウンロードする素材区間の選択（波形の上の選択と同じ状態）。
   selection?: MaterialSelection;
-  // 本文の編集と音声区間のダウンロードを出さない（API も拒否する）。
+  // 本文の編集を出さない（API も拒否する）。音声区間のダウンロードは閲覧できる利用者に許されているので出す。
   readOnly?: boolean;
+  // 閲覧だけができる理由の案内。
+  readOnlyNote?: string;
   // 再生画面の「音量を自動調整」の倍率（dB）。ダウンロードにも同じ値を掛ける。0 は元の音量、負は小さくする。
   gainDb?: number;
   onRunChange?: (run: TranscriptRun | undefined) => void;
@@ -202,8 +205,7 @@ export function AudioTranscriptPanel({
     }
   };
   // 素材の一覧から選べるとき（元音声の確認情報がある）だけ、チェックした素材をダウンロードできる。
-  const materialsAvailable =
-    !readOnly && run.source_verified && !!ranges && ranges.length > 0;
+  const materialsAvailable = run.source_verified && !!ranges && ranges.length > 0;
   const paddingValid = [before, after].every(
     (seconds) => Number.isFinite(seconds) && seconds >= 0 && seconds <= 30,
   );
@@ -260,29 +262,30 @@ export function AudioTranscriptPanel({
             </select>
           </label>
         )}
-        {!readOnly && (
-          <div className="audio-transcript-download">
-            {materialsAvailable && (
-              <span className="audio-transcript-download-summary" aria-live="polite">
-                {chosen.length}/{ranges.length}件・合計{" "}
-                {paddingValid ? formatAudioTime(total, 1) : "—"}
-              </span>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!(materialsAvailable && chosen.length) && !active?.downloadable}
-              onClick={() => {
-                setExportError("");
-                setDownloadOpen(true);
-              }}
-            >
-              <Download size={16} aria-hidden="true" />
-              ダウンロード
-            </Button>
-          </div>
-        )}
+        <div className="audio-transcript-download">
+          {materialsAvailable && (
+            <span className="audio-transcript-download-summary" aria-live="polite">
+              {chosen.length}/{ranges.length}件・合計{" "}
+              {paddingValid ? formatAudioTime(total, 1) : "—"}
+            </span>
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!(materialsAvailable && chosen.length) && !active?.downloadable}
+            onClick={() => {
+              setExportError("");
+              setDownloadOpen(true);
+            }}
+          >
+            <Download size={16} aria-hidden="true" />
+            ダウンロード
+          </Button>
+        </div>
       </div>
+      {readOnly && readOnlyNote && (
+        <p className="form-message form-message-info">{readOnlyNote}</p>
+      )}
       {run.needs_retranscription && (
         <p role="status">一部の時刻情報または元音声の確認情報がありません。</p>
       )}
@@ -340,7 +343,7 @@ export function AudioTranscriptPanel({
                 data-material-id={entry.id}
                 data-playing={timeMs >= entry.start_ms && timeMs < entry.end_ms}
               >
-                {!readOnly && selection?.ranges && (
+                {selection?.ranges && (
                   <input
                     type="checkbox"
                     aria-label={`${formatAudioTime(entry.start_ms, 1)}からの素材をダウンロードする`}

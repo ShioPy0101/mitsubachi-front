@@ -89,6 +89,7 @@ import { normalizeAppError, type AppError } from "../errors/appError";
 import {
   canStartOrganizing,
   canOperateAudio,
+  readOnlyReason,
   useAudioPreferences,
 } from "../aiMaterials/audioPreferences";
 import {
@@ -2682,6 +2683,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 showAnalysis={audioPreferences?.enabled && isAudioItem(previewItem)}
                 // 再取得が一時的に失敗しても、入力中の編集を閉じない。
                 readOnly={!canOperateAudio(audioPreferencesQuery.data)}
+                readOnlyNote={readOnlyReason(audioPreferencesQuery.data)}
               />
             ) : (
               <Preview organizationId={organizationId} item={previewItem} />

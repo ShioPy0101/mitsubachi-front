@@ -419,7 +419,7 @@ describe("文字起こしの検索", () => {
     ["閲覧だけができる", false],
     ["操作もできる", true],
   ])(
-    "解析結果を%s利用者に合わせて、編集とダウンロードを出し分ける",
+    "解析結果を%s利用者に、ダウンロードは出し、編集は操作できるときだけ出す",
     async (_name, canOperate) => {
       const sentence = {
         id: 1,
@@ -434,7 +434,12 @@ describe("文字起こしの検索", () => {
         Promise.resolve().then(() => {
           if (path.endsWith("/audio_preferences"))
             return {
-              data: { enabled: true, can_operate: canOperate, audio_organizing: null },
+              data: {
+                enabled: true,
+                can_operate: canOperate,
+                operation_blockers: canOperate ? [] : ["ai_disabled"],
+                audio_organizing: null,
+              },
             } as never;
           if (path.endsWith("/audio_transcripts"))
             return {
@@ -459,10 +464,13 @@ describe("文字起こしの検索", () => {
       expect(await screen.findByText("次は渋谷です。")).toBeInTheDocument();
       expect(screen.getByLabelText("検索対象")).toHaveTextContent("文字起こし");
       expect(screen.getByRole("button", { name: "編集履歴" })).toBeInTheDocument();
-      for (const name of ["編集", "ダウンロード"])
-        expect(screen.queryAllByRole("button", { name })).toHaveLength(
-          canOperate ? 1 : 0,
-        );
+      expect(screen.getByRole("button", { name: "ダウンロード" })).toBeInTheDocument();
+      expect(screen.queryAllByRole("button", { name: "編集" })).toHaveLength(
+        canOperate ? 1 : 0,
+      );
+      expect(screen.queryAllByText(/AI機能が無効になっているため/)).toHaveLength(
+        canOperate ? 0 : 1,
+      );
     },
   );
 
