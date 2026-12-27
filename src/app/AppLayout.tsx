@@ -297,7 +297,7 @@ function Sidebar({
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
   const audioPreferences = useAudioPreferences(organizationId);
   // 一括処理型を許可した組織にだけ入口を出す。確認できるまでは出さない。権限を失った後の再取得の失敗でも隠す。
-  // システム管理者は処理を始められない組織でも履歴を閲覧するので、AI 機能が有効なら出す。
+  // システム管理者は、所属していない組織や AI 機能が無効な組織でも履歴を閲覧するので、閲覧できるなら出す。
   const canBatch =
     audioPreferences.isSuccess &&
     (canStartOrganizing(audioPreferences.data, "batch") ||

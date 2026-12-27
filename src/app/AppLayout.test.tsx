@@ -180,8 +180,8 @@ describe("AppLayout organization navigation", () => {
       expect(localStorage.getItem("mitsubachi.currentOrganizationId")).toBe("2");
     });
 
-    it("処理を始められない組織でも、AI 機能が有効なら履歴への入口を出す", () => {
-      const queryClient = withNames({ 7: "放送部", 8: "停止中" });
+    it("処理を始められない組織でも、閲覧できるなら履歴への入口を出す", () => {
+      const queryClient = withNames({ 7: "放送部" });
       const preferences = (enabled: boolean) => ({
         enabled,
         can_operate: false,
@@ -189,7 +189,6 @@ describe("AppLayout organization navigation", () => {
         processing_modes: { drive: false, batch: false },
       });
       queryClient.setQueryData(audioKey(7), preferences(true));
-      queryClient.setQueryData(audioKey(8), preferences(false));
       const { unmount } = renderLayout({
         initialEntry: "/organizations/7/drive",
         user: outsider(),
@@ -200,11 +199,8 @@ describe("AppLayout organization navigation", () => {
         "/organizations/7/ai-batch",
       );
       unmount();
-      renderLayout({
-        initialEntry: "/organizations/8/drive",
-        user: outsider(),
-        queryClient,
-      });
+      queryClient.setQueryData(audioKey(1), preferences(false));
+      renderLayout({ user: authUser(), queryClient });
       expect(screen.queryByRole("link", { name: "素材整理AI" })).toBeNull();
     });
   });

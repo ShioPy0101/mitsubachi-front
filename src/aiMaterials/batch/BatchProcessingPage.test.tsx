@@ -69,7 +69,11 @@ let usage: { limit: number | null; used: number; remaining: number | null };
 let history: ReturnType<typeof submission>[];
 let jobs: ReturnType<typeof job>[];
 let driveJobs: ReturnType<typeof job>[];
-let access: { enabled: boolean; can_operate: boolean };
+let access: {
+  enabled: boolean;
+  can_operate: boolean;
+  operation_blockers?: string[];
+};
 let onStart: (body: { source_ids: number[]; submission_id: string }) => unknown;
 
 const starts = () =>
@@ -543,7 +547,7 @@ const failedJob = (id: number, extra = {}) =>
 const calls = () => vi.mocked(apiRequest).mock.calls;
 
 it("lets a system administrator outside the organization read everyone's runs without operating them", async () => {
-  access = { enabled: true, can_operate: false };
+  access = { enabled: true, can_operate: false, operation_blockers: ["not_member"] };
   modes = { drive: false, batch: false };
   const origin = { started_by: { id: 5, name: "佐藤" }, operable: false };
   history = [submission("a", { state: "failed", failed_count: 1, ...origin })];
@@ -557,7 +561,10 @@ it("lets a system administrator outside the organization read everyone's runs wi
   ];
   renderPage({ system_admin: true });
 
-  expect(await screen.findByText(/閲覧だけができます/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/所属していないため、.*編集はできません/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/無効/)).not.toBeInTheDocument();
   expect(await screen.findByText("音声101")).toBeInTheDocument();
   expect(screen.getByText("佐藤")).toBeInTheDocument();
   const drive = screen.getByRole("region", { name: "ドライブから始めた処理" });
@@ -595,9 +602,95 @@ it("does not ask for everyone's runs as a member", async () => {
   expect(calls().some(([url]) => url.includes("scope=organization"))).toBe(false);
 });
 
-it("shows no history where the organization's AI is turned off", async () => {
-  access = { enabled: false, can_operate: false };
+it.each([
+  [["ai_disabled"], "この組織のAI機能が無効になっているため、", /所属していない/],
+  [
+    ["ai_disabled", "not_member"],
+    "この組織に所属していない、この組織のAI機能が無効になっているため、",
+    undefined,
+  ],
+  [["future_reason"], "処理の開始・再試行と、本文の編集はできません。", /ため、/],
+])(
+  "tells a system administrator why the page is read-only: %s",
+  async (operation_blockers, text, absent) => {
+    access = { enabled: true, can_operate: false, operation_blockers };
+    modes = { drive: false, batch: false };
+    history = [submission("a", { state: "completed", completed_count: 2 })];
+    jobs = [job(101, 1, { state: "completed" })];
+    renderPage({ system_admin: true });
+    const note = await screen.findByText(/編集はできません/);
+    expect(note.textContent?.startsWith(text)).toBe(true);
+    if (absent) expect(note).not.toHaveTextContent(absent);
+    expect(await screen.findByText("音声1")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /処理を開始/ }),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it("keeps two members' runs apart when they share a submission id", async () => {
+  access = { enabled: true, can_operate: false, operation_blockers: ["not_member"] };
+  const done = { state: "completed", completed_count: 1, source_count: 1 };
+  const runs = [
+    submission("same", { id: 22, started_by: { id: 6, name: "鈴木" }, ...done }),
+    submission("same", { id: 21, started_by: { id: 5, name: "佐藤" }, ...done }),
+  ];
+  const details: Record<string, ReturnType<typeof job>> = {
+    22: job(202, 72, { state: "completed", material_count: 1 }),
+    21: job(201, 71, { state: "completed", material_count: 1 }),
+  };
+  const fallback = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation(async (url, init) => {
+    const [, id, materials] =
+      /ai_audio_submissions\/(\w+)(\/materials)?/.exec(url) ?? [];
+    if (!id) return fallback(url, init);
+    if (materials)
+      return {
+        data: [
+          {
+            id: Number(id),
+            drive_item_id: null,
+            name: `素材${id}`,
+            position: 1,
+            start_ms: 0,
+            end_ms: 1000,
+            state: "deleted",
+          },
+        ],
+        meta: { next_after: null },
+      };
+    return {
+      data: {
+        ...runs.find((run) => String((run as { id?: number }).id) === id),
+        jobs: [details[id]],
+      },
+    };
+  });
+  history = runs;
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   renderPage({ system_admin: true });
+
+  // 最新の1件だけを開き、同じ送信IDのもう1件を一緒に開かない。
+  expect(await screen.findByText("素材22")).toBeInTheDocument();
+  expect(screen.getByText("音声72")).toBeInTheDocument();
+  expect(screen.queryByText("音声71")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /佐藤/ }));
+  expect(await screen.findByText("素材21")).toBeInTheDocument();
+  expect(screen.getByText("音声71")).toBeInTheDocument();
+  expect(screen.getByText("素材22")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /鈴木/ }));
+  expect(screen.queryByText("素材22")).not.toBeInTheDocument();
+  expect(screen.getByText("素材21")).toBeInTheDocument();
+  // React のキーの重複の警告が出ていない。
+  expect(
+    errors.mock.calls.filter(([message]) => /same key/.test(String(message))),
+  ).toEqual([]);
+  errors.mockRestore();
+});
+
+it("shows no history to a member where the organization's AI is turned off", async () => {
+  access = { enabled: false, can_operate: false, operation_blockers: ["ai_disabled"] };
+  renderPage();
   expect(await screen.findByText("この組織では利用できません")).toBeInTheDocument();
   expect(calls().some(([url]) => url.startsWith(submissionsPath))).toBe(false);
 });
