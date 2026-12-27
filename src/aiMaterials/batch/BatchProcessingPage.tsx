@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, Play, UploadCloud, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { canUseSystemAdmin } from "../../auth/permissions";
 import { useAuth } from "../../auth/useAuth";
@@ -18,7 +18,11 @@ import { formatStorage } from "../../storage/storageUnits";
 import { AudioOrganizingProgress } from "../AudioOrganizingProgress";
 import { AudioRunSettingsPanel } from "../AudioRunSettingsPanel";
 import { audioFileAccept, type AudioOrganizingOptions } from "../audioJobs";
-import { fallbackAudioLimits, type AudioLimits } from "../audioLimits";
+import {
+  fallbackAudioLimits,
+  formatAudioBytes,
+  type AudioLimits,
+} from "../audioLimits";
 import {
   canStartOrganizing,
   readOnlyReason,
@@ -34,6 +38,7 @@ import { audioSubmissionKeys } from "../audioSubmissions";
 import { OptionCard } from "../OptionCard";
 import { OneFolderFigure, SameFolderFigure } from "../optionFigures";
 import { useAudioOrganizing } from "../useAudioOrganizing";
+import { readBatchHandoff } from "./batchHandoff";
 import { DriveJobHistory } from "./DriveJobHistory";
 import { DrivePicker, type FolderChoice } from "./DrivePicker";
 import {
@@ -207,6 +212,20 @@ function BatchForm({
     maxBytes: limits.max_source_bytes,
   });
   const { sources } = batch;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const receivedState = useRef<unknown>(null);
+  useEffect(() => {
+    const items = readBatchHandoff(location.state, organizationId);
+    if (!items || receivedState.current === location.state) return;
+    receivedState.current = location.state;
+    batch.addItems(items, { keepOverLimit: true });
+    // 履歴の state は再読み込みでも残る。一覧から外した音声や開始済みの音声を足し直さないよう、受け取ったら消す。
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: null },
+    );
+  }, [batch, location, navigate, organizationId]);
   // 応答を失って同じ内容を送り直すときは同じIDを使い、二重に始めたり回数を使ったりしないようにする。
   const attempt = useRef<{ content: string; id: string }>();
 
@@ -241,6 +260,9 @@ function BatchForm({
 
   const usage = submissions.data?.pages[0]?.usage;
   const failed = sources.some(({ upload }) => upload?.status === "failed");
+  const oversized = sources.find(
+    ({ item }) => (item?.file_size ?? 0) > limits.max_source_bytes,
+  );
   const blocked =
     usage?.remaining === 0
       ? "本日の実行回数の上限に達しています。"
@@ -252,13 +274,15 @@ function BatchForm({
             ? "アップロードに失敗した音声を、再試行するか一覧から外してください。"
             : sources.length > maxSources
               ? `一度に処理できる音声は ${maxSources} 件までです。`
-              : sources.some(
-                    ({ item }) => item && controller.activeSources.has(item.id),
-                  )
-                ? "処理中の音声が含まれています。一覧から外すか、完了までお待ちください。"
-                : audioRunDoesNothing(settings)
-                  ? "処理内容で、素材の分割か内容の解析を選んでください。"
-                  : undefined;
+              : oversized
+                ? `1ファイル${formatAudioBytes(limits.max_source_bytes)}までです。「${oversized.name}」を一覧から外してください。`
+                : sources.some(
+                      ({ item }) => item && controller.activeSources.has(item.id),
+                    )
+                  ? "処理中の音声が含まれています。一覧から外すか、完了までお待ちください。"
+                  : audioRunDoesNothing(settings)
+                    ? "処理内容で、素材の分割か内容の解析を選んでください。"
+                    : undefined;
 
   const addDeviceFiles = (files: File[]) => {
     if (files.length) batch.addFiles(files, folder?.id ?? null);

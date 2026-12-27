@@ -8,7 +8,14 @@ import {
   within,
 } from "@testing-library/react";
 import { StrictMode } from "react";
-import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
+import {
+  MemoryRouter,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/errors";
@@ -3952,7 +3959,176 @@ describe("DrivePage drag and drop upload", () => {
       screen.getByRole("table", { name: "ファイルとフォルダーの一覧" }),
     ).toBeInTheDocument();
   });
+
+  describe("アップロード完了後の素材整理AIへの導線", () => {
+    const preferences = {
+      enabled: true,
+      audio_organizing: { detection: "silence", transcription: "cloud", gemini: true },
+      processing_modes: { drive: true, batch: true },
+    };
+    const file = (name: string) => new File(["x"], name);
+    const action = () => screen.queryByRole("button", { name: "AIで素材を整理" });
+
+    beforeEach(() => {
+      mocks.fetchAudioJobs.mockResolvedValue([]);
+      let id = 100;
+      mocks.uploadFile.mockImplementation(({ file, name, parentId }) =>
+        file.name.startsWith("失敗")
+          ? Promise.reject(new Error("通信が中断されました。"))
+          : Promise.resolve({
+              id: ++id,
+              parent_id: parentId,
+              name,
+              item_type: "file",
+              extension: file.name.split(".").pop(),
+            }),
+      );
+    });
+
+    function open(value: object = preferences) {
+      const view = renderDrivePage("/organizations/13/drive");
+      view.queryClient.setQueryData(
+        ["organization-audio-preferences", undefined, 13],
+        value,
+      );
+      return view;
+    }
+    async function upload(container: HTMLElement, names: string[]) {
+      fireEvent.drop(driveDropTarget(container), {
+        dataTransfer: dataTransferWithFiles(names.map(file)),
+      });
+      await screen.findByText(`${names.length}件のアップロード処理が完了しました`);
+      // 一覧の再取得まで終わると、次のアップロードを受け付ける。
+      await waitFor(() => expect(fileInput(container)).toBeEnabled());
+    }
+
+    it("hands only the uploaded audio to the batch page without starting anything", async () => {
+      const { container } = open();
+      await upload(container, ["朝.mp3", "昼.WAV", "夜.flac", "台本.pdf", "失敗.mp3"]);
+      expect(screen.getByText("対象の音声 3件")).toBeInTheDocument();
+      fireEvent.click(action()!);
+
+      const state = JSON.parse(
+        (await screen.findByTestId("ai-batch-state")).textContent,
+      ) as { batchHandoff: { organizationId: number; items: { name: string }[] } };
+      expect(state.batchHandoff.organizationId).toBe(13);
+      expect(state.batchHandoff.items.map(({ name }) => name)).toEqual([
+        "朝",
+        "昼",
+        "夜",
+      ]);
+      expect(mocks.uploadFile).toHaveBeenCalledTimes(5);
+      expect(mocks.queueAudioJobs).not.toHaveBeenCalled();
+    });
+
+    it("stays available in the details and adds audio that succeeds on retry", async () => {
+      const { container } = open();
+      mocks.uploadFile.mockRejectedValueOnce(new Error("通信が中断されました。"));
+      await upload(container, ["朝.mp3", "昼.mp3"]);
+      expect(screen.getByText("対象の音声 1件")).toBeInTheDocument();
+      const panel = () =>
+        within(screen.getByRole("region", { name: "アップロード進捗" }));
+      fireEvent.click(panel().getByRole("button", { name: "詳細を表示" }));
+      expect(action()).toBeInTheDocument();
+      fireEvent.click(panel().getAllByRole("button", { name: "再試行" })[0]);
+      expect(await screen.findByText("対象の音声 2件")).toBeInTheDocument();
+    });
+
+    it("appears only after every upload has finished", async () => {
+      const finish: Array<() => void> = [];
+      mocks.uploadFile.mockImplementation(
+        ({ name }) =>
+          new Promise((resolve) => {
+            const id = 101 + finish.length;
+            finish.push(() =>
+              resolve({ id, name, item_type: "file", extension: "mp3" }),
+            );
+          }),
+      );
+      const { container } = open();
+      fireEvent.drop(driveDropTarget(container), {
+        dataTransfer: dataTransferWithFiles([file("朝.mp3"), file("昼.mp3")]),
+      });
+      await waitFor(() => expect(finish).toHaveLength(2));
+      finish[0]();
+      expect(await screen.findByText("1 / 2 件完了")).toBeInTheDocument();
+      expect(action()).not.toBeInTheDocument();
+      finish[1]();
+      expect(await screen.findByText("対象の音声 2件")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["一括処理モードが無効", { processing_modes: { drive: true, batch: false } }],
+      ["処理を開始する権限がない", { can_operate: false, audio_organizing: null }],
+    ])("is hidden when %s", async (_reason, overrides) => {
+      const { container } = open({ ...preferences, ...overrides });
+      await upload(container, ["朝.mp3"]);
+      expect(action()).not.toBeInTheDocument();
+    });
+
+    it("is hidden when no audio was uploaded", async () => {
+      const { container } = open();
+      await upload(container, ["台本.pdf", "失敗.mp3"]);
+      expect(action()).not.toBeInTheDocument();
+    });
+
+    it("leaves out audio whose processing already started, even after it completed", async () => {
+      mocks.fetchAudioJobs.mockResolvedValue([
+        {
+          id: 1,
+          source_id: 101,
+          state: "completed",
+          error_code: null,
+          output_folder_id: null,
+          processing_options: { transcription: "none", gemini: false },
+        },
+      ]);
+      const { container } = open();
+      await waitFor(() => expect(mocks.fetchAudioJobs).toHaveBeenCalled());
+      await upload(container, ["朝.mp3", "昼.mp3"]);
+      expect(await screen.findByText("対象の音声 1件")).toBeInTheDocument();
+    });
+
+    it("leaves out audio uploaded for AI processing", async () => {
+      mocks.queueAudioJobs.mockRejectedValue(new Error("登録できませんでした。"));
+      open();
+      fireEvent.change(await screen.findByLabelText("AI素材を選択"), {
+        target: { files: [file("朝.mp3")] },
+      });
+      await screen.findByText("1件のアップロード処理が完了しました");
+      await waitFor(() => expect(mocks.queueAudioJobs).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByLabelText("AI素材を選択")).toBeEnabled());
+      expect(action()).not.toBeInTheDocument();
+    });
+
+    it("does not offer audio uploaded to another organization", async () => {
+      const { container, queryClient } = open();
+      queryClient.setQueryData(
+        ["organization-audio-preferences", undefined, 14],
+        preferences,
+      );
+      await upload(container, ["朝.mp3"]);
+      expect(action()).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "組織14へ" }));
+      await waitFor(() => expect(mocks.fetchDriveItems).toHaveBeenCalledWith(14, null));
+      expect(
+        screen.getByText("1件のアップロード処理が完了しました"),
+      ).toBeInTheDocument();
+      expect(action()).not.toBeInTheDocument();
+    });
+  });
 });
+
+function BatchStateProbe() {
+  return <pre data-testid="ai-batch-state">{JSON.stringify(useLocation().state)}</pre>;
+}
+
+function OrganizationSwitch() {
+  const navigate = useNavigate();
+  return (
+    <button onClick={() => void navigate("/organizations/14/drive")}>組織14へ</button>
+  );
+}
 
 function renderDrivePage(initialEntry: string) {
   const queryClient = new QueryClient({
@@ -3966,7 +4142,12 @@ function renderDrivePage(initialEntry: string) {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <MemoryRouter initialEntries={[initialEntry]}>
+          <OrganizationSwitch />
           <Routes>
+            <Route
+              path="/organizations/:organizationId/ai-batch"
+              element={<BatchStateProbe />}
+            />
             <Route path="/drive" element={<DrivePage />} />
             <Route path="/drive/folder/:folderId" element={<DrivePage />} />
             <Route path="/trash" element={<DrivePage mode="trash" />} />

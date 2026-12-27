@@ -1,12 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
+import {
+  BrowserRouter,
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiRequest } from "../../api/client";
+import type { DriveItem } from "../../api/schemas";
 import { AuthContext, type AuthContextValue } from "../../auth/AuthContext";
 import { ToastProvider } from "../../components/ToastProvider";
 import { uploadFile } from "../../drive/api";
+import { batchHandoffState } from "./batchHandoff";
 import { BatchProcessingPage } from "./BatchProcessingPage";
 
 vi.mock("../../api/client");
@@ -693,4 +702,110 @@ it("shows no history to a member where the organization's AI is turned off", asy
   renderPage();
   expect(await screen.findByText("この組織では利用できません")).toBeInTheDocument();
   expect(calls().some(([url]) => url.startsWith(submissionsPath))).toBe(false);
+});
+
+describe("アップロード直後の音声の受け取り", () => {
+  const path = "/organizations/13/ai-batch";
+  const names = () =>
+    within(screen.getByRole("list", { name: "処理する音声" }))
+      .getAllByRole("listitem")
+      .map((row) => row.querySelector(".batch-source-name")!.textContent);
+
+  // BrowserRouter は履歴の state を window.history に置くので、unmount して描画し直すと再読み込みと同じになる。
+  function renderFromHistory() {
+    return render(
+      <StrictMode>
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <ToastProvider>
+            <AuthContext.Provider
+              value={
+                {
+                  status: "authenticated",
+                  user: { id: 1, memberships: [] },
+                } as unknown as AuthContextValue
+              }
+            >
+              <BrowserRouter>
+                <Routes>
+                  <Route
+                    path="/organizations/:organizationId/ai-batch"
+                    element={<BatchProcessingPage />}
+                  />
+                </Routes>
+              </BrowserRouter>
+            </AuthContext.Provider>
+          </ToastProvider>
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+  }
+  const arrive = (organizationId: number, items: DriveItem[]) =>
+    window.history.replaceState(
+      { usr: batchHandoffState(organizationId, items), key: "handoff" },
+      "",
+      path,
+    );
+
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("keeps the earlier selection, adds only new audio, and starts nothing", async () => {
+    sessionStorage.setItem(
+      "batch-audio-sources:13:1",
+      JSON.stringify([audio(41, "朝")]),
+    );
+    arrive(13, [audio(41, "朝"), audio(42, "昼")]);
+    renderFromHistory();
+    expect(await screen.findByText("昼.mp3")).toBeInTheDocument();
+    expect(names()).toEqual(["朝.mp3", "昼.mp3"]);
+    expect(starts()).toHaveLength(0);
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it("does not add removed audio again after a reload", async () => {
+    arrive(13, [audio(41, "朝"), audio(42, "昼")]);
+    const first = renderFromHistory();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "昼.mp3を一覧から外す" }),
+    );
+    first.unmount();
+    renderFromHistory();
+    expect(await screen.findByText("朝.mp3")).toBeInTheDocument();
+    expect(names()).toEqual(["朝.mp3"]);
+  });
+
+  it("ignores audio handed over from another organization", async () => {
+    arrive(14, [audio(41, "朝")]);
+    renderFromHistory();
+    expect(await startButton()).toBeDisabled();
+    expect(screen.queryByText("朝.mp3")).not.toBeInTheDocument();
+  });
+
+  it("lists every file over the count limit and blocks the start until one is removed", async () => {
+    arrive(13, [audio(41, "朝"), audio(42, "昼"), audio(43, "夕"), audio(44, "夜")]);
+    renderFromHistory();
+    expect(await screen.findByText("夜.mp3")).toBeInTheDocument();
+    expect(names()).toHaveLength(4);
+    expect(await startButton()).toBeDisabled();
+    expect(
+      screen.getByText("一度に処理できる音声は 3 件までです。"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "夜.mp3を一覧から外す" }));
+    expect(await startButton()).toBeEnabled();
+  });
+
+  it("keeps a file over the size limit and names it until it is removed", async () => {
+    arrive(13, [
+      audio(41, "朝"),
+      { ...audio(42, "長時間"), file_size: 101 * 1024 * 1024 },
+    ]);
+    renderFromHistory();
+    expect(
+      await screen.findByText(/「長時間.mp3」を一覧から外して/),
+    ).toBeInTheDocument();
+    expect(await startButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "長時間.mp3を一覧から外す" }));
+    expect(await startButton()).toBeEnabled();
+  });
 });

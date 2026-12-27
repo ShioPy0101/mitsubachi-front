@@ -58,6 +58,7 @@ import {
   useStoredAudioRunSettings,
   type AudioRunSettings,
 } from "../aiMaterials/audioRunSettings";
+import { batchHandoffState } from "../aiMaterials/batch/batchHandoff";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { audioJobActive, useAudioOrganizing } from "../aiMaterials/useAudioOrganizing";
 import {
@@ -185,6 +186,8 @@ type UploadTask = {
   sourceTaskId?: string;
   organizeAfterUpload?: boolean;
   audioRun?: AudioUploadRun;
+  // 組織を切り替えてもこの画面が残ることがあるため、保存先の組織と一緒に持つ。
+  uploaded?: { organizationId: number | null; item: DriveItem };
   hiddenFromAudioProgress?: boolean;
 };
 
@@ -567,6 +570,24 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     }
     return "expanded";
   }, [uploadBatch, uploadPanelPreference, uploadTasks]);
+  const uploadsSettled =
+    !isUploading &&
+    uploadBatch?.scanCompleted !== false &&
+    uploadTasks.every((task) =>
+      ["done", "restored", "failed", "canceled"].includes(task.status),
+    );
+  const batchCandidates =
+    uploadsSettled && canStartOrganizing(audioPreferences, "batch")
+      ? uploadTasks.flatMap(({ audioRun, uploaded }) =>
+          uploaded &&
+          uploaded.organizationId === organizationId &&
+          !audioRun &&
+          isAudioItem(uploaded.item) &&
+          !organizing.startedSources.has(uploaded.item.id)
+            ? [uploaded.item]
+            : [],
+        )
+      : [];
   const invalidateCurrent = useCallback(async () => {
     await queryClient.invalidateQueries({
       queryKey:
@@ -1193,7 +1214,11 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         uploadObservationRef.current?.finish(file, 201);
         flushUploadProgress();
         updateUploadTask(taskId, { status: "processing", percent: 100 });
-        updateUploadTask(taskId, { status: "done", message: "完了" });
+        updateUploadTask(taskId, {
+          status: "done",
+          message: "完了",
+          uploaded: { organizationId, item: uploaded },
+        });
         if (options.audioRun)
           startOrganizing(
             [uploaded],
@@ -2230,6 +2255,13 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           tasks={uploadTasks}
           batch={uploadBatch}
           state={uploadPanelState}
+          audioCount={batchCandidates.length}
+          onOrganizeAudio={() => {
+            if (organizationId === null) return;
+            void navigate(`/organizations/${organizationId}/ai-batch`, {
+              state: batchHandoffState(organizationId, batchCandidates),
+            });
+          }}
           onCancel={(task) => task.abortController?.abort()}
           onRetry={(task) =>
             void uploadSingleFile(task.file, task.parentId, task.uploadName, {
@@ -4284,6 +4316,8 @@ function UploadProgressPanel({
   tasks,
   batch,
   state,
+  audioCount,
+  onOrganizeAudio,
   onCancel,
   onRetry,
   onShowDetails,
@@ -4294,6 +4328,8 @@ function UploadProgressPanel({
   tasks: UploadTask[];
   batch: UploadBatch | null;
   state: UploadPanelState;
+  audioCount: number;
+  onOrganizeAudio: () => void;
   onCancel: (task: UploadTask) => void;
   onRetry: (task: UploadTask) => void;
   onShowDetails: () => void;
@@ -4301,6 +4337,7 @@ function UploadProgressPanel({
   onRemoveTask: (task: UploadTask) => void;
   onClearCompleted: () => void;
 }) {
+  const audioCountId = useId();
   const visibleTasks = tasks;
   const completedCount = visibleTasks.filter(
     (task) => task.status === "done" || task.status === "restored",
@@ -4327,6 +4364,20 @@ function UploadProgressPanel({
         ? Math.round((loadedBytes / totalBytes) * 100)
         : undefined;
   const hasCompleted = completedCount > 0;
+  const organizeAction = audioCount > 0 && (
+    <>
+      <span id={audioCountId}>対象の音声 {audioCount}件</span>
+      <Button
+        type="button"
+        variant="secondary"
+        aria-describedby={audioCountId}
+        onClick={onOrganizeAudio}
+      >
+        <Sparkles size={16} aria-hidden="true" />
+        AIで素材を整理
+      </Button>
+    </>
+  );
   if (state === "dismissed") return null;
   if (state === "completed") {
     return (
@@ -4343,6 +4394,7 @@ function UploadProgressPanel({
           </span>
         </div>
         <div className="upload-progress-actions">
+          {organizeAction}
           <Button type="button" variant="secondary" onClick={onShowDetails}>
             詳細を表示
           </Button>
@@ -4369,9 +4421,12 @@ function UploadProgressPanel({
           </span>
         </div>
         {hasCompleted ? (
-          <Button type="button" variant="ghost" onClick={onClearCompleted}>
-            完了済みを非表示
-          </Button>
+          <div className="upload-progress-actions">
+            {organizeAction}
+            <Button type="button" variant="ghost" onClick={onClearCompleted}>
+              完了済みを非表示
+            </Button>
+          </div>
         ) : null}
       </div>
       <ProgressBar percent={percent} />
