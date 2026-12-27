@@ -17,7 +17,18 @@ vi.mock("../../drive/api", async (original) => ({
 
 // プレビューの中身は AudioFilePreview のテストで確かめる。
 vi.mock("../../drive/AudioFilePreview", () => ({
-  AudioFilePreview: ({ item }: { item: { id: number } }) => <p>プレビュー {item.id}</p>,
+  AudioFilePreview: ({
+    item,
+    readOnly,
+  }: {
+    item: { id: number };
+    readOnly?: boolean;
+  }) => (
+    <p>
+      プレビュー {item.id}
+      {readOnly && "（閲覧のみ）"}
+    </p>
+  ),
 }));
 
 const org = "/api/v1/organizations/13";
@@ -57,6 +68,8 @@ let modes: { drive: boolean; batch: boolean };
 let usage: { limit: number | null; used: number; remaining: number | null };
 let history: ReturnType<typeof submission>[];
 let jobs: ReturnType<typeof job>[];
+let driveJobs: ReturnType<typeof job>[];
+let access: { enabled: boolean; can_operate: boolean };
 let onStart: (body: { source_ids: number[]; submission_id: string }) => unknown;
 
 const starts = () =>
@@ -74,6 +87,8 @@ beforeEach(() => {
   usage = { limit: 5, used: 2, remaining: 3 };
   history = [];
   jobs = [];
+  driveJobs = [];
+  access = { enabled: true, can_operate: true };
   onStart = (body) => {
     jobs = body.source_ids.map((id) => job(id + 100, id));
     return { data: { ...submission(body.submission_id), jobs } };
@@ -96,12 +111,10 @@ beforeEach(() => {
       if (url.endsWith("/audio_preferences"))
         return {
           data: {
-            enabled: true,
-            audio_organizing: {
-              detection: "silence",
-              transcription: "cloud",
-              gemini: true,
-            },
+            ...access,
+            audio_organizing: access.can_operate
+              ? { detection: "silence", transcription: "cloud", gemini: true }
+              : null,
             processing_modes: modes,
             batch_max_sources: 3,
           },
@@ -114,6 +127,8 @@ beforeEach(() => {
           meta: { next_before: null },
           usage: { ...usage, resets_at: "2026-12-26T00:00:00Z" },
         };
+      if (url.includes("/ai_audio_jobs?scope=organization"))
+        return { data: driveJobs, meta: { next_before: null } };
       if (url.includes("/ai_audio_jobs")) return { data: jobs };
       if (url === `${org}/drive_items?parent_id=7`) return [];
       if (url.startsWith(`${org}/drive_items`))
@@ -131,7 +146,7 @@ function LocationProbe() {
   return <p>移動先 {useLocation().pathname}</p>;
 }
 
-function renderPage() {
+function renderPage(user: object = {}) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -141,7 +156,7 @@ function renderPage() {
           value={
             {
               status: "authenticated",
-              user: { id: 1, memberships: [] },
+              user: { id: 1, memberships: [], ...user },
             } as unknown as AuthContextValue
           }
         >
@@ -516,4 +531,73 @@ it("keeps the page open when files are dropped outside the zone", async () => {
     false,
   );
   expect(uploadFile).not.toHaveBeenCalled();
+});
+
+const failedJob = (id: number, extra = {}) =>
+  job(id, id, {
+    state: "failed",
+    error_code: "split_failed",
+    failure: { stage: "split", code: "split_failed", retryable: true },
+    ...extra,
+  });
+const calls = () => vi.mocked(apiRequest).mock.calls;
+
+it("lets a system administrator outside the organization read everyone's runs without operating them", async () => {
+  access = { enabled: true, can_operate: false };
+  modes = { drive: false, batch: false };
+  const origin = { started_by: { id: 5, name: "佐藤" }, operable: false };
+  history = [submission("a", { state: "failed", failed_count: 1, ...origin })];
+  jobs = [failedJob(101, origin)];
+  driveJobs = [
+    failedJob(201, {
+      ...origin,
+      processing_mode: "drive",
+      started_at: "2026-12-20T03:00:00Z",
+    }),
+  ];
+  renderPage({ system_admin: true });
+
+  expect(await screen.findByText(/閲覧だけができます/)).toBeInTheDocument();
+  expect(await screen.findByText("音声101")).toBeInTheDocument();
+  expect(screen.getByText("佐藤")).toBeInTheDocument();
+  const drive = screen.getByRole("region", { name: "ドライブから始めた処理" });
+  expect(await within(drive).findByText("音声201")).toBeInTheDocument();
+  expect(within(drive).getByText(/佐藤・.*失敗しました/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /開始|再試行/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "音声の追加" })).not.toBeInTheDocument();
+  // 進捗を動かす既定の一覧は読まず、書き込みもしない。
+  expect(calls().some(([url]) => url.includes("/ai_audio_jobs?processing_mode"))).toBe(
+    false,
+  );
+  expect(calls().every(([, init]) => !init?.method || init.method === "GET")).toBe(
+    true,
+  );
+});
+
+it("offers a retry only for the runs the system administrator started", async () => {
+  history = [submission("a", { state: "failed", failed_count: 2 })];
+  jobs = [
+    failedJob(101, { started_by: { id: 5, name: "佐藤" }, operable: false }),
+    failedJob(102, { started_by: { id: 1, name: "本人" }, operable: true }),
+  ];
+  renderPage({ system_admin: true });
+  const section = await screen.findByRole("region", { name: "履歴" });
+  const others = (await within(section).findByText("音声101")).closest("li")!;
+  const own = within(section).getByText("音声102").closest("li")!;
+  expect(within(others).queryByRole("button", { name: "再試行" })).toBeNull();
+  expect(within(own).getByRole("button", { name: "再試行" })).toBeEnabled();
+});
+
+it("does not ask for everyone's runs as a member", async () => {
+  renderPage();
+  expect(await screen.findByText("まだ一括処理を行っていません。")).toBeInTheDocument();
+  expect(screen.queryByText("ドライブから始めた処理")).not.toBeInTheDocument();
+  expect(calls().some(([url]) => url.includes("scope=organization"))).toBe(false);
+});
+
+it("shows no history where the organization's AI is turned off", async () => {
+  access = { enabled: false, can_operate: false };
+  renderPage({ system_admin: true });
+  expect(await screen.findByText("この組織では利用できません")).toBeInTheDocument();
+  expect(calls().some(([url]) => url.startsWith(submissionsPath))).toBe(false);
 });

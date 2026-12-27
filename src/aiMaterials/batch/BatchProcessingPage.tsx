@@ -3,6 +3,7 @@ import { FolderOpen, Play, UploadCloud, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
+import { canUseSystemAdmin } from "../../auth/permissions";
 import { useAuth } from "../../auth/useAuth";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
@@ -27,6 +28,7 @@ import {
 } from "../audioRunSettings";
 import { audioSubmissionKeys } from "../audioSubmissions";
 import { useAudioOrganizing } from "../useAudioOrganizing";
+import { DriveJobHistory } from "./DriveJobHistory";
 import { DrivePicker, type FolderChoice } from "./DrivePicker";
 import {
   SubmissionHistory,
@@ -68,6 +70,8 @@ export function BatchProcessingPage() {
           limits={preferences.data.limits ?? fallbackAudioLimits}
           maxSources={preferences.data.batch_max_sources ?? undefined}
         />
+      ) : preferences.data.enabled ? (
+        <ReadOnlyWorkspace key={organizationId} organizationId={organizationId} />
       ) : (
         <EmptyState
           title="この組織では利用できません"
@@ -75,6 +79,22 @@ export function BatchProcessingPage() {
         />
       )}
     </section>
+  );
+}
+
+// 所属していない組織を開いたシステム管理者の画面。
+// 処理を動かす useAudioOrganizing を使わず、ほかの人のブラウザ処理を引き継いだり中断したりしないようにする。
+function ReadOnlyWorkspace({ organizationId }: { organizationId: number }) {
+  const { user } = useAuth();
+  const submissions = useSubmissions(organizationId, user?.id);
+  return (
+    <>
+      <p className="form-message form-message-info">
+        この組織に所属していないため、閲覧だけができます。処理の開始・再試行と、結果の編集はできません。
+      </p>
+      <SubmissionHistory organizationId={organizationId} query={submissions} />
+      <DriveJobHistory organizationId={organizationId} />
+    </>
   );
 }
 
@@ -135,6 +155,7 @@ function BatchWorkspace({
         query={submissions}
         controller={controller}
       />
+      {canUseSystemAdmin(user) && <DriveJobHistory organizationId={organizationId} />}
     </>
   );
 }

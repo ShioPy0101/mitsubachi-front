@@ -126,10 +126,12 @@ function MaterialRow({
 export function MaterialPreview({
   organizationId,
   material,
+  readOnly,
   onClose,
 }: {
   organizationId: number;
   material: { id: number; name: string } | null;
+  readOnly: boolean;
   onClose: () => void;
 }) {
   const { user } = useAuth();
@@ -156,6 +158,7 @@ export function MaterialPreview({
           actor={user?.id}
           item={item.data}
           showAnalysis={isAudioItem(item.data)}
+          readOnly={readOnly}
         />
       ) : (
         <LoadingIndicator label="素材を読み込んでいます" />

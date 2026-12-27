@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { apiRequest } from "../api/client";
-import { jobSchema, type AudioRunRequest } from "./audioJobs";
+import { jobOriginShape, jobSchema, type AudioRunRequest } from "./audioJobs";
 
 // 一括処理型の開始と履歴。始めた後の素材ごとの操作は、ドライブと同じ ai_audio_jobs の API を使う。
 const submissionSchema = z.object({
@@ -20,11 +20,14 @@ const submissionSchema = z.object({
   failed_count: z.number(),
   // 生成した素材の件数（後から削除した分も含む）。返さない（更新前の）API では、素材の入口を出さない。
   material_count: z.number().optional(),
+  ...jobOriginShape,
 });
 export type AudioSubmission = z.infer<typeof submissionSchema>;
 
 const detailSchema = submissionSchema.extend({
-  jobs: z.array(jobSchema.extend({ material_count: z.number().optional() })),
+  jobs: z.array(
+    jobSchema.extend({ ...jobOriginShape, material_count: z.number().optional() }),
+  ),
 });
 export type SubmissionJob = z.infer<typeof detailSchema>["jobs"][number];
 

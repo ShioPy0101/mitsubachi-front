@@ -103,6 +103,17 @@ export const jobSchema = z.object({
 
 export type AudioJob = z.infer<typeof jobSchema>;
 
+// 組織の全員の処理を閲覧するシステム管理者にだけ届く。operable は、本人の所属で始めていて操作もできる処理か。
+export const jobOriginShape = {
+  started_by: z.object({ id: z.number(), name: z.string() }).optional(),
+  operable: z.boolean().optional(),
+};
+
+const organizationJobSchema = jobSchema.extend({
+  ...jobOriginShape,
+  started_at: z.string().optional(),
+});
+
 // 素材整理（二段階）で、文字起こしの後に進む工程。
 export const collectionStages = [
   "文章補正・内容整理",
@@ -167,6 +178,27 @@ export async function fetchAudioJobs(
     { signal },
   );
   return z.object({ data: z.array(jobSchema) }).parse(reply).data;
+}
+
+// システム管理者が閲覧する、組織の全員のジョブ（新しい順）。続きは next_before を before に渡して読む。
+export async function fetchOrganizationAudioJobs(
+  organizationId: number,
+  mode: ProcessingMode,
+  before: number | null,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ scope: "organization", processing_mode: mode });
+  if (before !== null) params.set("before", String(before));
+  const reply = await apiRequest<unknown>(
+    `/api/v1/organizations/${organizationId}/ai_audio_jobs?${params}`,
+    { signal },
+  );
+  return z
+    .object({
+      data: z.array(organizationJobSchema),
+      meta: z.object({ next_before: z.number().nullish() }).optional(),
+    })
+    .parse(reply);
 }
 
 export type AudioOrganizingOptions = {
