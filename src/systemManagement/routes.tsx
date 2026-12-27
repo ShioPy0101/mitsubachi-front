@@ -11,7 +11,11 @@ import { UploadMetricsPage } from "./upload-metrics/UploadMetricsPage";
 import { UploadMetricDetailPage } from "./upload-metrics/UploadMetricDetailPage";
 import { AdminMonitoringPage } from "./components/AdminMonitoringPage";
 import { ProviderQuotaPage } from "./settings/ProviderQuotaPage";
-import { CollectionBoardPage } from "./settings/CollectionBoardPage";
+import { AiJobDetailPage } from "./ai-tracing/AiJobDetailPage";
+import { AiJobsPage } from "./ai-tracing/AiJobsPage";
+import { AiRequestDetailPage } from "./ai-tracing/AiRequestDetailPage";
+import { AiRequestsPage } from "./ai-tracing/AiRequestsPage";
+import { AiStatusPage } from "./ai-tracing/AiStatusPage";
 import { AiUsagePoliciesPage } from "./ai-usage-policies/AiUsagePoliciesPage";
 import { AdminLayout } from "./components/AdminScaffold";
 import { AdminDashboardPage } from "./dashboard/AdminDashboardPage";
@@ -51,7 +55,15 @@ export const systemManagementRoute: RouteObject = {
         },
         {
           path: "/system-admin/ai-collection-board",
-          element: <CollectionBoardPage />,
+          element: <Navigate to="/system-admin/ai-status" replace />,
+        },
+        { path: "/system-admin/ai-status", element: <AiStatusPage /> },
+        { path: "/system-admin/ai-jobs", element: <AiJobsPage /> },
+        { path: "/system-admin/ai-jobs/:jobId", element: <AiJobDetailPage /> },
+        { path: "/system-admin/ai-requests", element: <AiRequestsPage /> },
+        {
+          path: "/system-admin/ai-requests/:requestKey",
+          element: <AiRequestDetailPage />,
         },
         {
           path: "/system-admin/ai-gateway-settings",

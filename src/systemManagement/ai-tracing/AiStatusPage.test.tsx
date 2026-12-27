@@ -4,9 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { apiRequest } from "../../api/client";
-import { CollectionBoardPage } from "./CollectionBoardPage";
+import { AiStatusPage } from "./AiStatusPage";
 
 vi.mock("../../api/client");
+
+const activeJobs = "/api/v1/system_admin/ai_processing_jobs?outcome=active&sort=oldest";
+const noJobs = {
+  data: [],
+  meta: { current_page: 1, per_page: 25, total_count: 0, total_pages: 0 },
+};
 
 const quota = {
   estimated_pending_input_tokens: 30,
@@ -52,18 +58,35 @@ const card = (id: number, lane: string, extra = {}) => ({
   ...extra,
 });
 
-function renderPage(path = "/system-admin/ai-collection-board") {
+function renderPage(path = "/system-admin/ai-status") {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[path]}>
-        <CollectionBoardPage />
+        <AiStatusPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-it("shows quota meters, only in-progress lanes as a kanban, and finished work in a filterable table", async () => {
+it("shows running jobs, quota meters, and only in-progress lanes, leaving finished work to the history", async () => {
   vi.mocked(apiRequest).mockImplementation((path) => {
+    if (path === activeJobs)
+      return Promise.resolve({
+        data: [
+          {
+            id: 8,
+            outcome: "processing",
+            processing_mode: "batch",
+            submission_id: "s1",
+            organization: { id: 9, name: "検証組織" },
+            user: { id: 3, name: "田中", email: "t@example.com" },
+            source: { id: 4, name: "会議.wav", deleted: false },
+            started_at: "2026-12-16T00:00:00Z",
+            segment_count: 2,
+          },
+        ],
+        meta: { current_page: 1, per_page: 25, total_count: 1, total_pages: 1 },
+      });
     expect(path).toBe("/api/v1/system_admin/ai_collection_board?view=files");
     return Promise.resolve({
       data: {
@@ -124,7 +147,7 @@ it("shows quota meters, only in-progress lanes as a kanban, and finished work in
   expect(screen.getByText("送信待ちの入力（推定）")).toBeVisible();
 
   // カンバンは進行中の5列だけ。完了・失敗の列は無い。
-  const kanban = screen.getByRole("group", { name: "進行中のステータス" });
+  const kanban = screen.getByRole("group", { name: "文章補正のステータス" });
   const lanes = within(kanban).getAllByRole("region");
   expect(lanes.map((lane) => lane.getAttribute("aria-label"))).toEqual([
     "集約待ち",
@@ -148,165 +171,19 @@ it("shows quota meters, only in-progress lanes as a kanban, and finished work in
   expect(within(processing).getByText("900 / 400")).toBeVisible();
   expect(within(processing).getByRole("link", { name: "#3" })).toHaveAttribute(
     "href",
-    "/system-admin/ai-audit-logs?audio_job_id=3",
+    "/system-admin/ai-jobs/3",
   );
 
-  // 履歴は新しい順の表で、結果・組織・理由で絞り込める。
-  const history = screen.getByRole("table");
-  const rows = () => within(history).getAllByRole("row").slice(1);
-  expect(rows().map((row) => within(row).getAllByRole("cell")[2].textContent)).toEqual([
-    "#5",
-    "#4",
-  ]);
-  const filters = screen.getByRole("group", { name: "履歴の絞り込み" });
-  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "succeeded");
-  expect(rows().map((row) => within(row).getAllByRole("cell")[2].textContent)).toEqual([
-    "#4",
-  ]);
-  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "");
-  await userEvent.selectOptions(
-    within(filters).getByLabelText("理由"),
-    "review_prerequisite_failed",
-  );
-  expect(rows()).toHaveLength(1);
-  expect(within(rows()[0]).getByText("文字起こし・要約が失敗")).toBeVisible();
-  expect(within(filters).getByRole("status")).toHaveTextContent("1 / 2 件");
-});
-
-it("shows skipped reviews apart from failures, with the recorded reason", async () => {
-  const skip = { state: "skipped", segment_count: 0 };
-  vi.mocked(apiRequest).mockResolvedValue({
-    data: {
-      view: "files",
-      generated_at: "2026-12-16T01:00:00Z",
-      quota,
-      lanes: {
-        succeeded: [card(1, "succeeded", { state: "succeeded" })],
-        failed: [
-          card(2, "failed", { state: "failed", error_code: "review_timeout" }),
-          card(3, "failed", { state: "failed", error_code: "review_cancelled" }),
-          // 更新前の Rails は、スキップを失敗の列に入れて返す。
-          card(4, "failed", { ...skip, error_code: "review_no_segments" }),
-        ],
-        skipped: [
-          card(5, "skipped", { ...skip, error_code: "review_no_segments" }),
-          card(6, "skipped", skip),
-        ],
-      },
-    },
-  });
-  renderPage();
-
-  expect(
-    await screen.findByRole("heading", { name: "完了・失敗・スキップの履歴" }),
-  ).toBeVisible();
-  expect(
-    screen.getByText("直近の完了・失敗・スキップ（それぞれ上限 30 件）"),
-  ).toBeVisible();
-  const history = screen.getByRole("table");
-  const cells = (id: number) =>
-    within(
-      within(history)
-        .getByRole("link", { name: `#${id}` })
-        .closest("tr")!,
-    ).getAllByRole("cell");
-  for (const id of [4, 5, 6]) {
-    const badge = within(cells(id)[1]).getByText("スキップ");
-    expect(badge).toHaveClass("status-badge", { exact: true });
-  }
-  expect(cells(5)[6]).toHaveTextContent("補正対象の素材が0件");
-  // 理由が記録されていなければ、区間が0件でも推測しない。
-  expect(cells(6)[6]).toHaveTextContent("—");
-  expect(within(cells(2)[1]).getByText("失敗")).toHaveClass("board-badge-failed");
-  expect(within(cells(3)[1]).getByText("取り消し")).not.toHaveClass(
-    "board-badge-failed",
-  );
-
-  const filters = screen.getByRole("group", { name: "履歴の絞り込み" });
-  const status = within(filters).getByRole("status");
-  const links = () =>
-    within(history)
-      .getAllByRole("link")
-      .map((link) => link.textContent);
-  expect(status).toHaveTextContent(
-    "6 / 6 件（完了 1・失敗 1・取り消し 1・スキップ 3）",
-  );
-  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "スキップ");
-  expect(links()).toEqual(["#4", "#5", "#6"]);
-  expect(status).toHaveTextContent("3 / 6 件（スキップ 3）");
-  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "失敗");
-  expect(links()).toEqual(["#2", "#3"]);
-  await userEvent.selectOptions(within(filters).getByLabelText("結果"), "");
-  await userEvent.selectOptions(
-    within(filters).getByLabelText("理由"),
-    "補正対象の素材が0件",
-  );
-  expect(links()).toEqual(["#4", "#5"]);
-});
-
-it("switches to requests, showing how many uploads one request combined", async () => {
-  vi.mocked(apiRequest).mockImplementation((path) =>
-    Promise.resolve(
-      String(path).includes("view=requests")
-        ? {
-            data: {
-              view: "requests",
-              generated_at: "2026-12-16T01:00:00Z",
-              quota,
-              requests: [
-                {
-                  decision_id: "d2",
-                  dispatched_at: "2026-12-16T01:00:00Z",
-                  reason: "capacity",
-                  waited_ms: 1200,
-                  organization_id: 9,
-                  review_count: 2,
-                  submission_count: 2,
-                  segment_count: 4,
-                  estimated_input_tokens: 1000,
-                  actual_tokens: { input: 1100, output: 600 },
-                  gateway_request_ids: ["g2"],
-                  reviews: [
-                    { audio_job_id: 5, saved: true, state: "succeeded" },
-                    { audio_job_id: 6, saved: false, state: "waiting" },
-                  ],
-                },
-              ],
-            },
-          }
-        : {
-            data: {
-              view: "files",
-              generated_at: "2026-12-16T01:00:00Z",
-              quota,
-              lanes: {},
-            },
-          },
-    ),
-  );
-  renderPage();
-  await userEvent.click(await screen.findByRole("button", { name: "リクエスト単位" }));
-  const row = (await screen.findByText("容量に達した")).closest("tr")!;
-  expect(within(row).getByText("1,100 / 600")).toBeInTheDocument();
-  expect(
-    within(row)
-      .getByText(/保存済み/)
-      .closest("li"),
-  ).toHaveTextContent("#5 保存済み");
-  expect(
-    within(row)
-      .getByText(/未保存/)
-      .closest("li"),
-  ).toHaveTextContent("#6 未保存");
-  expect(vi.mocked(apiRequest)).toHaveBeenLastCalledWith(
-    "/api/v1/system_admin/ai_collection_board?view=requests",
-  );
+  // 終わったものは出さず、文字起こし中など補正より前のジョブは一覧に出す。
+  expect(screen.queryByRole("link", { name: "#5" })).toBeNull();
+  expect(await screen.findByText("会議.wav")).toBeVisible();
 });
 
 it("cancels a quota wait from its card and reloads the board", async () => {
   const calls: string[] = [];
   vi.mocked(apiRequest).mockImplementation((path, options) => {
     calls.push(`${options?.method ?? "GET"} ${path}`);
+    if (path === activeJobs) return Promise.resolve(noJobs);
     if (options?.method === "POST") return Promise.resolve({ data: {} });
     return Promise.resolve({
       data: {
