@@ -23,6 +23,7 @@ const fileActions: Record<string, string> = {
   download: "ダウンロード",
   bulk_download: "一括ダウンロード",
   download_folder: "フォルダダウンロード",
+  download_audio_segments: "音声区間のダウンロード",
 };
 
 function useRecords<T>(
