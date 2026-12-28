@@ -399,6 +399,47 @@ it("lists a batch's materials by recording and previews one without leaving the 
   expect(await screen.findByText(/この素材を開けません/)).toBeInTheDocument();
 });
 
+it("renames a previewed material without closing it and updates the history", async () => {
+  history = [submission("a", { state: "completed", material_count: 1 })];
+  jobs = [job(1, 41, { state: "completed", material_count: 1 })];
+  let name = "素材1";
+  replyMaterials(() => ({
+    data: [material(1, { name: `${name}.mp3` })],
+    meta: { next_after: null },
+  }));
+  const base = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation((url, init) => {
+    if (url !== `${org}/drive_items/501`) return base(url, init);
+    if (init?.method === "PATCH") name = (init.body as { name: string }).name;
+    return Promise.resolve(audio(501, name));
+  });
+  renderPage();
+  const list = await screen.findByRole("list", { name: "音声41から生成した素材" });
+  fireEvent.click(within(list).getByRole("button", { name: "素材1.mp3" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "素材1" });
+  const operations = within(dialog).getByRole("group", { name: "ファイルの操作" });
+  expect(
+    within(operations)
+      .getAllByRole("button")
+      .map(({ textContent }) => textContent),
+  ).toEqual(["ダウンロード", "移動", "外部公開", "タグを編集", "名前を変更"]);
+
+  fireEvent.click(within(operations).getByRole("button", { name: "名前を変更" }));
+  const form = await screen.findByRole("dialog", { name: "名前を変更" });
+  fireEvent.change(within(form).getByLabelText("名前"), {
+    target: { value: "車内放送" },
+  });
+  fireEvent.click(within(form).getByRole("button", { name: "変更" }));
+
+  expect(await screen.findByRole("dialog", { name: "車内放送" })).toBe(dialog);
+  await waitFor(() => expect(form).not.toHaveAttribute("open"));
+  expect(within(dialog).getByText("プレビュー 501")).toBeInTheDocument();
+  expect(
+    await within(list).findByRole("button", { name: "車内放送.mp3" }),
+  ).toBeInTheDocument();
+});
+
 it.each([
   { label: "an API without counts", extra: {} },
   { label: "a batch that generated nothing", extra: { material_count: 0 } },

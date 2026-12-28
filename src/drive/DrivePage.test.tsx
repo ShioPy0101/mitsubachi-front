@@ -64,6 +64,7 @@ const mocks = vi.hoisted(() => ({
   regenerateExternalSharePassword: vi.fn(),
   createDirectory: vi.fn<(input: CreateDirectoryInput) => Promise<unknown>>(),
   purgeDriveItem: vi.fn(),
+  deleteDriveItem: vi.fn(),
   restorePreview: vi.fn(),
   restoreDriveItem: vi.fn(),
   downloadDriveItem: vi.fn(),
@@ -92,7 +93,7 @@ vi.mock("./api", () => ({
   bulkRestore: mocks.bulkRestore,
   bulkRestorePreview: mocks.bulkRestorePreview,
   createDirectory: mocks.createDirectory,
-  deleteDriveItem: vi.fn(),
+  deleteDriveItem: mocks.deleteDriveItem,
   purgeDriveItem: mocks.purgeDriveItem,
   downloadDriveItem: mocks.downloadDriveItem,
   previewUrl: vi.fn((_organizationId: number | null, id: number) => `/preview/${id}`),
@@ -1008,6 +1009,9 @@ describe("DrivePage drag and drop upload", () => {
     fireEvent.click(screen.getByRole("button", { name: "復元実行" }));
 
     expect(await screen.findByText("stale (2).txt")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog", { name: "復元内容の確認" })).getByRole("alert"),
+    ).toHaveTextContent("確認後に復元先の状態が変更されました");
   });
 
   it("prevents duplicate submissions while an upload is in progress", async () => {
@@ -3535,6 +3539,93 @@ describe("DrivePage drag and drop upload", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "ここに移動" })).not.toBeDisabled();
     });
+  });
+
+  it("shows why restoring failed inside the restore dialog", async () => {
+    mocks.fetchTrash.mockResolvedValue([
+      { id: 38, parent_id: 42, name: "stale", item_type: "file", extension: "txt" },
+    ]);
+    mocks.restorePreview.mockResolvedValueOnce(
+      restorePreviewResponse({
+        itemId: 38,
+        beforeName: "stale.txt",
+        afterName: "stale (1).txt",
+      }),
+    );
+    mocks.restoreDriveItem.mockRejectedValueOnce(
+      new ApiError(403, "復元する権限がありません"),
+    );
+    renderDrivePage("/trash");
+
+    fireEvent.click(await screen.findByLabelText("staleを選択"));
+    fireEvent.click(screen.getByRole("button", { name: "復元" }));
+    const dialog = await screen.findByRole("dialog", { name: "復元内容の確認" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "復元実行" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "復元する権限がありません",
+    );
+  });
+
+  it.each([
+    {
+      label: "deletion",
+      path: "/drive",
+      title: "ゴミ箱へ移動",
+      open: "削除",
+      confirm: "削除",
+      request: () => mocks.deleteDriveItem,
+    },
+    {
+      label: "permanent deletion",
+      path: "/trash",
+      title: "完全削除",
+      open: "完全削除",
+      confirm: "完全削除",
+      request: () => mocks.purgeDriveItem,
+    },
+  ])(
+    "shows why $label failed inside its dialog and forgets it when reopened",
+    async ({ path, title, open, confirm, request }) => {
+      const item = { id: 20, parent_id: null, name: "report", item_type: "file" };
+      mocks.fetchDriveItems.mockResolvedValue([item]);
+      mocks.fetchTrash.mockResolvedValue([item]);
+      request().mockRejectedValue(new ApiError(403, "この操作の権限がありません"));
+      renderDrivePage(path);
+
+      fireEvent.click(await screen.findByLabelText("reportを選択"));
+      const toolbar = screen.getByRole("region", { name: "選択中の項目を操作" });
+      fireEvent.click(within(toolbar).getByRole("button", { name: open }));
+      const dialog = await screen.findByRole("dialog", { name: title });
+      fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "この操作の権限がありません",
+      );
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+      fireEvent.click(within(toolbar).getByRole("button", { name: open }));
+      expect(await screen.findByRole("dialog", { name: title })).toBe(dialog);
+      expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows why creating a folder failed inside the folder dialog", async () => {
+    mocks.createDirectory.mockRejectedValue(
+      new ApiError(403, "フォルダを作成する権限がありません"),
+    );
+    renderDrivePage("/drive");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "新規作成メニューを開く" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "新しいフォルダ" }));
+    const dialog = await screen.findByRole("dialog", { name: "新しいフォルダ" });
+    fireEvent.change(within(dialog).getByLabelText("名前"), {
+      target: { value: "素材" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "フォルダを作成する権限がありません",
+    );
   });
 
   it("permanently deletes a selected trashed file after confirmation", async () => {

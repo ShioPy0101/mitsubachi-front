@@ -7,10 +7,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronDown,
-  ChevronUp,
-  Copy,
   Download,
-  ExternalLink,
   FilePlus,
   FolderPlus,
   LayoutGrid,
@@ -70,23 +67,17 @@ import {
 import { AuthContext } from "../auth/AuthContext";
 import { Dropdown } from "../components/Dropdown";
 import { Button } from "../components/Button";
+import { FormError } from "../components/FormError";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { ErrorReportPanel } from "../components/ErrorReportPanel";
 import { FileTypeIcon } from "../components/FileTypeIcon";
 import { IconButton } from "../components/IconButton";
-import { LoadingIndicator } from "../components/LoadingIndicator";
 import { MediaThumbnail } from "../components/MediaThumbnail";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastProvider";
-import {
-  createExternalShare,
-  regenerateExternalSharePassword,
-  type CreateExternalShareInput,
-  type ExternalShare,
-} from "../externalShares/api";
-import { normalizeAppError, type AppError } from "../errors/appError";
+import { appErrorMessage, normalizeAppError, type AppError } from "../errors/appError";
 import {
   canStartOrganizing,
   canOperateAudio,
@@ -101,7 +92,6 @@ import {
 import { selectedOrganizationIdFor } from "./organizationSelection";
 import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
 import {
-  bulkMove,
   bulkDelete,
   bulkDownload,
   bulkPurge,
@@ -110,7 +100,6 @@ import {
   checkDriveItemName,
   createDirectory,
   deleteDriveItem,
-  downloadDriveItem,
   driveKeys,
   fetchDriveItem,
   fetchDriveItems,
@@ -119,7 +108,6 @@ import {
   searchDriveItems,
   previewUrl,
   thumbnailUrl,
-  renameDriveItem,
   restoreDriveItem,
   restorePreview,
   streamUrl,
@@ -132,12 +120,23 @@ import {
   type RestorePreviewResponse,
 } from "./api";
 import { AudioFilePreview } from "./AudioFilePreview";
+import {
+  displayName,
+  errorMessage,
+  formatDate,
+  formatSize,
+  isFile,
+  isNameConflict,
+} from "./driveItemFormat";
+import { DriveItemActionDialogs } from "./DriveItemActionDialogs";
+import { useDriveItemActions } from "./useDriveItemActions";
+import { NameForm } from "./NameForm";
+import { PreviewFileActions } from "./PreviewFileActions";
 import { TranscriptSearchResults } from "./TranscriptSearchResults";
 import { useTranscriptSearch } from "./transcriptSearch";
 import { UPLOAD_PARALLEL_LIMIT, runWithConcurrency } from "./runWithConcurrency";
 import { storageUsageKey } from "../storage/storageUnits";
 import { tagSearchParams } from "../tags/api";
-import { TagAssignDialog } from "../tags/TagAssignDialog";
 import { TagChips, type FileTag } from "../tags/TagChips";
 import { TagSuggestions } from "../tags/TagSuggestions";
 import { UploadObservation } from "./uploadObservation";
@@ -215,10 +214,6 @@ type NameConflictState = {
 type ConflictState = NameConflictState;
 
 type Breadcrumb = NonNullable<DriveItem["breadcrumbs"]>[number];
-type MoveDialogState = {
-  items: DriveItem[];
-  destinationId: number | null;
-};
 
 export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const params = useParams();
@@ -298,19 +293,14 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [dialog, setDialog] = useState<
     | "folder"
-    | "rename"
     | "delete"
     | "purge"
     | "preview"
     | "conflict"
     | "nameConflictBatch"
     | "restorePreview"
-    | "move"
-    | "externalShare"
-    | "tags"
     | null
   >(null);
-  const [tagItems, setTagItems] = useState<DriveItem[]>([]);
   const [activeItem, setActiveItem] = useState<DriveItem | null>(null);
   const requestedPreviewId = Number(searchParams.get("audioPreview"));
   const linkedPreview =
@@ -329,7 +319,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     linkedPreview && Number.isSafeInteger(previewStart) && previewStart > 0
       ? previewStart
       : undefined;
-  const [moveDialog, setMoveDialog] = useState<MoveDialogState | null>(null);
   const [createMenuAnchor, setCreateMenuAnchor] = useState<HTMLButtonElement | null>(
     null,
   );
@@ -342,7 +331,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   } | null>(null);
   const activeAudioMenu =
     audioMenu?.pathname === pathname && audioMenu.anchor.isConnected ? audioMenu : null;
-  const [createdShare, setCreatedShare] = useState<ExternalShare | null>(null);
   const [nameValue, setNameValue] = useState("");
   const [searchInput, setSearchInput] = useState(searchParams.get("q") ?? "");
   const [isSearchComposing, setIsSearchComposing] = useState(false);
@@ -375,10 +363,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     useState<RestorePreviewResponse | null>(null);
   const [restorePreviewIds, setRestorePreviewIds] = useState<number[]>([]);
   const [restorePreviewLoading, setRestorePreviewLoading] = useState(false);
+  const [restoreError, setRestoreError] = useState<string>();
   const [restoreSubmitting, setRestoreSubmitting] = useState(false);
   const [nameConflictMessage, setNameConflictMessage] = useState<string | null>(null);
   const [lastError, setLastError] = useState<AppError | null>(null);
-  const [downloadingItemId, setDownloadingItemId] = useState<number | null>(null);
   const [draggingIds, setDraggingIds] = useState<number[]>([]);
   const [dragOverFolderId, setDragOverFolderId] = useState<number | null>(null);
   const [dragOverBreadcrumbId, setDragOverBreadcrumbId] = useState<number | null>(null);
@@ -446,26 +434,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     enabled: mode === "drive" && transcriptMode && transcriptSearchAvailable,
   });
   const transcriptResults = transcriptSearch.data?.pages.flatMap(({ data }) => data);
-  const moveDestinationQuery = useQuery({
-    queryKey: moveDialog?.destinationId
-      ? driveKeys.detail(organizationId, moveDialog.destinationId)
-      : ["drive-items", organizationId, "move-root"],
-    queryFn: () =>
-      moveDialog?.destinationId
-        ? fetchDriveItem(organizationId, moveDialog.destinationId)
-        : Promise.resolve<DriveItem | null>(null),
-    enabled: hasOrganization && dialog === "move" && Boolean(moveDialog?.destinationId),
-  });
-  const moveDestinationItemsQuery = useQuery({
-    queryKey: [
-      "drive-items",
-      organizationId,
-      "move-candidates",
-      moveDialog?.destinationId ?? null,
-    ],
-    queryFn: () => fetchDriveItems(organizationId, moveDialog?.destinationId ?? null),
-    enabled: hasOrganization && dialog === "move" && moveDialog !== null,
-  });
 
   useEffect(() => {
     if (isSearchComposing) return;
@@ -622,36 +590,34 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     },
     [invalidateCurrent, navigate, pageLabel, toast],
   );
-  const openExternalShareDialog = useCallback((sharingItems: DriveItem[]) => {
-    if (sharingItems.length === 0) return;
-    setSelectedIds(sharingItems.map((item) => item.id));
-    setCreatedShare(null);
-    setDialog("externalShare");
-  }, []);
-  const downloadItem = useCallback(
-    async (id: number) => {
-      if (downloadingItemId !== null) return;
-      setDownloadingItemId(id);
-      setLastError(null);
+  const actions = useDriveItemActions({
+    organizationId,
+    reportError: captureError,
+    clearError: () => setLastError(null),
+    onChanged: async (ids) => {
+      // 一覧から開いたプレビューは開いた時点の内容を持つ。移動した後は一覧からも消えるので、個別に読み直す。
+      if (dialog !== "preview" || !activeItem || !ids.includes(activeItem.id)) return;
       try {
-        await downloadDriveItem(organizationId, id);
+        const latest = await queryClient.fetchQuery({
+          queryKey: driveKeys.detail(organizationId, activeItem.id),
+          queryFn: () => fetchDriveItem(organizationId, activeItem.id),
+        });
+        setActiveItem((current) => (current?.id === latest.id ? latest : current));
       } catch (error) {
-        captureError(error, "ダウンロード");
-      } finally {
-        setDownloadingItemId(null);
+        captureError(error, "プレビューの更新");
       }
     },
-    [captureError, downloadingItemId, organizationId],
-  );
-
-  const openMoveDialog = useCallback((movingItems: DriveItem[]) => {
-    if (movingItems.length === 0) return;
-    setMoveDialog({
-      items: movingItems,
-      destinationId: movingItems[0]?.parent_id ?? null,
-    });
-    setDialog("move");
-  }, []);
+    onMoved: () => setSelectedIds([]),
+    onMoveSettled: () => {
+      setDraggingIds([]);
+      setDragOverFolderId(null);
+      setDragOverBreadcrumbId(null);
+    },
+  });
+  const openExternalShareDialog = (sharingItems: DriveItem[]) => {
+    setSelectedIds(sharingItems.map((item) => item.id));
+    actions.openExternalShare(sharingItems);
+  };
 
   const createMutation = useMutation({
     mutationFn: createDirectory,
@@ -681,39 +647,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       }
       captureError(error, "フォルダー作成", {
         itemType: "directory",
-        itemName: nameValue,
-      });
-    },
-  });
-  const renameMutation = useMutation({
-    mutationFn: renameDriveItem,
-    onMutate: () => {
-      setNameConflictMessage(null);
-    },
-    onSuccess: async () => {
-      await invalidateCurrent();
-      setDialog(null);
-      setNameConflictMessage(null);
-      setLastError(null);
-      toast.show({ tone: "success", message: "名前を変更しました。" });
-    },
-    onError: (error) => {
-      if (isNameConflict(error)) {
-        const appError = normalizeAppError(error, {
-          operation: "リネーム",
-          page: pageLabel,
-          safeDetails: {
-            itemType: activeItem?.item_type,
-            itemName: nameValue,
-          },
-        });
-        setNameConflictMessage(appError.message);
-        setLastError(null);
-        setDialog("rename");
-        return;
-      }
-      captureError(error, "リネーム", {
-        itemType: activeItem?.item_type,
         itemName: nameValue,
       });
     },
@@ -760,6 +693,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const executeRestorePreview = useCallback(
     async (preview: RestorePreviewResponse, ids: number[]) => {
       setRestoreSubmitting(true);
+      setRestoreError(undefined);
       try {
         if (ids.length > 1)
           await bulkRestore(organizationId, ids, preview.confirmationToken);
@@ -785,13 +719,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           const latestPreview = normalizeRestorePreview(error.rawDetails);
           setRestorePreviewState(latestPreview);
           setDialog("restorePreview");
-          toast.show({
-            tone: "warn",
-            message: "確認後に復元先の状態が変更されました。内容を再確認してください",
-          });
+          const message =
+            "確認後に復元先の状態が変更されました。内容を再確認してください";
+          setRestoreError(message);
+          toast.show({ tone: "warn", message });
           return;
         }
-        captureError(error, ids.length > 1 ? "一括復元" : "復元");
+        setRestoreError(
+          captureError(error, ids.length > 1 ? "一括復元" : "復元").message,
+        );
       } finally {
         setRestoreSubmitting(false);
       }
@@ -815,6 +751,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const openRestorePreview = useCallback(async () => {
     if (selectedIds.length === 0 || restorePreviewLoading) return;
     setRestorePreviewLoading(true);
+    setRestoreError(undefined);
     try {
       const ids = [...selectedIds];
       const preview = await refreshRestorePreview(ids);
@@ -841,13 +778,14 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     async (itemId: number, resolution: RestoreConflictResolution) => {
       if (!restorePreviewState || restorePreviewIds.length === 0) return;
       setRestorePreviewLoading(true);
+      setRestoreError(undefined);
       try {
         const items = restorePreviewPayload(restorePreviewState).map((item) =>
           item.itemId === itemId ? { ...item, resolution } : item,
         );
         await refreshRestorePreview(restorePreviewIds, items);
       } catch (error) {
-        captureError(error, "復元内容確認");
+        setRestoreError(captureError(error, "復元内容確認").message);
       } finally {
         setRestorePreviewLoading(false);
       }
@@ -859,6 +797,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     async (resolution: RestoreConflictResolution) => {
       if (!restorePreviewState || restorePreviewIds.length === 0) return;
       setRestorePreviewLoading(true);
+      setRestoreError(undefined);
       try {
         const items = restorePreviewPayload(restorePreviewState).map((item) => ({
           ...item,
@@ -866,7 +805,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         }));
         await refreshRestorePreview(restorePreviewIds, items);
       } catch (error) {
-        captureError(error, "復元内容確認");
+        setRestoreError(captureError(error, "復元内容確認").message);
       } finally {
         setRestorePreviewLoading(false);
       }
@@ -876,74 +815,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const bulkDownloadMutation = useMutation({
     mutationFn: () => bulkDownload(organizationId, selectedIds),
     onError: (error) => captureError(error, "一括ダウンロード"),
-  });
-  const externalShareMutation = useMutation({
-    mutationFn: (input: Omit<CreateExternalShareInput, "organizationId">) =>
-      createExternalShare({ ...input, organizationId }),
-    onSuccess: (share) => {
-      setCreatedShare(share);
-      setLastError(null);
-      toast.show({ tone: "success", message: "公開リンクを作成しました。" });
-    },
-    onError: (error) => captureError(error, "外部公開"),
-  });
-  const regenerateExternalSharePasswordMutation = useMutation({
-    mutationFn: (id: number) => regenerateExternalSharePassword({ id, organizationId }),
-    onSuccess: (share) => {
-      setCreatedShare((current) => (current ? { ...current, ...share } : share));
-      setLastError(null);
-      toast.show({ tone: "success", message: "パスワードを再発行しました。" });
-    },
-    onError: (error) => captureError(error, "パスワード再発行"),
-  });
-  const moveMutation = useMutation({
-    mutationFn: async ({
-      ids,
-      parentId,
-    }: {
-      ids: number[];
-      parentId: number | null;
-      targetName: string;
-      source: "drag" | "dialog";
-    }) => bulkMove(organizationId, ids, parentId),
-    onSuccess: async (response) => {
-      await invalidateCurrent();
-      await queryClient.invalidateQueries({ queryKey: driveKeys.all(organizationId) });
-      if (
-        typeof response.organization_id === "number" &&
-        response.organization_id !== organizationId
-      ) {
-        await queryClient.invalidateQueries({
-          queryKey: driveKeys.all(response.organization_id),
-        });
-      }
-      setSelectedIds([]);
-      setDialog(null);
-      setMoveDialog(null);
-      setDraggingIds([]);
-      setDragOverFolderId(null);
-      setDragOverBreadcrumbId(null);
-      setLastError(null);
-      toast.show({ tone: "success", message: "移動しました。" });
-    },
-    onError: (error, variables) => {
-      const operation =
-        variables.source === "drag"
-          ? variables.ids.length > 1
-            ? "一括ドラッグ移動"
-            : "ドラッグ移動"
-          : variables.ids.length > 1
-            ? "一括移動"
-            : "移動";
-      return captureError(error, operation, {
-        targetFolder: variables.targetName,
-      });
-    },
-    onSettled: () => {
-      setDraggingIds([]);
-      setDragOverFolderId(null);
-      setDragOverBreadcrumbId(null);
-    },
   });
 
   const toggleSelected = (id: number) => {
@@ -965,11 +836,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     }
     setActiveItem(item);
     setDialog("preview");
-  };
-
-  const openTagDialog = (targets: DriveItem[]) => {
-    setTagItems(targets);
-    setDialog("tags");
   };
 
   // タグを選んだら、いまの画面のままタグ検索に切り替え、入力の待ち時間を置かずに検索する。
@@ -1719,6 +1585,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     });
   };
 
+  const moveMutation = actions.move;
   const moveDraggedItems = useCallback(
     (itemIds: number[], targetParentId: number | null, targetName: string) => {
       if (itemIds.length === 0 || moveMutation.isPending) return;
@@ -1740,28 +1607,6 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       });
     },
     [items, moveMutation, pageLabel],
-  );
-
-  const moveItems = useCallback(
-    (movingItems: DriveItem[], targetParentId: number | null, targetName: string) => {
-      if (movingItems.length === 0 || moveMutation.isPending) return;
-      if (movingItems.every((item) => (item.parent_id ?? null) === targetParentId)) {
-        const appError = normalizeAppError(new Error("同じ場所へは移動できません。"), {
-          operation: movingItems.length > 1 ? "一括移動" : "移動",
-          page: pageLabel,
-          safeDetails: { targetFolder: targetName },
-        });
-        setLastError(appError);
-        return;
-      }
-      moveMutation.mutate({
-        ids: movingItems.map((item) => item.id),
-        parentId: targetParentId,
-        targetName,
-        source: "dialog",
-      });
-    },
-    [moveMutation, pageLabel],
   );
 
   const startItemDrag = useCallback(
@@ -1992,6 +1837,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   onClose={() => setCreateMenuAnchor(null)}
                   onCreateFolder={() => {
                     setCreateMenuAnchor(null);
+                    createMutation.reset();
                     setDialog("folder");
                   }}
                   onUploadFiles={() => {
@@ -2169,7 +2015,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 <Button
                   type="button"
                   variant="danger"
-                  onClick={() => setDialog("purge")}
+                  onClick={() => {
+                    purgeMutation.reset();
+                    setDialog("purge");
+                  }}
                 >
                   <Trash2 size={16} aria-hidden="true" />
                   <span className="selection-action-label">完全削除</span>
@@ -2180,7 +2029,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={() => openMoveDialog(selectedItems)}
+                  onClick={() => actions.openMove(selectedItems)}
                 >
                   <Move size={16} aria-hidden="true" />
                   <span className="selection-action-label">移動</span>
@@ -2209,7 +2058,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                     variant="secondary"
                     // フォルダーにはタグを付けられない。
                     disabled={!selectedItems.some(isFile)}
-                    onClick={() => openTagDialog(selectedItems)}
+                    onClick={() => actions.openTags(selectedItems)}
                   >
                     <Tags size={16} aria-hidden="true" />
                     <span className="selection-action-label">タグ</span>
@@ -2226,7 +2075,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 <Button
                   type="button"
                   variant="danger"
-                  onClick={() => setDialog("delete")}
+                  onClick={() => {
+                    deleteMutation.reset();
+                    setDialog("delete");
+                  }}
                 >
                   <Trash2 size={16} aria-hidden="true" />
                   <span className="selection-action-label">削除</span>
@@ -2380,20 +2232,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           onToggle={toggleSelected}
           onToggleAll={toggleAllVisible}
           onOpen={openItem}
-          onRename={(item) => {
-            setActiveItem(item);
-            setNameValue(item.name);
-            setNameConflictMessage(null);
-            setDialog("rename");
-          }}
-          onMove={(item) => openMoveDialog([item])}
+          onRename={actions.openRename}
+          onMove={(item) => actions.openMove([item])}
           onExternalShare={(item) => openExternalShareDialog([item])}
           onEditTags={
-            organizationId === null ? undefined : (item) => openTagDialog([item])
+            actions.canEditTags ? (item) => actions.openTags([item]) : undefined
           }
           onSelectTag={searchByTag}
-          onDownload={(id) => void downloadItem(id)}
-          downloadingItemId={downloadingItemId}
+          onDownload={(id) => void actions.download(id)}
+          downloadingItemId={actions.downloadingItemId}
           onDragStart={startItemDrag}
           onDragEnd={endItemDrag}
           onDropToFolder={(event, item) => {
@@ -2433,8 +2280,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           selectedIds={selectedIds}
           onToggle={toggleSelected}
           onOpen={openItem}
-          onDownload={(id) => void downloadItem(id)}
-          downloadingItemId={downloadingItemId}
+          onDownload={(id) => void actions.download(id)}
+          downloadingItemId={actions.downloadingItemId}
         />
       ) : null}
       {searching && !showsTranscripts && searchQuery.hasNextPage ? (
@@ -2465,33 +2312,17 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           value={nameValue}
           submitLabel="作成"
           loading={createMutation.isPending}
+          submitError={
+            isNameConflict(createMutation.error)
+              ? undefined
+              : appErrorMessage(createMutation.error)
+          }
           message={dialog === "folder" ? (nameConflictMessage ?? undefined) : undefined}
           messageTone="info"
           onChange={setNameValue}
           onSubmit={(name) =>
             createMutation.mutate({ organizationId, name, parentId: folderId })
           }
-        />
-      </Modal>
-      <Modal
-        open={dialog === "rename"}
-        title="名前を変更"
-        onClose={() => {
-          setDialog(null);
-          setNameConflictMessage(null);
-        }}
-      >
-        <NameForm
-          value={nameValue}
-          submitLabel="変更"
-          loading={renameMutation.isPending}
-          message={dialog === "rename" ? (nameConflictMessage ?? undefined) : undefined}
-          messageTone="info"
-          onChange={setNameValue}
-          onSubmit={(name) => {
-            if (activeItem && name !== activeItem.name)
-              renameMutation.mutate({ organizationId, id: activeItem.id, name });
-          }}
         />
       </Modal>
       <Modal
@@ -2588,6 +2419,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           <RestorePreviewDialog
             preview={restorePreviewState}
             loading={restorePreviewLoading || restoreSubmitting}
+            submitError={restoreError}
             onApplyAll={(resolution) => void applyRestoreResolutionToAll(resolution)}
             onChangeResolution={(itemId, resolution) =>
               void changeRestoreResolution(itemId, resolution)
@@ -2614,6 +2446,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         confirmLabel="削除"
         danger
         loading={deleteMutation.isPending}
+        error={appErrorMessage(deleteMutation.error)}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDialog(null)}
       />
@@ -2628,36 +2461,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         confirmLabel="完全削除"
         danger
         loading={purgeMutation.isPending}
+        error={appErrorMessage(purgeMutation.error)}
         onConfirm={() => purgeMutation.mutate()}
         onClose={() => setDialog(null)}
       />
-      <Modal
-        open={dialog === "externalShare"}
-        title={
-          createdShare?.share_url ? "公開リンクを作成しました" : "外部公開リンクを作成"
-        }
-        onClose={() => {
-          setDialog(null);
-          setCreatedShare(null);
-        }}
-      >
-        <ExternalShareDialog
-          items={selectedItems}
-          createdShare={createdShare}
-          loading={externalShareMutation.isPending}
-          regeneratingPassword={regenerateExternalSharePasswordMutation.isPending}
-          onRegeneratePassword={(id) => {
-            if (
-              window.confirm(
-                "現在のパスワードは無効になります。新しいパスワードを再発行しますか？",
-              )
-            ) {
-              regenerateExternalSharePasswordMutation.mutate(id);
-            }
-          }}
-          onSubmit={(input) => externalShareMutation.mutate(input)}
-        />
-      </Modal>
       <Modal
         open={dialog === "preview" || linkedPreview}
         title={previewItem?.name ?? "プレビュー"}
@@ -2678,18 +2485,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       >
         {(dialog === "preview" || linkedPreview) && previewItem ? (
           <>
-            {mode === "drive" && organizationId !== null && isFile(previewItem) ? (
-              <div className="preview-tags" role="group" aria-label="タグ">
-                <TagChips tags={previewItem.tags} onSelect={searchByTag} />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => openTagDialog([previewItem])}
-                >
-                  <Tags size={16} aria-hidden="true" />
-                  タグを編集
-                </Button>
-              </div>
+            {mode === "drive" && isFile(previewItem) ? (
+              <PreviewFileActions
+                item={previewItem}
+                actions={actions}
+                onSelectTag={searchByTag}
+              />
             ) : null}
             {previewItem.content_type?.startsWith("audio/") ? (
               <AudioFilePreview
@@ -2726,54 +2527,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           )
         ) : null}
       </Modal>
-      <Modal
-        open={dialog === "tags"}
-        title="タグを編集"
-        onClose={() => setDialog(null)}
-      >
-        {dialog === "tags" && organizationId !== null ? (
-          <TagAssignDialog
-            organizationId={organizationId}
-            items={tagItems}
-            onClose={() => setDialog(null)}
-          />
-        ) : null}
-      </Modal>
-      <Modal
-        open={dialog === "move"}
-        title="移動先を選択"
-        onClose={() => {
-          setDialog(null);
-          setMoveDialog(null);
-        }}
-      >
-        {moveDialog ? (
-          <MoveDestinationDialog
-            movingItems={moveDialog.items}
-            destinationId={moveDialog.destinationId}
-            destination={moveDestinationQuery.data ?? null}
-            candidates={(moveDestinationItemsQuery.data ?? []).filter(
-              (item) => item.item_type === "directory" && !item.deleted_at,
-            )}
-            loading={
-              moveDestinationItemsQuery.isLoading || moveDestinationQuery.isLoading
-            }
-            error={moveDestinationItemsQuery.error ?? moveDestinationQuery.error}
-            moving={moveMutation.isPending}
-            onRetry={() => {
-              void moveDestinationItemsQuery.refetch();
-              if (moveDialog.destinationId !== null)
-                void moveDestinationQuery.refetch();
-            }}
-            onDestinationChange={(destinationId) =>
-              setMoveDialog((current) => current && { ...current, destinationId })
-            }
-            onMove={(destinationId, destinationName) =>
-              moveItems(moveDialog.items, destinationId, destinationName)
-            }
-          />
-        ) : null}
-      </Modal>
+      <DriveItemActionDialogs actions={actions} />
     </section>
   );
   return driveContent;
@@ -3533,449 +3287,6 @@ function ItemActionMenu({
   );
 }
 
-function ExternalShareDialog({
-  items,
-  createdShare,
-  loading,
-  regeneratingPassword,
-  onRegeneratePassword,
-  onSubmit,
-}: {
-  items: DriveItem[];
-  createdShare: ExternalShare | null;
-  loading: boolean;
-  regeneratingPassword: boolean;
-  onRegeneratePassword: (id: number) => void;
-  onSubmit: (input: {
-    name: string;
-    driveItemIds: number[];
-    expiresAt: string | null;
-    allowDownload: boolean;
-    allowBulkDownload: boolean;
-    passwordProtected: boolean;
-    folderShareMode: "snapshot" | "dynamic";
-  }) => void;
-}) {
-  const [name, setName] = useState("");
-  const [expiresInDays, setExpiresInDays] = useState("7");
-  const [allowDownload, setAllowDownload] = useState(true);
-  const [allowBulkDownload, setAllowBulkDownload] = useState(true);
-  const [passwordProtected, setPasswordProtected] = useState(false);
-  const [followFolders, setFollowFolders] = useState(false);
-  const hasFolder = items.some((item) => item.item_type === "directory");
-  const effectiveName = name || defaultExternalShareName(items);
-
-  if (createdShare?.share_url) {
-    return (
-      <div className="external-share-result">
-        <input readOnly value={createdShare.share_url} aria-label="公開URL" />
-        {createdShare.generated_password ? (
-          <>
-            <label className="field">
-              <span>パスワード</span>
-              <input
-                readOnly
-                value={createdShare.generated_password}
-                aria-label="生成されたパスワード"
-              />
-            </label>
-            <p className="external-share-once-note">
-              このパスワードは再表示できません。安全な方法で共有してください。
-            </p>
-          </>
-        ) : null}
-        <div className="modal-actions">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              void navigator.clipboard?.writeText(createdShare.share_url ?? "")
-            }
-          >
-            <Copy size={16} aria-hidden="true" />
-            URLをコピー
-          </Button>
-          {createdShare.generated_password ? (
-            <>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() =>
-                  void navigator.clipboard?.writeText(
-                    createdShare.generated_password ?? "",
-                  )
-                }
-              >
-                <Copy size={16} aria-hidden="true" />
-                パスワードをコピー
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() =>
-                  void navigator.clipboard?.writeText(
-                    `公開URL: ${createdShare.share_url}\nパスワード: ${createdShare.generated_password}`,
-                  )
-                }
-              >
-                <Copy size={16} aria-hidden="true" />
-                まとめてコピー
-              </Button>
-            </>
-          ) : null}
-          <Button
-            type="button"
-            onClick={() =>
-              window.open(createdShare.share_url, "_blank", "noopener,noreferrer")
-            }
-          >
-            <ExternalLink size={16} aria-hidden="true" />
-            リンクを開く
-          </Button>
-          {createdShare.password_required ? (
-            <Button
-              type="button"
-              variant="secondary"
-              loading={regeneratingPassword}
-              onClick={() => onRegeneratePassword(createdShare.id)}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-              パスワードを再発行
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <form
-      className="form-stack external-share-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const expiresAt = expiresInDays
-          ? new Date(
-              Date.now() + Number(expiresInDays) * 24 * 60 * 60 * 1000,
-            ).toISOString()
-          : null;
-        onSubmit({
-          name: effectiveName.trim(),
-          driveItemIds: items.map((item) => item.id),
-          expiresAt,
-          allowDownload,
-          allowBulkDownload: allowDownload && allowBulkDownload,
-          passwordProtected,
-          folderShareMode: hasFolder && followFolders ? "dynamic" : "snapshot",
-        });
-      }}
-    >
-      <div className="external-share-targets">
-        <span>公開対象</span>
-        <ul>
-          {items.slice(0, 6).map((item) => (
-            <li key={item.id}>{displayName(item)}</li>
-          ))}
-        </ul>
-        <strong>合計 {items.length}件</strong>
-      </div>
-      <label className="field">
-        <span>公開名</span>
-        <input
-          value={effectiveName}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>有効期限</span>
-        <select
-          value={expiresInDays}
-          onChange={(event) => setExpiresInDays(event.target.value)}
-        >
-          <option value="1">1日間</option>
-          <option value="7">7日間</option>
-          <option value="30">30日間</option>
-          <option value="">無期限</option>
-        </select>
-      </label>
-      <fieldset className="check-stack">
-        <legend>ダウンロード</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={allowDownload}
-            onChange={(event) => setAllowDownload(event.target.checked)}
-          />
-          個別ダウンロードを許可
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={allowBulkDownload}
-            disabled={!allowDownload}
-            onChange={(event) => setAllowBulkDownload(event.target.checked)}
-          />
-          一括ダウンロードを許可
-        </label>
-      </fieldset>
-      <fieldset className="check-stack">
-        <legend>パスワード保護</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={passwordProtected}
-            onChange={(event) => setPasswordProtected(event.target.checked)}
-          />
-          パスワード保護を有効にする
-        </label>
-      </fieldset>
-      {hasFolder ? (
-        <fieldset className="check-stack">
-          <legend>フォルダ内の今後の変更を共有に反映する</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={followFolders}
-              onChange={(event) => setFollowFolders(event.target.checked)}
-            />
-            反映する
-          </label>
-          <p>
-            {followFolders
-              ? "今後追加されるファイルも公開対象になります。"
-              : "共有作成時点のファイルだけを公開します。"}
-          </p>
-        </fieldset>
-      ) : null}
-      <div className="modal-actions">
-        <Button
-          type="submit"
-          loading={loading}
-          disabled={!effectiveName.trim() || items.length === 0}
-        >
-          公開リンクを作成
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function defaultExternalShareName(items: DriveItem[]) {
-  if (items.length === 1) return displayName(items[0]);
-  return `${new Date().toLocaleDateString("ja-JP", { year: "numeric", month: "long" })} 共有データ`;
-}
-
-function MoveDestinationDialog({
-  movingItems,
-  destinationId,
-  destination,
-  candidates,
-  loading,
-  error,
-  moving,
-  onRetry,
-  onDestinationChange,
-  onMove,
-}: {
-  movingItems: DriveItem[];
-  destinationId: number | null;
-  destination: DriveItem | null;
-  candidates: DriveItem[];
-  loading: boolean;
-  error: unknown;
-  moving: boolean;
-  onRetry: () => void;
-  onDestinationChange: (id: number | null) => void;
-  onMove: (id: number | null, name: string) => void;
-}) {
-  const [filter, setFilter] = useState("");
-  const breadcrumbs = destination?.breadcrumbs ?? [{ id: null, name: "ドライブ" }];
-  const disabledReason = moveDestinationDisabledReason(
-    movingItems,
-    destinationId,
-    breadcrumbs,
-  );
-  const filteredCandidates = candidates.filter((candidate) =>
-    candidate.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
-  );
-  const parentCrumb = breadcrumbs.at(-2);
-  const destinationName = destination?.name ?? "ドライブ";
-
-  return (
-    <div className="move-dialog" data-no-drag>
-      <p className="move-dialog-summary">{movingItems.length}件の項目を移動</p>
-      <nav className="move-breadcrumbs" aria-label="移動先">
-        {breadcrumbs.map((crumb, index) => {
-          const current = index === breadcrumbs.length - 1;
-          return (
-            <span key={crumb.id ?? "root"}>
-              {index > 0 ? <span aria-hidden="true">/</span> : null}
-              <button
-                type="button"
-                data-no-drag
-                disabled={current}
-                aria-current={current ? "page" : undefined}
-                onClick={() => onDestinationChange(crumb.id)}
-              >
-                {crumb.name}
-              </button>
-            </span>
-          );
-        })}
-      </nav>
-      <div className="move-dialog-controls">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={destinationId === null}
-          onClick={() => onDestinationChange(parentCrumb?.id ?? null)}
-        >
-          <ChevronUp size={16} aria-hidden="true" />
-          一つ上へ
-        </Button>
-        <Button type="button" variant="ghost" onClick={() => onDestinationChange(null)}>
-          ドライブへ
-        </Button>
-      </div>
-      <label className="field">
-        <span>ディレクトリ名検索</span>
-        <input
-          data-no-drag
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder="移動先フォルダを絞り込み"
-        />
-      </label>
-      {error ? (
-        <ErrorState message={errorMessage(error)} onRetry={onRetry} />
-      ) : (
-        <ul className="move-candidate-list" aria-busy={loading}>
-          {loading ? <LoadingIndicator label="移動先を読み込んでいます" /> : null}
-          {!loading && filteredCandidates.length === 0 ? (
-            <p className="move-empty">直下に移動先候補のフォルダはありません。</p>
-          ) : null}
-          {filteredCandidates.map((candidate) => {
-            const reason = moveDestinationDisabledReason(movingItems, candidate.id, [
-              ...breadcrumbs,
-              { id: candidate.id, name: candidate.name },
-            ]);
-            return (
-              <li key={candidate.id}>
-                <button
-                  type="button"
-                  className="move-candidate"
-                  data-no-drag
-                  disabled={Boolean(reason)}
-                  title={reason ?? `${candidate.name}を開く`}
-                  onClick={() => onDestinationChange(candidate.id)}
-                >
-                  <FileTypeIcon item={candidate} />
-                  <span>{candidate.name}</span>
-                  {reason ? <small>{reason}</small> : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {disabledReason ? (
-        <p className="form-message form-message-warn">{disabledReason}</p>
-      ) : null}
-      <div className="modal-actions">
-        <Button
-          type="button"
-          loading={moving}
-          disabled={Boolean(disabledReason)}
-          onClick={() => onMove(destinationId, destinationName)}
-        >
-          ここに移動
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function NameForm({
-  value,
-  submitLabel,
-  loading,
-  message,
-  messageTone = "danger",
-  duplicateFiles = [],
-  onOpenDuplicateLocation,
-  onChange,
-  onSubmit,
-}: {
-  value: string;
-  submitLabel: string;
-  loading: boolean;
-  message?: string;
-  messageTone?: "info" | "warn" | "danger";
-  duplicateFiles?: DuplicateContentFile[];
-  onOpenDuplicateLocation?: (parentId: number | null) => void;
-  onChange: (value: string) => void;
-  onSubmit: (value: string) => void;
-}) {
-  const trimmed = value.trim();
-  return (
-    <form
-      className="form-stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (trimmed) onSubmit(trimmed);
-      }}
-    >
-      {message ? (
-        <p className={`form-message form-message-${messageTone}`}>{message}</p>
-      ) : null}
-      {duplicateFiles.length > 0 ? (
-        <div className="duplicate-files" aria-label="同じ内容の既存ファイル">
-          <ul>
-            {duplicateFiles.map((file) => (
-              <li key={file.id}>
-                <div>
-                  <strong>{file.name}</strong>
-                  <span>
-                    保存先: {file.deleted ? "ごみ箱" : (file.parent_name ?? "ドライブ")}
-                  </span>
-                  {file.owner_display_name ? (
-                    <span>アップロード者: {file.owner_display_name}</span>
-                  ) : null}
-                  {file.created_at ? (
-                    <span>作成日時: {formatDate(file.created_at)}</span>
-                  ) : null}
-                  <span>サイズ: {formatSize(file.file_size)}</span>
-                </div>
-                {!file.deleted && onOpenDuplicateLocation ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => onOpenDuplicateLocation(file.parent_id)}
-                  >
-                    保存先を開く
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      <label className="field">
-        <span>名前</span>
-        <input
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          autoFocus
-        />
-      </label>
-      <div className="modal-actions">
-        <Button type="submit" loading={loading} disabled={!trimmed}>
-          {submitLabel}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 function NameConflictBatchDialog({
   conflicts,
   loading,
@@ -4071,6 +3382,7 @@ function NameConflictBatchDialog({
 function RestorePreviewDialog({
   preview,
   loading,
+  submitError,
   onApplyAll,
   onChangeResolution,
   onCancel,
@@ -4078,6 +3390,7 @@ function RestorePreviewDialog({
 }: {
   preview: RestorePreviewResponse;
   loading: boolean;
+  submitError?: string;
   onApplyAll: (resolution: RestoreConflictResolution) => void;
   onChangeResolution: (itemId: number, resolution: RestoreConflictResolution) => void;
   onCancel: () => void;
@@ -4278,6 +3591,7 @@ function RestorePreviewDialog({
           </article>
         ))}
       </div>
+      <FormError message={submitError} />
       <div className="modal-actions">
         <Button type="button" variant="ghost" disabled={loading} onClick={onCancel}>
           キャンセル
@@ -4520,32 +3834,6 @@ function Preview({
   return <p>このファイルはプレビューできません。ダウンロードして確認してください。</p>;
 }
 
-function isFile(item: DriveItem) {
-  return item.item_type === "file";
-}
-
-function displayName(item: DriveItem) {
-  if (item.item_type === "directory" || !item.extension) return item.name;
-  return `${item.name}.${item.extension}`;
-}
-
-function formatDate(value?: string) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat("ja-JP", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(date);
-}
-
-function formatSize(value?: number | null) {
-  if (value === undefined || value === null) return "-";
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${(value / 1024 / 1024).toFixed(1)} MB`;
-}
-
 function uploadStatusText(task: UploadTask) {
   if (task.status === "queued") return "待機中";
   if (task.status === "processing")
@@ -4599,14 +3887,6 @@ function restoreResolutionLabel(resolution: RestoreConflictResolution) {
   if (resolution === "restore_to_root") return "ドライブのルートに復元";
   if (resolution === "skip") return "この項目をスキップ";
   return "自動リネームして復元";
-}
-
-function isNameConflict(error: unknown) {
-  return (
-    error instanceof ApiError &&
-    error.status === 409 &&
-    (error.code === "duplicate_name" || error.code === "name_conflict")
-  );
 }
 
 function suggestedUploadName(
@@ -4669,10 +3949,6 @@ function safeRelativePath(file: File) {
   );
 }
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "処理に失敗しました。";
-}
-
 function isUnauthorizedError(error: unknown) {
   if (error instanceof ApiError) return error.status === 401;
   return (
@@ -4729,33 +4005,6 @@ function isNoDragTarget(target: EventTarget | null) {
   const centralAction = target.closest(".drive-item-info-action");
   if (centralAction) return Boolean(interactive && interactive !== centralAction);
   return Boolean(interactive);
-}
-
-function moveDestinationDisabledReason(
-  movingItems: DriveItem[],
-  destinationId: number | null,
-  destinationBreadcrumbs: Breadcrumb[],
-) {
-  if (movingItems.some((item) => item.id === destinationId)) {
-    return "移動対象自身へは移動できません。";
-  }
-  if (movingItems.every((item) => (item.parent_id ?? null) === destinationId)) {
-    return "現在と同じ場所です。";
-  }
-
-  const movingDirectoryIds = new Set(
-    movingItems.filter((item) => item.item_type === "directory").map((item) => item.id),
-  );
-  if (
-    destinationId !== null &&
-    destinationBreadcrumbs.some(
-      (crumb) => crumb.id !== null && movingDirectoryIds.has(crumb.id),
-    )
-  ) {
-    return "フォルダーを自身の配下へは移動できません。";
-  }
-
-  return null;
 }
 
 async function filesFromDataTransfer(
