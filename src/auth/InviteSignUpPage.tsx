@@ -14,19 +14,26 @@ import { AuthContext } from "./AuthContext";
 import { isUnusableInvitation, type AuthFormProps } from "./authForm";
 import { AuthMethodForms } from "./AuthMethodForms";
 import type { AuthMethod } from "./AuthMethodPicker";
+import type { ReferralElement } from "./referral";
 import { useDiscordAvailability } from "./useDiscord";
 import { useInviteCode } from "./useInviteCode";
 
 /** 招待リンクから開く、新規登録の画面。招待コードは画面に出さず、手で入力する画面（/sign-up）とも共有しない。 */
 export function InviteSignUpPage() {
-  const code = useInviteCode();
+  const invite = useInviteCode();
   const status = useContext(AuthContext)?.status;
 
-  if (!code) return <ReopenLinkPage />;
+  if (!invite) return <ReopenLinkPage />;
+  if (invite === "broken") return <UnusableInvitationPage reason="" />;
   if (status === "checking") return <LoadingIndicator label="招待を確認しています" />;
   // 別の招待リンクに替わったら、前の招待の入力やエラーを引き継がない。
   return (
-    <InvitationGate key={code} code={code} signedIn={status === "authenticated"} />
+    <InvitationGate
+      key={invite.code}
+      code={invite.code}
+      referralRoute={invite.route}
+      signedIn={status === "authenticated"}
+    />
   );
 }
 
@@ -53,7 +60,15 @@ const confirmationPathOf = (code: string, { kind }: OrganizationInvitation) =>
     : `/organization-invitations/${encodeURIComponent(code)}`;
 
 /** 招待を使えると確かめてから、登録フォームを出す。 */
-function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean }) {
+function InvitationGate({
+  code,
+  referralRoute,
+  signedIn,
+}: {
+  code: string;
+  referralRoute?: ReferralElement[];
+  signedIn: boolean;
+}) {
   const invitation = useQuery({
     queryKey: ["invite-sign-up", code, signedIn],
     queryFn: async ({ signal }) => {
@@ -111,6 +126,7 @@ function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean })
   return (
     <InviteSignUpForms
       code={code}
+      referralRoute={referralRoute}
       invitation={invitation.data.found}
       onInvitationError={(error) => {
         if (!isUnusableInvitation(error)) return false;
@@ -123,10 +139,12 @@ function InvitationGate({ code, signedIn }: { code: string; signedIn: boolean })
 
 function InviteSignUpForms({
   code,
+  referralRoute,
   invitation,
   onInvitationError,
 }: {
   code: string;
+  referralRoute?: ReferralElement[];
   invitation: OrganizationInvitation;
   onInvitationError: AuthFormProps["onInvitationError"];
 }) {
@@ -136,12 +154,22 @@ function InviteSignUpForms({
   const registrationMethod = selfService
     ? (invitation.registration_method ?? "any")
     : "email";
-  const allowed: AuthMethod[] =
+  const accepted: AuthMethod[] =
     registrationMethod === "any" ? ["email", "discord"] : [registrationMethod];
+  // 紹介リンクからは Discord だけで登録する。元の招待が Discord を認めていなくても、認めていることにはしない。
+  const allowed = accepted.filter((method) => method === "discord" || !referralRoute);
   const methods = allowed.filter((method) => method === "email" || discordAvailable);
 
   if (allowed.includes("discord") && discordAvailable === undefined)
     return <LoadingIndicator label="招待を確認しています" />;
+  if (allowed.length === 0) {
+    return (
+      <UnusableInvitationPage
+        reason="このリンクからは新規登録できません。"
+        returnTo={confirmationPathOf(code, invitation)}
+      />
+    );
+  }
 
   return (
     <main className="auth-page">
@@ -154,6 +182,7 @@ function InviteSignUpForms({
               mode="register"
               methods={methods}
               resolveInviteCode={() => code}
+              referralRoute={referralRoute}
               onInvitationError={onInvitationError}
               sentNotice={
                 selfService

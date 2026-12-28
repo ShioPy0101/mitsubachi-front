@@ -13,6 +13,14 @@ import { LoginPage } from "./LoginPage";
 
 const CODE = "secret+code";
 const LINK = `/sign-up/invite?${new URLSearchParams({ invite: CODE })}`;
+const ROUTE = [{ id: "a".repeat(16), source: "lp_copy", ts: 1798416000 }];
+const encodeRef = (value: object) =>
+  btoa(JSON.stringify(value))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+const REF = encodeRef({ v: 1, i: CODE, r: ROUTE, m: "discord" });
+const REFERRAL_LINK = `/sign-up/invite#ref=${REF}`;
 const DISCORD_ONLY = "Discordアカウントだけで登録できます。";
 
 type Reply = { status?: number; body: unknown };
@@ -122,6 +130,8 @@ function expectNoTrace() {
   ]);
   expect(places).not.toContain(CODE);
   expect(places).not.toContain(encodeURIComponent(CODE));
+  expect(places).not.toContain(REF);
+  expect(places).not.toContain(ROUTE[0].id);
 }
 
 it("Discord のみのリンクでは、余分な案内なしで Discord のボタンを出す", async () => {
@@ -150,6 +160,70 @@ it.each([
   expect(screen.queryByRole("button", { name: /Discord/ })).toBeNull();
   expect(container).not.toHaveTextContent(/招待コード|ドライブ/);
   expect(container).not.toHaveTextContent(CODE);
+});
+
+it("紹介リンクでは、両方を選べる招待でも Discord だけを出し、経路を送って、離れたら残さない", async () => {
+  replies["/api/v1/auth/discord"].body = {
+    enabled: true,
+    authorization_url: "#authorize",
+  };
+  const { container } = open(REFERRAL_LINK);
+  const button = await screen.findByRole("button", { name: "Discordで登録" });
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(container).not.toHaveTextContent(/紹介|経路/);
+  expect(window.location.href).toMatch(/\/sign-up\/invite$/);
+
+  await user.click(button);
+  await waitFor(() => expect(window.location.hash).toBe("#authorize"));
+  expect(sent.at(-1)).toEqual({
+    path: "/api/v1/auth/discord",
+    body: { invite_code: CODE, referral_route: ROUTE },
+  });
+  act(() => void window.dispatchEvent(new Event("pagehide")));
+  await waitFor(expectNoTrace);
+});
+
+it.each([
+  ["メールアドレスのみの招待", { registration_method: "email" }],
+  ["個別の招待", { kind: "membership" }],
+])(
+  "%sの紹介リンクでは、認められていない Discord での登録を出さない",
+  async (_label, extra) => {
+    replies[INVITATION] = invitation(extra);
+    open(REFERRAL_LINK);
+    expect(
+      await screen.findByText("このリンクからは新規登録できません。"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("link", { name: "登録済みの方はログイン" })).toBeVisible();
+  },
+);
+
+it("使えなくなった招待の紹介リンクでは、元の招待と同じ理由を示す", async () => {
+  replies[CHECK] = refusal("invitation_exhausted");
+  open(REFERRAL_LINK);
+  expect(
+    await screen.findByText("このリンクは利用可能回数の上限に達しました。"),
+  ).toBeVisible();
+});
+
+it.each([
+  ["読み取れない", "broken"],
+  ["未知のバージョンの", encodeRef({ v: 2, i: CODE, r: ROUTE, m: "discord" })],
+])("%s紹介リンクでは、通信せずに利用できないと示す", async (_label, ref) => {
+  open(`/sign-up/invite?invite=${encodeURIComponent(CODE)}#ref=${ref}`);
+  expect(
+    await screen.findByRole("heading", { name: "この招待リンクは利用できません" }),
+  ).toBeVisible();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("同じ招待を従来のリンクで開き直すと、登録方法を選べる", async () => {
+  open(REFERRAL_LINK);
+  await screen.findByRole("button", { name: "Discordで登録" });
+  await act(() => router.navigate(LINK));
+  expect(await screen.findByRole("radio", { name: "メールアドレス" })).toBeChecked();
 });
 
 it("両方のリンクではメールアドレスを初めに選び、Discord を選んだら再描画でも戻さない", async () => {

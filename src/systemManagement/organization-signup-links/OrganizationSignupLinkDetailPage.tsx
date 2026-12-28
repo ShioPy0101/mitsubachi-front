@@ -27,6 +27,7 @@ import {
   signupLinkStatuses,
   type SignupLink,
 } from "./api";
+import { ReferralRouteDetails } from "./ReferralRouteDetails";
 import { RemainingUsesFields, remainingUsesInput } from "./RemainingUsesFields";
 
 export function OrganizationSignupLinkDetailPage() {
@@ -205,6 +206,9 @@ function CreatedOrganizations({ id }: { id: number }) {
   return (
     <section className="settings-section" aria-labelledby="signup-link-organizations">
       <h3 id="signup-link-organizations">このリンクから作成された組織</h3>
+      <p>
+        登録経路の識別子と日時は利用者のブラウザから届いた値で、正しいとは限りません。同じ識別子は同じ紹介リンクから伝わったことを示しますが、誰がコピーしたかは特定できません。
+      </p>
       <PaginatedState query={query}>
         {({ data }) => (
           <div
@@ -221,6 +225,7 @@ function CreatedOrganizations({ id }: { id: number }) {
                   </th>
                   <th scope="col">登録者</th>
                   <th scope="col">メールアドレス・X</th>
+                  <th scope="col">登録経路</th>
                   <th scope="col">作成日時</th>
                 </tr>
               </thead>
@@ -237,6 +242,9 @@ function CreatedOrganizations({ id }: { id: number }) {
                     </td>
                     <td>{organization.registrant.display_name}</td>
                     <td>{contactLabel(organization.registrant)}</td>
+                    <td>
+                      <ReferralRouteDetails route={organization.referral_route} />
+                    </td>
                     <td>{formatDateTime(organization.created_at)}</td>
                   </tr>
                 ))}

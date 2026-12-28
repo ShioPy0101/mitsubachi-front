@@ -13,6 +13,7 @@ export function DiscordAuthForm({
   id,
   mode,
   resolveInviteCode,
+  referralRoute,
   onInvitationError,
 }: AuthFormProps) {
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export function DiscordAuthForm({
         event.preventDefault();
         setError(null);
         const inviteCode = resolveInviteCode();
-        if (inviteCode !== null) start.mutate(inviteCode);
+        if (inviteCode !== null) start.mutate({ inviteCode, referralRoute });
       }}
     >
       <DiscordButton
