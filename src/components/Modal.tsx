@@ -36,21 +36,21 @@ export function Modal({ open, title, className = "", children, onClose }: ModalP
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    // 重ねて開いたモーダルの片方だけを閉じたときは、背景のスクロールを止めたままにする。
+    const releaseScroll = () => {
+      const others = Array.from(document.querySelectorAll("dialog[open]")).some(
+        (openDialog) => openDialog !== dialog,
+      );
+      if (!others) document.body.classList.remove("modal-open");
+    };
     const handleClose = () => {
-      document.body.classList.remove("modal-open");
+      releaseScroll();
       triggerRef.current?.focus();
     };
     dialog.addEventListener("close", handleClose);
     return () => {
       dialog.removeEventListener("close", handleClose);
-      if (
-        dialog.open &&
-        !Array.from(document.querySelectorAll("dialog[open]")).some(
-          (openDialog) => openDialog !== dialog,
-        )
-      ) {
-        document.body.classList.remove("modal-open");
-      }
+      if (dialog.open) releaseScroll();
     };
   }, []);
 
