@@ -7,10 +7,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronDown,
-  ChevronUp,
-  Copy,
   Download,
-  ExternalLink,
   FilePlus,
   FolderPlus,
   LayoutGrid,
@@ -76,7 +73,6 @@ import { ErrorState } from "../components/ErrorState";
 import { ErrorReportPanel } from "../components/ErrorReportPanel";
 import { FileTypeIcon } from "../components/FileTypeIcon";
 import { IconButton } from "../components/IconButton";
-import { LoadingIndicator } from "../components/LoadingIndicator";
 import { MediaThumbnail } from "../components/MediaThumbnail";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastProvider";
@@ -133,6 +129,17 @@ import {
   type RestorePreviewResponse,
 } from "./api";
 import { AudioFilePreview } from "./AudioFilePreview";
+import {
+  displayName,
+  errorMessage,
+  formatDate,
+  formatSize,
+  isFile,
+  isNameConflict,
+} from "./driveItemFormat";
+import { ExternalShareDialog } from "./ExternalShareDialog";
+import { MoveDestinationDialog } from "./MoveDestinationDialog";
+import { NameForm } from "./NameForm";
 import { TranscriptSearchResults } from "./TranscriptSearchResults";
 import { useTranscriptSearch } from "./transcriptSearch";
 import { UPLOAD_PARALLEL_LIMIT, runWithConcurrency } from "./runWithConcurrency";
@@ -3547,449 +3554,6 @@ function ItemActionMenu({
   );
 }
 
-function ExternalShareDialog({
-  items,
-  createdShare,
-  loading,
-  regeneratingPassword,
-  onRegeneratePassword,
-  onSubmit,
-}: {
-  items: DriveItem[];
-  createdShare: ExternalShare | null;
-  loading: boolean;
-  regeneratingPassword: boolean;
-  onRegeneratePassword: (id: number) => void;
-  onSubmit: (input: {
-    name: string;
-    driveItemIds: number[];
-    expiresAt: string | null;
-    allowDownload: boolean;
-    allowBulkDownload: boolean;
-    passwordProtected: boolean;
-    folderShareMode: "snapshot" | "dynamic";
-  }) => void;
-}) {
-  const [name, setName] = useState("");
-  const [expiresInDays, setExpiresInDays] = useState("7");
-  const [allowDownload, setAllowDownload] = useState(true);
-  const [allowBulkDownload, setAllowBulkDownload] = useState(true);
-  const [passwordProtected, setPasswordProtected] = useState(false);
-  const [followFolders, setFollowFolders] = useState(false);
-  const hasFolder = items.some((item) => item.item_type === "directory");
-  const effectiveName = name || defaultExternalShareName(items);
-
-  if (createdShare?.share_url) {
-    return (
-      <div className="external-share-result">
-        <input readOnly value={createdShare.share_url} aria-label="公開URL" />
-        {createdShare.generated_password ? (
-          <>
-            <label className="field">
-              <span>パスワード</span>
-              <input
-                readOnly
-                value={createdShare.generated_password}
-                aria-label="生成されたパスワード"
-              />
-            </label>
-            <p className="external-share-once-note">
-              このパスワードは再表示できません。安全な方法で共有してください。
-            </p>
-          </>
-        ) : null}
-        <div className="modal-actions">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              void navigator.clipboard?.writeText(createdShare.share_url ?? "")
-            }
-          >
-            <Copy size={16} aria-hidden="true" />
-            URLをコピー
-          </Button>
-          {createdShare.generated_password ? (
-            <>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() =>
-                  void navigator.clipboard?.writeText(
-                    createdShare.generated_password ?? "",
-                  )
-                }
-              >
-                <Copy size={16} aria-hidden="true" />
-                パスワードをコピー
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() =>
-                  void navigator.clipboard?.writeText(
-                    `公開URL: ${createdShare.share_url}\nパスワード: ${createdShare.generated_password}`,
-                  )
-                }
-              >
-                <Copy size={16} aria-hidden="true" />
-                まとめてコピー
-              </Button>
-            </>
-          ) : null}
-          <Button
-            type="button"
-            onClick={() =>
-              window.open(createdShare.share_url, "_blank", "noopener,noreferrer")
-            }
-          >
-            <ExternalLink size={16} aria-hidden="true" />
-            リンクを開く
-          </Button>
-          {createdShare.password_required ? (
-            <Button
-              type="button"
-              variant="secondary"
-              loading={regeneratingPassword}
-              onClick={() => onRegeneratePassword(createdShare.id)}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-              パスワードを再発行
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <form
-      className="form-stack external-share-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const expiresAt = expiresInDays
-          ? new Date(
-              Date.now() + Number(expiresInDays) * 24 * 60 * 60 * 1000,
-            ).toISOString()
-          : null;
-        onSubmit({
-          name: effectiveName.trim(),
-          driveItemIds: items.map((item) => item.id),
-          expiresAt,
-          allowDownload,
-          allowBulkDownload: allowDownload && allowBulkDownload,
-          passwordProtected,
-          folderShareMode: hasFolder && followFolders ? "dynamic" : "snapshot",
-        });
-      }}
-    >
-      <div className="external-share-targets">
-        <span>公開対象</span>
-        <ul>
-          {items.slice(0, 6).map((item) => (
-            <li key={item.id}>{displayName(item)}</li>
-          ))}
-        </ul>
-        <strong>合計 {items.length}件</strong>
-      </div>
-      <label className="field">
-        <span>公開名</span>
-        <input
-          value={effectiveName}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>有効期限</span>
-        <select
-          value={expiresInDays}
-          onChange={(event) => setExpiresInDays(event.target.value)}
-        >
-          <option value="1">1日間</option>
-          <option value="7">7日間</option>
-          <option value="30">30日間</option>
-          <option value="">無期限</option>
-        </select>
-      </label>
-      <fieldset className="check-stack">
-        <legend>ダウンロード</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={allowDownload}
-            onChange={(event) => setAllowDownload(event.target.checked)}
-          />
-          個別ダウンロードを許可
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={allowBulkDownload}
-            disabled={!allowDownload}
-            onChange={(event) => setAllowBulkDownload(event.target.checked)}
-          />
-          一括ダウンロードを許可
-        </label>
-      </fieldset>
-      <fieldset className="check-stack">
-        <legend>パスワード保護</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={passwordProtected}
-            onChange={(event) => setPasswordProtected(event.target.checked)}
-          />
-          パスワード保護を有効にする
-        </label>
-      </fieldset>
-      {hasFolder ? (
-        <fieldset className="check-stack">
-          <legend>フォルダ内の今後の変更を共有に反映する</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={followFolders}
-              onChange={(event) => setFollowFolders(event.target.checked)}
-            />
-            反映する
-          </label>
-          <p>
-            {followFolders
-              ? "今後追加されるファイルも公開対象になります。"
-              : "共有作成時点のファイルだけを公開します。"}
-          </p>
-        </fieldset>
-      ) : null}
-      <div className="modal-actions">
-        <Button
-          type="submit"
-          loading={loading}
-          disabled={!effectiveName.trim() || items.length === 0}
-        >
-          公開リンクを作成
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function defaultExternalShareName(items: DriveItem[]) {
-  if (items.length === 1) return displayName(items[0]);
-  return `${new Date().toLocaleDateString("ja-JP", { year: "numeric", month: "long" })} 共有データ`;
-}
-
-function MoveDestinationDialog({
-  movingItems,
-  destinationId,
-  destination,
-  candidates,
-  loading,
-  error,
-  moving,
-  onRetry,
-  onDestinationChange,
-  onMove,
-}: {
-  movingItems: DriveItem[];
-  destinationId: number | null;
-  destination: DriveItem | null;
-  candidates: DriveItem[];
-  loading: boolean;
-  error: unknown;
-  moving: boolean;
-  onRetry: () => void;
-  onDestinationChange: (id: number | null) => void;
-  onMove: (id: number | null, name: string) => void;
-}) {
-  const [filter, setFilter] = useState("");
-  const breadcrumbs = destination?.breadcrumbs ?? [{ id: null, name: "ドライブ" }];
-  const disabledReason = moveDestinationDisabledReason(
-    movingItems,
-    destinationId,
-    breadcrumbs,
-  );
-  const filteredCandidates = candidates.filter((candidate) =>
-    candidate.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
-  );
-  const parentCrumb = breadcrumbs.at(-2);
-  const destinationName = destination?.name ?? "ドライブ";
-
-  return (
-    <div className="move-dialog" data-no-drag>
-      <p className="move-dialog-summary">{movingItems.length}件の項目を移動</p>
-      <nav className="move-breadcrumbs" aria-label="移動先">
-        {breadcrumbs.map((crumb, index) => {
-          const current = index === breadcrumbs.length - 1;
-          return (
-            <span key={crumb.id ?? "root"}>
-              {index > 0 ? <span aria-hidden="true">/</span> : null}
-              <button
-                type="button"
-                data-no-drag
-                disabled={current}
-                aria-current={current ? "page" : undefined}
-                onClick={() => onDestinationChange(crumb.id)}
-              >
-                {crumb.name}
-              </button>
-            </span>
-          );
-        })}
-      </nav>
-      <div className="move-dialog-controls">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={destinationId === null}
-          onClick={() => onDestinationChange(parentCrumb?.id ?? null)}
-        >
-          <ChevronUp size={16} aria-hidden="true" />
-          一つ上へ
-        </Button>
-        <Button type="button" variant="ghost" onClick={() => onDestinationChange(null)}>
-          ドライブへ
-        </Button>
-      </div>
-      <label className="field">
-        <span>ディレクトリ名検索</span>
-        <input
-          data-no-drag
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder="移動先フォルダを絞り込み"
-        />
-      </label>
-      {error ? (
-        <ErrorState message={errorMessage(error)} onRetry={onRetry} />
-      ) : (
-        <ul className="move-candidate-list" aria-busy={loading}>
-          {loading ? <LoadingIndicator label="移動先を読み込んでいます" /> : null}
-          {!loading && filteredCandidates.length === 0 ? (
-            <p className="move-empty">直下に移動先候補のフォルダはありません。</p>
-          ) : null}
-          {filteredCandidates.map((candidate) => {
-            const reason = moveDestinationDisabledReason(movingItems, candidate.id, [
-              ...breadcrumbs,
-              { id: candidate.id, name: candidate.name },
-            ]);
-            return (
-              <li key={candidate.id}>
-                <button
-                  type="button"
-                  className="move-candidate"
-                  data-no-drag
-                  disabled={Boolean(reason)}
-                  title={reason ?? `${candidate.name}を開く`}
-                  onClick={() => onDestinationChange(candidate.id)}
-                >
-                  <FileTypeIcon item={candidate} />
-                  <span>{candidate.name}</span>
-                  {reason ? <small>{reason}</small> : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {disabledReason ? (
-        <p className="form-message form-message-warn">{disabledReason}</p>
-      ) : null}
-      <div className="modal-actions">
-        <Button
-          type="button"
-          loading={moving}
-          disabled={Boolean(disabledReason)}
-          onClick={() => onMove(destinationId, destinationName)}
-        >
-          ここに移動
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function NameForm({
-  value,
-  submitLabel,
-  loading,
-  message,
-  messageTone = "danger",
-  duplicateFiles = [],
-  onOpenDuplicateLocation,
-  onChange,
-  onSubmit,
-}: {
-  value: string;
-  submitLabel: string;
-  loading: boolean;
-  message?: string;
-  messageTone?: "info" | "warn" | "danger";
-  duplicateFiles?: DuplicateContentFile[];
-  onOpenDuplicateLocation?: (parentId: number | null) => void;
-  onChange: (value: string) => void;
-  onSubmit: (value: string) => void;
-}) {
-  const trimmed = value.trim();
-  return (
-    <form
-      className="form-stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (trimmed) onSubmit(trimmed);
-      }}
-    >
-      {message ? (
-        <p className={`form-message form-message-${messageTone}`}>{message}</p>
-      ) : null}
-      {duplicateFiles.length > 0 ? (
-        <div className="duplicate-files" aria-label="同じ内容の既存ファイル">
-          <ul>
-            {duplicateFiles.map((file) => (
-              <li key={file.id}>
-                <div>
-                  <strong>{file.name}</strong>
-                  <span>
-                    保存先: {file.deleted ? "ごみ箱" : (file.parent_name ?? "ドライブ")}
-                  </span>
-                  {file.owner_display_name ? (
-                    <span>アップロード者: {file.owner_display_name}</span>
-                  ) : null}
-                  {file.created_at ? (
-                    <span>作成日時: {formatDate(file.created_at)}</span>
-                  ) : null}
-                  <span>サイズ: {formatSize(file.file_size)}</span>
-                </div>
-                {!file.deleted && onOpenDuplicateLocation ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => onOpenDuplicateLocation(file.parent_id)}
-                  >
-                    保存先を開く
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      <label className="field">
-        <span>名前</span>
-        <input
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          autoFocus
-        />
-      </label>
-      <div className="modal-actions">
-        <Button type="submit" loading={loading} disabled={!trimmed}>
-          {submitLabel}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 function NameConflictBatchDialog({
   conflicts,
   loading,
@@ -4534,32 +4098,6 @@ function Preview({
   return <p>このファイルはプレビューできません。ダウンロードして確認してください。</p>;
 }
 
-function isFile(item: DriveItem) {
-  return item.item_type === "file";
-}
-
-function displayName(item: DriveItem) {
-  if (item.item_type === "directory" || !item.extension) return item.name;
-  return `${item.name}.${item.extension}`;
-}
-
-function formatDate(value?: string) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat("ja-JP", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(date);
-}
-
-function formatSize(value?: number | null) {
-  if (value === undefined || value === null) return "-";
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${(value / 1024 / 1024).toFixed(1)} MB`;
-}
-
 function uploadStatusText(task: UploadTask) {
   if (task.status === "queued") return "待機中";
   if (task.status === "processing")
@@ -4613,14 +4151,6 @@ function restoreResolutionLabel(resolution: RestoreConflictResolution) {
   if (resolution === "restore_to_root") return "ドライブのルートに復元";
   if (resolution === "skip") return "この項目をスキップ";
   return "自動リネームして復元";
-}
-
-function isNameConflict(error: unknown) {
-  return (
-    error instanceof ApiError &&
-    error.status === 409 &&
-    (error.code === "duplicate_name" || error.code === "name_conflict")
-  );
 }
 
 function suggestedUploadName(
@@ -4683,10 +4213,6 @@ function safeRelativePath(file: File) {
   );
 }
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "処理に失敗しました。";
-}
-
 function isUnauthorizedError(error: unknown) {
   if (error instanceof ApiError) return error.status === 401;
   return (
@@ -4743,33 +4269,6 @@ function isNoDragTarget(target: EventTarget | null) {
   const centralAction = target.closest(".drive-item-info-action");
   if (centralAction) return Boolean(interactive && interactive !== centralAction);
   return Boolean(interactive);
-}
-
-function moveDestinationDisabledReason(
-  movingItems: DriveItem[],
-  destinationId: number | null,
-  destinationBreadcrumbs: Breadcrumb[],
-) {
-  if (movingItems.some((item) => item.id === destinationId)) {
-    return "移動対象自身へは移動できません。";
-  }
-  if (movingItems.every((item) => (item.parent_id ?? null) === destinationId)) {
-    return "現在と同じ場所です。";
-  }
-
-  const movingDirectoryIds = new Set(
-    movingItems.filter((item) => item.item_type === "directory").map((item) => item.id),
-  );
-  if (
-    destinationId !== null &&
-    destinationBreadcrumbs.some(
-      (crumb) => crumb.id !== null && movingDirectoryIds.has(crumb.id),
-    )
-  ) {
-    return "フォルダーを自身の配下へは移動できません。";
-  }
-
-  return null;
 }
 
 async function filesFromDataTransfer(
