@@ -1,5 +1,6 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Music } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import { errorMessage } from "../../api/errors";
 import { useAuth } from "../../auth/useAuth";
@@ -7,8 +8,14 @@ import { Button } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingIndicator } from "../../components/LoadingIndicator";
 import { Modal } from "../../components/Modal";
+import { useToast } from "../../components/ToastProvider";
 import { driveKeys, fetchDriveItem } from "../../drive/api";
 import { AudioFilePreview } from "../../drive/AudioFilePreview";
+import { DriveItemActionDialogs } from "../../drive/DriveItemActionDialogs";
+import { PreviewFileActions } from "../../drive/PreviewFileActions";
+import { useDriveItemActions } from "../../drive/useDriveItemActions";
+import { normalizeAppError } from "../../errors/appError";
+import { tagSearchParams } from "../../tags/api";
 import { isAudioItem } from "../audioJobs";
 import {
   audioSubmissionKeys,
@@ -135,6 +142,27 @@ export function MaterialPreview({
   onClose: () => void;
 }) {
   const { user } = useAuth();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const actions = useDriveItemActions({
+    organizationId,
+    reportError: (error, operation, safeDetails) => {
+      const appError = normalizeAppError(error, {
+        operation,
+        page: "素材整理AI",
+        safeDetails,
+      });
+      toast.show({ tone: appError.level, message: appError.message });
+      if (appError.status === 401) void navigate("/sign-in");
+      return appError;
+    },
+    // 履歴の素材一覧にもファイル名が出る。
+    onChanged: () =>
+      client.invalidateQueries({
+        queryKey: audioSubmissionKeys.all(organizationId, user?.id),
+      }),
+  });
   const item = useQuery({
     queryKey: driveKeys.detail(organizationId, material?.id ?? 0),
     queryFn: () => fetchDriveItem(organizationId, material!.id),
@@ -142,27 +170,43 @@ export function MaterialPreview({
     retry: false,
   });
   return (
-    <Modal
-      open={material !== null}
-      title={item.data?.name ?? material?.name ?? "プレビュー"}
-      className="audio-file-preview-modal"
-      onClose={onClose}
-    >
-      {material === null ? null : item.isError ? (
-        // 一覧を開いた後に、削除や移動をされることがある。
-        <p role="alert">この素材を開けません。削除または移動された可能性があります。</p>
-      ) : item.data ? (
-        <AudioFilePreview
-          key={item.data.id}
-          organizationId={organizationId}
-          actor={user?.id}
-          item={item.data}
-          showAnalysis={isAudioItem(item.data)}
-          readOnly={readOnly}
-        />
-      ) : (
-        <LoadingIndicator label="素材を読み込んでいます" />
-      )}
-    </Modal>
+    <>
+      <Modal
+        open={material !== null}
+        title={item.data?.name ?? material?.name ?? "プレビュー"}
+        className="audio-file-preview-modal"
+        onClose={onClose}
+      >
+        {material === null ? null : item.isError ? (
+          // 一覧を開いた後に、削除や移動をされることがある。
+          <p role="alert">
+            この素材を開けません。削除または移動された可能性があります。
+          </p>
+        ) : item.data ? (
+          <>
+            <PreviewFileActions
+              item={item.data}
+              actions={actions}
+              onSelectTag={(tag) =>
+                void navigate(
+                  `/organizations/${organizationId}/drive?${tagSearchParams(tag)}`,
+                )
+              }
+            />
+            <AudioFilePreview
+              key={item.data.id}
+              organizationId={organizationId}
+              actor={user?.id}
+              item={item.data}
+              showAnalysis={isAudioItem(item.data)}
+              readOnly={readOnly}
+            />
+          </>
+        ) : (
+          <LoadingIndicator label="素材を読み込んでいます" />
+        )}
+      </Modal>
+      <DriveItemActionDialogs actions={actions} />
+    </>
   );
 }

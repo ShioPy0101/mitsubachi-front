@@ -82,90 +82,95 @@ export function SubmissionHistory({
   const titleId = useId();
   const submissions = query.data?.pages.flatMap(({ data }) => data) ?? [];
   return (
-    <section className="batch-history" aria-labelledby={titleId}>
-      <h2 id={titleId}>履歴</h2>
-      {query.isPending ? (
-        <LoadingIndicator label="履歴を読み込んでいます" />
-      ) : query.isError && !query.data ? (
-        <ErrorState
-          message={errorMessage(query.error)}
-          onRetry={() => void query.refetch()}
-        />
-      ) : submissions.length === 0 ? (
-        <p>まだ一括処理を行っていません。</p>
-      ) : (
-        <ul>
-          {submissions.map((submission, index) => {
-            const ref = submissionRef(submission);
-            const open = toggled[ref] ?? index === 0;
-            return (
-              <li key={ref}>
-                <Disclosure
-                  open={open}
-                  onToggle={() => setToggled((before) => ({ ...before, [ref]: !open }))}
-                >
-                  <span className="batch-history-summary">
-                    <span
-                      className="upload-progress-status"
-                      data-tone={
-                        submissionActive(submission)
-                          ? "running"
-                          : submission.state === "completed"
-                            ? "done"
-                            : submission.state === "interrupted"
-                              ? "attention"
-                              : "failed"
-                      }
-                    >
-                      {stateLabels[submission.state]}
-                    </span>
-                    <span>{formatDateTime(submission.started_at)}</span>
-                    {submission.started_by && (
-                      <span className="batch-started-by">
-                        {submission.started_by.name}
+    <>
+      <section className="batch-history" aria-labelledby={titleId}>
+        <h2 id={titleId}>履歴</h2>
+        {query.isPending ? (
+          <LoadingIndicator label="履歴を読み込んでいます" />
+        ) : query.isError && !query.data ? (
+          <ErrorState
+            message={errorMessage(query.error)}
+            onRetry={() => void query.refetch()}
+          />
+        ) : submissions.length === 0 ? (
+          <p>まだ一括処理を行っていません。</p>
+        ) : (
+          <ul>
+            {submissions.map((submission, index) => {
+              const ref = submissionRef(submission);
+              const open = toggled[ref] ?? index === 0;
+              return (
+                <li key={ref}>
+                  <Disclosure
+                    open={open}
+                    onToggle={() =>
+                      setToggled((before) => ({ ...before, [ref]: !open }))
+                    }
+                  >
+                    <span className="batch-history-summary">
+                      <span
+                        className="upload-progress-status"
+                        data-tone={
+                          submissionActive(submission)
+                            ? "running"
+                            : submission.state === "completed"
+                              ? "done"
+                              : submission.state === "interrupted"
+                                ? "attention"
+                                : "failed"
+                        }
+                      >
+                        {stateLabels[submission.state]}
                       </span>
-                    )}
-                    <span className="batch-source-state">
-                      {submission.completed_count} / {submission.source_count} 件完了
-                      {submission.failed_count > 0 &&
-                        `・失敗 ${submission.failed_count} 件`}
-                      {/* 処理中は件数がまだ増えるので、終わってから出す。 */}
-                      {!submissionActive(submission) &&
-                        submission.material_count !== undefined &&
-                        `・素材 ${submission.material_count} 件`}
+                      <span>{formatDateTime(submission.started_at)}</span>
+                      {submission.started_by && (
+                        <span className="batch-started-by">
+                          {submission.started_by.name}
+                        </span>
+                      )}
+                      <span className="batch-source-state">
+                        {submission.completed_count} / {submission.source_count} 件完了
+                        {submission.failed_count > 0 &&
+                          `・失敗 ${submission.failed_count} 件`}
+                        {/* 処理中は件数がまだ増えるので、終わってから出す。 */}
+                        {!submissionActive(submission) &&
+                          submission.material_count !== undefined &&
+                          `・素材 ${submission.material_count} 件`}
+                      </span>
                     </span>
-                  </span>
-                </Disclosure>
-                {open && (
-                  <SubmissionDetail
-                    onOpenMaterial={setPreview}
-                    organizationId={organizationId}
-                    submissionRef={ref}
-                    controller={controller}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {query.hasNextPage && (
-        <Button
-          type="button"
-          variant="secondary"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          さらに表示
-        </Button>
-      )}
+                  </Disclosure>
+                  {open && (
+                    <SubmissionDetail
+                      onOpenMaterial={setPreview}
+                      organizationId={organizationId}
+                      submissionRef={ref}
+                      controller={controller}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {query.hasNextPage && (
+          <Button
+            type="button"
+            variant="secondary"
+            loading={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
+          >
+            さらに表示
+          </Button>
+        )}
+      </section>
+      {/* 履歴の一覧のスタイルを、プレビューと操作のダイアログの中の一覧に当てない。 */}
       <MaterialPreview
         organizationId={organizationId}
         material={preview}
         readOnly={!controller}
         onClose={() => setPreview(null)}
       />
-    </section>
+    </>
   );
 }
 
