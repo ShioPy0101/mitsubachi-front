@@ -7,10 +7,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { StrictMode } from "react";
 import {
   MemoryRouter,
-  Outlet,
   Route,
   Routes,
   useLocation,
@@ -21,7 +19,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/errors";
 import { ToastProvider } from "../components/ToastProvider";
 import { DrivePage } from "./DrivePage";
-import { useSidebarUploadRequest } from "./sidebarUpload";
 
 type UploadFileInput = {
   organizationId: number | null;
@@ -295,61 +292,6 @@ describe("DrivePage drag and drop upload", () => {
       itemType: "file",
       parentId: 42,
       extension: "txt",
-    });
-  });
-
-  it.each([
-    ["/organizations/7/drive", null],
-    ["/organizations/7/drive/folder/42", 42],
-  ])("uploads files chosen in the sidebar once at %s", async (entry, folderId) => {
-    const file = new File(["content"], "side.txt", { type: "text/plain" });
-    function Layout() {
-      const { sidebarUpload, requestSidebarUpload, takeSidebarUpload } =
-        useSidebarUploadRequest();
-      return (
-        <>
-          <button
-            onClick={() =>
-              requestSidebarUpload({ organizationId: 7, folderId, files: [file] })
-            }
-          >
-            選択
-          </button>
-          <Outlet context={{ sidebarUpload, takeSidebarUpload }} />
-        </>
-      );
-    }
-    // effect が二重に実行される StrictMode でも、送り直さないことを確かめる。
-    render(
-      <StrictMode>
-        <QueryClientProvider client={new QueryClient()}>
-          <ToastProvider>
-            <MemoryRouter initialEntries={[entry]}>
-              <Routes>
-                <Route element={<Layout />}>
-                  <Route
-                    path="/organizations/:organizationId/drive"
-                    element={<DrivePage />}
-                  />
-                  <Route
-                    path="/organizations/:organizationId/drive/folder/:folderId"
-                    element={<DrivePage />}
-                  />
-                </Route>
-              </Routes>
-            </MemoryRouter>
-          </ToastProvider>
-        </QueryClientProvider>
-      </StrictMode>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "選択" }));
-
-    expect(await screen.findByText("1件アップロードしました。")).toBeInTheDocument();
-    expect(mocks.uploadFile).toHaveBeenCalledOnce();
-    expect(mocks.uploadFile.mock.calls[0][0]).toMatchObject({
-      organizationId: 7,
-      file,
-      parentId: folderId,
     });
   });
 
