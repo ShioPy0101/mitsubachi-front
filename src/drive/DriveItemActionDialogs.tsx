@@ -32,6 +32,7 @@ export function DriveItemActionDialogs({ actions }: { actions: DriveItemActions 
             items={action.items}
             createdShare={createdShare}
             loading={actions.share.isPending}
+            submitError={actions.dialogError}
             regeneratingPassword={actions.regeneratePassword.isPending}
             onRegeneratePassword={(id) => {
               if (
@@ -67,6 +68,7 @@ export function DriveItemActionDialogs({ actions }: { actions: DriveItemActions 
             )}
             loading={actions.candidates.isLoading || actions.destination.isLoading}
             error={actions.candidates.error ?? actions.destination.error}
+            submitError={actions.dialogError}
             moving={actions.move.isPending}
             onRetry={() => {
               void actions.candidates.refetch();
@@ -102,6 +104,7 @@ function RenameForm({ item, actions }: { item: DriveItem; actions: DriveItemActi
           : undefined
       }
       messageTone="info"
+      submitError={actions.dialogError}
       onChange={setName}
       onSubmit={(next) => {
         if (next !== item.name)

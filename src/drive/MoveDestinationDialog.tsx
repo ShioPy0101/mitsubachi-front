@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
 import { ErrorState } from "../components/ErrorState";
+import { FormError } from "../components/FormError";
 import { FileTypeIcon } from "../components/FileTypeIcon";
 import { LoadingIndicator } from "../components/LoadingIndicator";
 import { errorMessage } from "./driveItemFormat";
@@ -17,6 +18,7 @@ export function MoveDestinationDialog({
   candidates,
   loading,
   error,
+  submitError,
   moving,
   onRetry,
   onDestinationChange,
@@ -27,7 +29,9 @@ export function MoveDestinationDialog({
   destination: DriveItem | null;
   candidates: DriveItem[];
   loading: boolean;
+  // 移動先の候補を読めなかったとき。
   error: unknown;
+  submitError?: string;
   moving: boolean;
   onRetry: () => void;
   onDestinationChange: (id: number | null) => void;
@@ -126,6 +130,7 @@ export function MoveDestinationDialog({
       {disabledReason ? (
         <p className="form-message form-message-warn">{disabledReason}</p>
       ) : null}
+      <FormError message={submitError} />
       <div className="modal-actions">
         <Button
           type="button"

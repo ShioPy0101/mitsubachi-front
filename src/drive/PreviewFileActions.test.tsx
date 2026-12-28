@@ -40,6 +40,8 @@ const audio = (id: number, name: string): StoredFile => ({
 
 let files: StoredFile[];
 let renameError: Error | null;
+let moveError: Error | null;
+let shareError: Error | null;
 
 type Body = Record<string, unknown>;
 function respond(path: string, method = "GET", body: Body = {}): unknown {
@@ -63,7 +65,9 @@ function respond(path: string, method = "GET", body: Body = {}): unknown {
     );
     return { message: "ok" };
   }
+  if (route.endsWith("/external_shares") && shareError) throw shareError;
   if (route === "/drive_items/bulk_move") {
+    if (moveError) throw moveError;
     const ids = body.drive_item_ids as number[];
     files = files.map((file) =>
       ids.includes(file.id)
@@ -151,6 +155,8 @@ const button = (dialog: HTMLElement, name: string) =>
 beforeEach(() => {
   files = [audio(71, "分割素材"), audio(90, "元音声")];
   renameError = null;
+  moveError = null;
+  shareError = null;
   vi.mocked(downloadDriveItem).mockReset().mockResolvedValue(undefined);
   vi.mocked(apiRequest)
     .mockReset()
@@ -304,4 +310,83 @@ it("ダウンロード中は重ねて始めず、失敗をプレビューの中�
     "ダウンロードする権限がありません",
   );
   expect(download).toBeEnabled();
+});
+
+describe("操作に失敗したとき", () => {
+  // 失敗の理由は、開いているダイアログの中だけで伝える。背後のプレビューには重ねて出さない。
+  async function expectFailure(
+    preview: HTMLElement,
+    form: HTMLElement,
+    message: string,
+  ) {
+    expect(await within(form).findByRole("alert")).toHaveTextContent(message);
+    expect(form).toHaveAttribute("open");
+    expect(within(preview).queryByRole("alert")).not.toBeInTheDocument();
+  }
+  async function openLinked() {
+    openDrive("/organizations/13/drive?audioPreview=71");
+    return screen.findByRole("dialog", { name: "分割素材" });
+  }
+
+  it("移動先に同じ名前があることを移動先の選択で伝え、移動先を変えると消す", async () => {
+    moveError = new ApiError(
+      409,
+      "移動先に同じ名前のファイルがあります",
+      [],
+      "name_conflict",
+    );
+    const preview = await openLinked();
+    fireEvent.click(button(preview, "移動"));
+    const form = await screen.findByRole("dialog", { name: "移動先を選択" });
+    fireEvent.click(await within(form).findByRole("button", { name: "保管" }));
+    await waitFor(() => expect(button(form, "ここに移動")).toBeEnabled());
+    fireEvent.click(button(form, "ここに移動"));
+    await expectFailure(preview, form, "移動先に同じ名前のファイルがあります");
+
+    fireEvent.click(button(form, "ドライブへ"));
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("一覧から移動したときも、移動先の選択で伝える", async () => {
+    moveError = new ApiError(403, "移動する権限がありません");
+    openDrive("/organizations/13/drive");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "分割素材の操作メニュー" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "移動" }));
+    const form = await screen.findByRole("dialog", { name: "移動先を選択" });
+    fireEvent.click(await within(form).findByRole("button", { name: "保管" }));
+    await waitFor(() => expect(button(form, "ここに移動")).toBeEnabled());
+    fireEvent.click(button(form, "ここに移動"));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(
+      "移動する権限がありません",
+    );
+  });
+
+  it("改名の失敗を名前の入力で伝え、開き直すと消す", async () => {
+    renameError = new ApiError(403, "名前を変更する権限がありません");
+    const preview = await openLinked();
+    fireEvent.click(button(preview, "名前を変更"));
+    const form = await screen.findByRole("dialog", { name: "名前を変更" });
+    fireEvent.change(within(form).getByLabelText("名前"), {
+      target: { value: "新しい名前" },
+    });
+    fireEvent.click(button(form, "変更"));
+    await expectFailure(preview, form, "名前を変更する権限がありません");
+    expect(within(form).getByLabelText("名前")).toHaveValue("新しい名前");
+
+    fireEvent.click(button(form, "閉じる"));
+    fireEvent.click(button(preview, "名前を変更"));
+    expect(await within(form).findByLabelText("名前")).toHaveValue("分割素材");
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("外部公開の失敗を公開の設定で伝える", async () => {
+    shareError = new ApiError(403, "外部公開は許可されていません");
+    const preview = await openLinked();
+    fireEvent.click(button(preview, "外部公開"));
+    const form = await screen.findByRole("dialog", { name: "外部公開リンクを作成" });
+    fireEvent.click(button(form, "公開リンクを作成"));
+    await expectFailure(preview, form, "外部公開は許可されていません");
+  });
 });

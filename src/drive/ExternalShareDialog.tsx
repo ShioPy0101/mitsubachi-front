@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
+import { FormError } from "../components/FormError";
 import type { ExternalShare } from "../externalShares/api";
 import { displayName } from "./driveItemFormat";
 
@@ -10,6 +11,7 @@ export function ExternalShareDialog({
   items,
   createdShare,
   loading,
+  submitError,
   regeneratingPassword,
   onRegeneratePassword,
   onSubmit,
@@ -17,6 +19,7 @@ export function ExternalShareDialog({
   items: DriveItem[];
   createdShare: ExternalShare | null;
   loading: boolean;
+  submitError?: string;
   regeneratingPassword: boolean;
   onRegeneratePassword: (id: number) => void;
   onSubmit: (input: {
@@ -57,6 +60,7 @@ export function ExternalShareDialog({
             </p>
           </>
         ) : null}
+        <FormError message={submitError} />
         <div className="modal-actions">
           <Button
             type="button"
@@ -219,6 +223,7 @@ export function ExternalShareDialog({
           </p>
         </fieldset>
       ) : null}
+      <FormError message={submitError} />
       <div className="modal-actions">
         <Button
           type="submit"

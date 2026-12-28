@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
+import { FormError } from "../components/FormError";
 import { TagChips, type FileTag } from "../tags/TagChips";
 import type { DriveItemActions } from "./useDriveItemActions";
 
@@ -80,12 +81,7 @@ export function PreviewFileActions({
           <TagChips tags={item.tags} onSelect={onSelectTag} />
         </div>
       ) : null}
-      {/* 通知はモーダルの背後に隠れるので、失敗はプレビューの中でも伝える。 */}
-      {actions.failure ? (
-        <p role="alert" className="field-error">
-          {actions.failure.message}
-        </p>
-      ) : null}
+      <FormError message={actions.previewError} />
     </div>
   );
 }

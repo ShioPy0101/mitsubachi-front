@@ -1,5 +1,6 @@
 import type { DuplicateContentFile } from "../api/errors";
 import { Button } from "../components/Button";
+import { FormError } from "../components/FormError";
 import { formatDate, formatSize } from "./driveItemFormat";
 
 export function NameForm({
@@ -8,6 +9,7 @@ export function NameForm({
   loading,
   message,
   messageTone = "danger",
+  submitError,
   duplicateFiles = [],
   onOpenDuplicateLocation,
   onChange,
@@ -18,6 +20,7 @@ export function NameForm({
   loading: boolean;
   message?: string;
   messageTone?: "info" | "warn" | "danger";
+  submitError?: string;
   duplicateFiles?: DuplicateContentFile[];
   onOpenDuplicateLocation?: (parentId: number | null) => void;
   onChange: (value: string) => void;
@@ -75,6 +78,7 @@ export function NameForm({
           autoFocus
         />
       </label>
+      <FormError message={submitError} />
       <div className="modal-actions">
         <Button type="submit" loading={loading} disabled={!trimmed}>
           {submitLabel}

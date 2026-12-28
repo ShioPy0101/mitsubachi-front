@@ -71,6 +71,11 @@ export function normalizeAppError(
   };
 }
 
+// 操作の画面に出す文言。失敗していなければ undefined。
+export function appErrorMessage(error: unknown) {
+  return error ? normalizeAppError(error).message : undefined;
+}
+
 export function formatAppErrorReport(error: AppError, note = "") {
   const lines = [
     "Mitsubachi エラー報告",

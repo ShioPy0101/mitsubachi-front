@@ -2576,10 +2576,6 @@ tr.dragging-row .drive-item-info-action {
   white-space: nowrap;
 }
 
-.preview-file-actions .field-error {
-  margin: 0;
-}
-
 @media (max-width: 639px) {
   .preview-file-actions-buttons .button {
     min-height: 44px;

@@ -62,10 +62,15 @@ export function useDriveItemActions({
   const [action, setAction] = useState<OpenAction | null>(null);
   const [createdShare, setCreatedShare] = useState<ExternalShare | null>(null);
   const [downloadingItemId, setDownloadingItemId] = useState<number | null>(null);
-  const [failure, setFailure] = useState<AppError | null>(null);
+  const [failure, setFailure] = useState<{
+    kind: OpenAction["kind"] | "download";
+    message: string;
+  } | null>(null);
 
-  const fail = (...args: Parameters<typeof reportError>) =>
-    setFailure(reportError(...args));
+  const fail = (
+    kind: NonNullable<typeof failure>["kind"],
+    ...args: Parameters<typeof reportError>
+  ) => setFailure({ kind, message: reportError(...args).message });
   const resetFailure = useCallback(() => setFailure(null), []);
   const clearFailure = () => {
     setFailure(null);
@@ -78,6 +83,7 @@ export function useDriveItemActions({
   const close = useCallback(() => {
     setAction(null);
     setCreatedShare(null);
+    setFailure(null);
   }, []);
 
   // 検索結果・詳細・分割元の名前にも出るため、開いている一覧だけでなく組織のファイル全体を読み直す。
@@ -90,6 +96,7 @@ export function useDriveItemActions({
 
   const rename = useMutation({
     mutationFn: renameDriveItem,
+    onMutate: resetFailure,
     onSuccess: async (_item, { id }) => {
       await refresh([id]);
       close();
@@ -97,9 +104,9 @@ export function useDriveItemActions({
       toast.show({ tone: "success", message: "名前を変更しました。" });
     },
     onError: (error, { name }) => {
-      // 名前の重複は、入力し直せるようダイアログの中で知らせる。
-      if (isNameConflict(error)) return;
-      fail(error, "リネーム", {
+      // 名前の重複は障害ではないので、入力し直せるようダイアログの中だけで知らせる。
+      if (isNameConflict(error) && action?.kind === "rename") return;
+      fail("rename", error, "リネーム", {
         itemType: action?.kind === "rename" ? action.item.item_type : undefined,
         itemName: name,
       });
@@ -109,6 +116,7 @@ export function useDriveItemActions({
   const move = useMutation({
     mutationFn: ({ ids, parentId }: MoveInput) =>
       bulkMove(organizationId, ids, parentId),
+    onMutate: resetFailure,
     onSuccess: async (response, { ids }) => {
       await refresh(ids);
       if (
@@ -126,6 +134,7 @@ export function useDriveItemActions({
     },
     onError: (error, { source, ids, targetName }) =>
       fail(
+        "move",
         error,
         `${ids.length > 1 ? "一括" : ""}${source === "drag" ? "ドラッグ" : ""}移動`,
         { targetFolder: targetName },
@@ -136,22 +145,24 @@ export function useDriveItemActions({
   const share = useMutation({
     mutationFn: (input: Omit<CreateExternalShareInput, "organizationId">) =>
       createExternalShare({ ...input, organizationId }),
+    onMutate: resetFailure,
     onSuccess: (created) => {
       setCreatedShare(created);
       clearFailure();
       toast.show({ tone: "success", message: "公開リンクを作成しました。" });
     },
-    onError: (error) => fail(error, "外部公開"),
+    onError: (error) => fail("externalShare", error, "外部公開"),
   });
 
   const regeneratePassword = useMutation({
     mutationFn: (id: number) => regenerateExternalSharePassword({ id, organizationId }),
+    onMutate: resetFailure,
     onSuccess: (updated) => {
       setCreatedShare((current) => (current ? { ...current, ...updated } : updated));
       clearFailure();
       toast.show({ tone: "success", message: "パスワードを再発行しました。" });
     },
-    onError: (error) => fail(error, "パスワード再発行"),
+    onError: (error) => fail("externalShare", error, "パスワード再発行"),
   });
 
   const destinationId = action?.kind === "move" ? action.destinationId : null;
@@ -175,7 +186,9 @@ export function useDriveItemActions({
     organizationId,
     action,
     close,
-    failure,
+    // 失敗は、その操作のダイアログが開いていればその中に、無ければプレビューに出す。
+    dialogError: failure?.kind === action?.kind ? failure?.message : undefined,
+    previewError: failure?.kind === action?.kind ? undefined : failure?.message,
     resetFailure,
     rename,
     move,
@@ -196,7 +209,7 @@ export function useDriveItemActions({
       try {
         await downloadDriveItem(organizationId, id);
       } catch (error) {
-        fail(error, "ダウンロード");
+        fail("download", error, "ダウンロード");
       } finally {
         setDownloadingItemId(null);
       }
@@ -209,10 +222,13 @@ export function useDriveItemActions({
       if (items.length === 0) return;
       open({ kind: "move", items, destinationId: items[0].parent_id ?? null });
     },
-    setMoveDestination: (id: number | null) =>
+    setMoveDestination: (id: number | null) => {
+      // 前に選んだ移動先での失敗を、新しい移動先の失敗として見せない。
+      setFailure(null);
       setAction((current) =>
         current?.kind === "move" ? { ...current, destinationId: id } : current,
-      ),
+      );
+    },
     openExternalShare: (items: DriveItem[]) => {
       if (items.length === 0) return;
       setCreatedShare(null);
