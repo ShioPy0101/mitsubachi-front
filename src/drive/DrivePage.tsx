@@ -67,6 +67,7 @@ import {
 import { AuthContext } from "../auth/AuthContext";
 import { Dropdown } from "../components/Dropdown";
 import { Button } from "../components/Button";
+import { FormError } from "../components/FormError";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
@@ -76,7 +77,7 @@ import { IconButton } from "../components/IconButton";
 import { MediaThumbnail } from "../components/MediaThumbnail";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastProvider";
-import { normalizeAppError, type AppError } from "../errors/appError";
+import { appErrorMessage, normalizeAppError, type AppError } from "../errors/appError";
 import {
   canStartOrganizing,
   canOperateAudio,
@@ -363,6 +364,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     useState<RestorePreviewResponse | null>(null);
   const [restorePreviewIds, setRestorePreviewIds] = useState<number[]>([]);
   const [restorePreviewLoading, setRestorePreviewLoading] = useState(false);
+  const [restoreError, setRestoreError] = useState<string>();
   const [restoreSubmitting, setRestoreSubmitting] = useState(false);
   const [nameConflictMessage, setNameConflictMessage] = useState<string | null>(null);
   const [lastError, setLastError] = useState<AppError | null>(null);
@@ -692,6 +694,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const executeRestorePreview = useCallback(
     async (preview: RestorePreviewResponse, ids: number[]) => {
       setRestoreSubmitting(true);
+      setRestoreError(undefined);
       try {
         if (ids.length > 1)
           await bulkRestore(organizationId, ids, preview.confirmationToken);
@@ -717,13 +720,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           const latestPreview = normalizeRestorePreview(error.rawDetails);
           setRestorePreviewState(latestPreview);
           setDialog("restorePreview");
-          toast.show({
-            tone: "warn",
-            message: "確認後に復元先の状態が変更されました。内容を再確認してください",
-          });
+          const message =
+            "確認後に復元先の状態が変更されました。内容を再確認してください";
+          setRestoreError(message);
+          toast.show({ tone: "warn", message });
           return;
         }
-        captureError(error, ids.length > 1 ? "一括復元" : "復元");
+        setRestoreError(
+          captureError(error, ids.length > 1 ? "一括復元" : "復元").message,
+        );
       } finally {
         setRestoreSubmitting(false);
       }
@@ -747,6 +752,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const openRestorePreview = useCallback(async () => {
     if (selectedIds.length === 0 || restorePreviewLoading) return;
     setRestorePreviewLoading(true);
+    setRestoreError(undefined);
     try {
       const ids = [...selectedIds];
       const preview = await refreshRestorePreview(ids);
@@ -773,13 +779,14 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     async (itemId: number, resolution: RestoreConflictResolution) => {
       if (!restorePreviewState || restorePreviewIds.length === 0) return;
       setRestorePreviewLoading(true);
+      setRestoreError(undefined);
       try {
         const items = restorePreviewPayload(restorePreviewState).map((item) =>
           item.itemId === itemId ? { ...item, resolution } : item,
         );
         await refreshRestorePreview(restorePreviewIds, items);
       } catch (error) {
-        captureError(error, "復元内容確認");
+        setRestoreError(captureError(error, "復元内容確認").message);
       } finally {
         setRestorePreviewLoading(false);
       }
@@ -791,6 +798,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     async (resolution: RestoreConflictResolution) => {
       if (!restorePreviewState || restorePreviewIds.length === 0) return;
       setRestorePreviewLoading(true);
+      setRestoreError(undefined);
       try {
         const items = restorePreviewPayload(restorePreviewState).map((item) => ({
           ...item,
@@ -798,7 +806,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         }));
         await refreshRestorePreview(restorePreviewIds, items);
       } catch (error) {
-        captureError(error, "復元内容確認");
+        setRestoreError(captureError(error, "復元内容確認").message);
       } finally {
         setRestorePreviewLoading(false);
       }
@@ -1843,6 +1851,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   onClose={() => setCreateMenuAnchor(null)}
                   onCreateFolder={() => {
                     setCreateMenuAnchor(null);
+                    createMutation.reset();
                     setDialog("folder");
                   }}
                   onUploadFiles={() => {
@@ -2020,7 +2029,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 <Button
                   type="button"
                   variant="danger"
-                  onClick={() => setDialog("purge")}
+                  onClick={() => {
+                    purgeMutation.reset();
+                    setDialog("purge");
+                  }}
                 >
                   <Trash2 size={16} aria-hidden="true" />
                   <span className="selection-action-label">完全削除</span>
@@ -2077,7 +2089,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 <Button
                   type="button"
                   variant="danger"
-                  onClick={() => setDialog("delete")}
+                  onClick={() => {
+                    deleteMutation.reset();
+                    setDialog("delete");
+                  }}
                 >
                   <Trash2 size={16} aria-hidden="true" />
                   <span className="selection-action-label">削除</span>
@@ -2311,6 +2326,11 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           value={nameValue}
           submitLabel="作成"
           loading={createMutation.isPending}
+          submitError={
+            isNameConflict(createMutation.error)
+              ? undefined
+              : appErrorMessage(createMutation.error)
+          }
           message={dialog === "folder" ? (nameConflictMessage ?? undefined) : undefined}
           messageTone="info"
           onChange={setNameValue}
@@ -2413,6 +2433,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           <RestorePreviewDialog
             preview={restorePreviewState}
             loading={restorePreviewLoading || restoreSubmitting}
+            submitError={restoreError}
             onApplyAll={(resolution) => void applyRestoreResolutionToAll(resolution)}
             onChangeResolution={(itemId, resolution) =>
               void changeRestoreResolution(itemId, resolution)
@@ -2439,6 +2460,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         confirmLabel="削除"
         danger
         loading={deleteMutation.isPending}
+        error={appErrorMessage(deleteMutation.error)}
         onConfirm={() => deleteMutation.mutate()}
         onClose={() => setDialog(null)}
       />
@@ -2453,6 +2475,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         confirmLabel="完全削除"
         danger
         loading={purgeMutation.isPending}
+        error={appErrorMessage(purgeMutation.error)}
         onConfirm={() => purgeMutation.mutate()}
         onClose={() => setDialog(null)}
       />
@@ -3373,6 +3396,7 @@ function NameConflictBatchDialog({
 function RestorePreviewDialog({
   preview,
   loading,
+  submitError,
   onApplyAll,
   onChangeResolution,
   onCancel,
@@ -3380,6 +3404,7 @@ function RestorePreviewDialog({
 }: {
   preview: RestorePreviewResponse;
   loading: boolean;
+  submitError?: string;
   onApplyAll: (resolution: RestoreConflictResolution) => void;
   onChangeResolution: (itemId: number, resolution: RestoreConflictResolution) => void;
   onCancel: () => void;
@@ -3580,6 +3605,7 @@ function RestorePreviewDialog({
           </article>
         ))}
       </div>
+      <FormError message={submitError} />
       <div className="modal-actions">
         <Button type="button" variant="ghost" disabled={loading} onClick={onCancel}>
           キャンセル
