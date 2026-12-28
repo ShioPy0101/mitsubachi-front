@@ -131,6 +131,7 @@ import {
 import { DriveItemActionDialogs } from "./DriveItemActionDialogs";
 import { useDriveItemActions } from "./useDriveItemActions";
 import { NameForm } from "./NameForm";
+import { PreviewFileActions } from "./PreviewFileActions";
 import { TranscriptSearchResults } from "./TranscriptSearchResults";
 import { useTranscriptSearch } from "./transcriptSearch";
 import { UPLOAD_PARALLEL_LIMIT, runWithConcurrency } from "./runWithConcurrency";
@@ -2475,18 +2476,12 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       >
         {(dialog === "preview" || linkedPreview) && previewItem ? (
           <>
-            {mode === "drive" && organizationId !== null && isFile(previewItem) ? (
-              <div className="preview-tags" role="group" aria-label="タグ">
-                <TagChips tags={previewItem.tags} onSelect={searchByTag} />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => actions.openTags([previewItem])}
-                >
-                  <Tags size={16} aria-hidden="true" />
-                  タグを編集
-                </Button>
-              </div>
+            {mode === "drive" && isFile(previewItem) ? (
+              <PreviewFileActions
+                item={previewItem}
+                actions={actions}
+                onSelectTag={searchByTag}
+              />
             ) : null}
             {previewItem.content_type?.startsWith("audio/") ? (
               <AudioFilePreview
