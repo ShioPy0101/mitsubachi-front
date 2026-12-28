@@ -10,11 +10,10 @@ import {
   Sun,
   Tags,
   Trash2,
-  UploadCloud,
   UserRound,
   Users,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -22,7 +21,6 @@ import {
   canStartOrganizing,
   useAudioPreferences,
 } from "../aiMaterials/audioPreferences";
-import { audioFileAccept } from "../aiMaterials/audioJobs";
 import { clearCsrfToken } from "../api/client";
 import { authKeys, logout } from "../auth/api";
 import { canManageOrganization, canUseSystemAdmin } from "../auth/permissions";
@@ -34,12 +32,6 @@ import {
   rememberOrganization,
   selectedOrganizationIdFor,
 } from "../drive/organizationSelection";
-import {
-  currentDriveFolderId,
-  useSidebarUploadRequest,
-  type SidebarUploadContext,
-} from "../drive/sidebarUpload";
-import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
 import { useSelectedOrganization } from "../organization/useSelectedOrganization";
 import { organizationManagementPath } from "../organizationManagement/paths";
 import { SidebarStorageUsage } from "../storage/SidebarStorageUsage";
@@ -78,28 +70,6 @@ export function AppLayout() {
     switchingOrganizationId !== selectedOrganizationId;
   const activeMemberships =
     auth.user?.memberships.filter((membership) => membership.status === "active") ?? [];
-  // サーバーの認可と同じ条件。組織の有効なメンバーなら役割によらずアップロードできる。
-  const canUpload =
-    selectedOrganizationId !== null &&
-    (selectedMembership !== undefined || canUseSystemAdmin(auth.user));
-  const uploadPolicy = useOrganizationUploadPolicy(
-    canUpload ? selectedOrganizationId : null,
-  );
-  const uploadInputRef = useRef<HTMLInputElement>(null);
-  const { sidebarUpload, requestSidebarUpload, takeSidebarUpload } =
-    useSidebarUploadRequest();
-  const openUpload = canUpload ? () => uploadInputRef.current?.click() : undefined;
-  const uploadToDrive = (files: File[]) => {
-    if (selectedOrganizationId === null || files.length === 0) return;
-    const folderId = currentDriveFolderId(location.pathname);
-    requestSidebarUpload({
-      organizationId: selectedOrganizationId,
-      folderId: folderId ?? null,
-      files,
-    });
-    if (folderId === undefined)
-      void navigate(`/organizations/${selectedOrganizationId}/drive`);
-  };
   // 実在を確かめられた組織だけを記憶し、間違った URL を次に開く組織にしない。
   const confirmedOrganizationId =
     selectedMembership?.organization.id ??
@@ -209,33 +179,14 @@ export function AppLayout() {
         </div>
       </header>
       <div className="app-body">
-        <Sidebar onUpload={openUpload} uploadDisabled={isSwitchingOrganization} />
-        {/* モバイルのメニューを閉じても選択を受け取れるよう、サイドバーの外に置く。 */}
-        <input
-          ref={uploadInputRef}
-          className="visually-hidden"
-          type="file"
-          multiple
-          tabIndex={-1}
-          aria-label="アップロードするファイル"
-          accept={uploadPolicy.data?.audio_only_uploads ? audioFileAccept : undefined}
-          onChange={(event) => {
-            const files = Array.from(event.currentTarget.files ?? []);
-            event.currentTarget.value = "";
-            uploadToDrive(files);
-          }}
-        />
+        <Sidebar />
         <main className="app-main">
           {isSwitchingOrganization ? (
             <div className="content-loading" role="status">
               組織を切り替えています
             </div>
           ) : (
-            <Outlet
-              context={
-                { sidebarUpload, takeSidebarUpload } satisfies SidebarUploadContext
-              }
-            />
+            <Outlet />
           )}
         </main>
       </div>
@@ -251,11 +202,7 @@ export function AppLayout() {
             onClick={() => setDrawerOpen(false)}
           />
           <aside className="mobile-drawer" aria-label="モバイルメニュー">
-            <Sidebar
-              onNavigate={() => setDrawerOpen(false)}
-              onUpload={openUpload}
-              uploadDisabled={isSwitchingOrganization}
-            />
+            <Sidebar onNavigate={() => setDrawerOpen(false)} />
             <div className="mobile-drawer-actions">
               <IconButton
                 label={colorModeLabel}
@@ -283,16 +230,7 @@ export function AppLayout() {
   );
 }
 
-function Sidebar({
-  onNavigate,
-  onUpload,
-  uploadDisabled,
-}: {
-  onNavigate?: () => void;
-  // アップロードの権限が無いときは渡さない。
-  onUpload?: () => void;
-  uploadDisabled: boolean;
-}) {
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const auth = useAuth();
   const location = useLocation();
   const organizationId = selectedOrganizationIdFor(location.pathname, auth.user);
@@ -317,21 +255,6 @@ function Sidebar({
   return (
     <nav className="sidebar" aria-label="メインナビゲーション">
       <div className="sidebar-section">
-        <p className="sidebar-section-title">通常利用</p>
-        {onUpload && (
-          <button
-            type="button"
-            className="sidebar-action nav-create"
-            disabled={uploadDisabled}
-            onClick={() => {
-              onUpload();
-              onNavigate?.();
-            }}
-          >
-            <UploadCloud size={18} aria-hidden="true" />
-            新規アップロード
-          </button>
-        )}
         {canBatch && (
           <NavLink
             className="nav-create"
