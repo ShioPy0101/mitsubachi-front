@@ -74,6 +74,9 @@ export function AudioFilePreview({
   const activeRun =
     relations.data?.runs.find((run) => run.id === runId) ?? relations.data?.runs[0];
   const activeSegment = activeRun?.segments.find((segment) => segment.id === segmentId);
+  // 改名やタグの変更でも updated_at は変わる。開いている間に音声の中身は変わらないので、
+  // 開いた時点の値を使い続け、大きな音声の波形を読み直さない。
+  const [openedVersion] = useState(item.updated_at);
   const [progress, setProgress] = useState<{ item: number; waveform: AudioWaveform }>();
   const waveform = useQuery({
     queryKey: [
@@ -82,7 +85,7 @@ export function AudioFilePreview({
       actor,
       item.id,
       item.file_size,
-      item.updated_at,
+      openedVersion,
     ],
     queryFn: ({ signal }) =>
       loadAudioWaveform(organizationId, item.id, signal, (partial) =>

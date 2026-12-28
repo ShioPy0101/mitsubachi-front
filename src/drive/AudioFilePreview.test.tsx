@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -471,4 +471,35 @@ it("zooms and scrolls the waveform, keeps the download selection, and downloads 
     ),
   );
   click.mockRestore();
+});
+
+it("開いたまま改名しても、波形を読み直さない", async () => {
+  vi.mocked(loadAudioWaveform).mockResolvedValue({
+    durationMs: 120_000,
+    bucketMs: 60_000,
+    peaks: Float32Array.of(0.5, 1),
+  });
+  const client = new QueryClient();
+  const preview = (name: string, updatedAt: string) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AudioFilePreview
+          organizationId={13}
+          item={{ id: 53, item_type: "file", name, updated_at: updatedAt }}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(preview("案内", "2026-12-20T00:00:00Z"));
+  const audio = screen.getByLabelText<HTMLAudioElement>("音声プレイヤー");
+  Object.defineProperty(audio, "duration", { value: 120 });
+  fireEvent.loadedMetadata(audio);
+  await waitFor(() => expect(loadAudioWaveform).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(screen.queryByText("波形を読み込み中")).not.toBeInTheDocument(),
+  );
+
+  rerender(preview("放送案内", "2026-12-28T00:00:00Z"));
+  expect(screen.queryByText("波形を読み込み中")).not.toBeInTheDocument();
+  expect(loadAudioWaveform).toHaveBeenCalledTimes(1);
 });
