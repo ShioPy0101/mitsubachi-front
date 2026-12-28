@@ -15,10 +15,13 @@ type Choice = { id: number; name: string };
 export function TagAssignDialog({
   organizationId,
   items,
+  onSaved,
   onClose,
 }: {
   organizationId: number;
   items: DriveItem[];
+  // 開いている画面の表示を合わせる。閉じる前に待つ。
+  onSaved?: () => Promise<unknown>;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -62,7 +65,7 @@ export function TagAssignDialog({
       });
     },
     onSuccess: async () => {
-      await invalidate();
+      await Promise.all([invalidate(), onSaved?.()]);
       toast.show({ tone: "success", message: "タグを更新しました。" });
       onClose();
     },
