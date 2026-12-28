@@ -66,6 +66,7 @@ export function useDriveItemActions({
 
   const fail = (...args: Parameters<typeof reportError>) =>
     setFailure(reportError(...args));
+  const resetFailure = useCallback(() => setFailure(null), []);
   const clearFailure = () => {
     setFailure(null);
     clearError?.();
@@ -175,6 +176,7 @@ export function useDriveItemActions({
     action,
     close,
     failure,
+    resetFailure,
     rename,
     move,
     share,
