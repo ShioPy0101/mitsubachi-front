@@ -23,7 +23,7 @@ vi.mock("./api", async (original) => ({
 }));
 const pauseAudio = vi.fn();
 
-function openPreview(startMs?: number) {
+function openPreview(startMs?: number, contentType?: string) {
   const client = new QueryClient();
   render(
     <StrictMode>
@@ -32,7 +32,13 @@ function openPreview(startMs?: number) {
           <AudioFilePreview
             organizationId={13}
             actor={7}
-            item={{ id: 53, item_type: "file", name: "案内", file_size: 10_000 }}
+            item={{
+              id: 53,
+              item_type: "file",
+              name: "案内",
+              file_size: 10_000,
+              content_type: contentType,
+            }}
             startMs={startMs}
           />
         </MemoryRouter>
@@ -151,6 +157,21 @@ it("preserves the native player when the waveform fails", async () => {
   ).toBeVisible();
   expect(audio.controls).toBe(true);
   expect(audio.getAttribute("src")).toContain("/drive_items/53/stream");
+});
+
+it("plays the seek-accurate copy of an MP3 while the waveform reads the original", () => {
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  vi.mocked(loadAudioWaveform).mockRejectedValue(new Error("Unavailable"));
+  const audio = openPreview(8_000, "audio/mpeg");
+  expect(audio.getAttribute("src")).toContain("/drive_items/53/playback");
+  expect(audio.crossOrigin).toBe("use-credentials");
+  expect(audio.currentTime).toBe(8);
+  expect(loadAudioWaveform).toHaveBeenCalledWith(
+    13,
+    53,
+    expect.any(AbortSignal),
+    expect.any(Function),
+  );
 });
 
 class FakeAudioContext {

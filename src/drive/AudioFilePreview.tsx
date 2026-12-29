@@ -10,6 +10,7 @@ import { Button } from "../components/Button";
 import {
   driveKeys,
   fetchAudioSplitRelations,
+  playbackUrl,
   streamUrl,
   type AudioSplitInterval,
 } from "./api";
@@ -21,6 +22,7 @@ import {
 import { transcriptPath, useMaterialSelection } from "./materialSelection";
 import { audioPreviewLocation } from "./audioPreviewLocation";
 import { AudioWaveformView } from "./AudioWaveformView";
+import { usePlaybackSource } from "./playbackSource";
 import { playbackGain, usePlaybackGain, waveformPeak } from "./playbackVolume";
 
 export function AudioFilePreview({
@@ -43,7 +45,12 @@ export function AudioFilePreview({
 }) {
   const location = useLocation();
   const player = useRef<HTMLAudioElement>(null);
-  const sourceUrl = streamUrl(organizationId, item.id);
+  const source = usePlaybackSource(
+    item.content_type,
+    playbackUrl(organizationId, item.id),
+    streamUrl(organizationId, item.id),
+  );
+  const sourceUrl = source.src;
   const [duration, setDuration] = useState(0);
   const [time, setTime] = useState(0);
   const initialSeek = useRef(false);
@@ -222,8 +229,10 @@ export function AudioFilePreview({
         // 音量の自動調整で Web Audio に通すため、別オリジンの API でも資格情報付きの CORS で読む。
         crossOrigin="use-credentials"
         controls
+        controlsList={source.controlsList}
         preload="metadata"
         aria-label="音声プレイヤー"
+        onError={(event) => source.onError(event.currentTarget)}
         onLoadedMetadata={(event) => updateDuration(event.currentTarget)}
         onDurationChange={(event) => updateDuration(event.currentTarget)}
         onTimeUpdate={(event) => updateTime(event.currentTarget)}
