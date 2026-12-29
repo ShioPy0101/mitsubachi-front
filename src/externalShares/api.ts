@@ -132,6 +132,12 @@ export function publicPreviewUrl(token: string, id: number) {
   );
 }
 
+export function publicPlaybackUrl(token: string, id: number) {
+  return apiUrl(
+    `/api/v1/public/shares/${encodeURIComponent(token)}/items/${id}/playback`,
+  );
+}
+
 export function publicThumbnailUrl(token: string, id: number) {
   return apiUrl(
     `/api/v1/public/shares/${encodeURIComponent(token)}/items/${id}/thumbnail`,
