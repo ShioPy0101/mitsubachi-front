@@ -6,6 +6,7 @@ import {
   checkDriveItemName,
   normalizeRestorePreview,
   purgeDriveItem,
+  playbackUrl,
   previewUrl,
   streamUrl,
   uploadFile,
@@ -308,6 +309,9 @@ describe("drive api", () => {
     );
     expect(streamUrl(7, 1)).toBe(
       `${API_BASE_URL}/api/v1/organizations/7/drive_items/1/stream`,
+    );
+    expect(playbackUrl(7, 1)).toBe(
+      `${API_BASE_URL}/api/v1/organizations/7/drive_items/1/playback`,
     );
   });
 

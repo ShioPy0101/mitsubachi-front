@@ -588,6 +588,11 @@ export function streamUrl(organizationId: number | null, id: number) {
   return apiUrl(drivePath(organizationId, `/${id}/stream`));
 }
 
+// MP3 のシークの正確な再生専用ファイル。元の音声を読む波形・解析には streamUrl を使う。
+export function playbackUrl(organizationId: number | null, id: number) {
+  return apiUrl(drivePath(organizationId, `/${id}/playback`));
+}
+
 export function contentDispositionFilename(
   value: string | null,
   fallback = "mitsubachi-download.zip",

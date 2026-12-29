@@ -21,11 +21,13 @@ import { LoadingIndicator } from "../components/LoadingIndicator";
 import { MediaThumbnail } from "../components/MediaThumbnail";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastProvider";
+import { usePlaybackSource } from "../drive/playbackSource";
 import {
   bulkDownloadPublicShare,
   fetchPublicShareItems,
   fetchPublicShare,
   publicDownloadUrl,
+  publicPlaybackUrl,
   publicPreviewUrl,
   publicThumbnailUrl,
   unlockPublicShare,
@@ -491,6 +493,11 @@ function fileKindLabel(item: PublicShareItem) {
 
 function PublicSharePreview({ token, item }: { token: string; item: PublicShareItem }) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const audioSource = usePlaybackSource(
+    item.content_type,
+    publicPlaybackUrl(token, item.id),
+    publicPreviewUrl(token, item.id),
+  );
 
   useEffect(() => {
     return () => {
@@ -541,9 +548,11 @@ function PublicSharePreview({ token, item }: { token: string; item: PublicShareI
           if (element) mediaRef.current = element;
         }}
         className="preview-media"
-        src={publicPreviewUrl(token, item.id)}
+        src={audioSource.src}
         controls
+        controlsList={audioSource.controlsList}
         preload="metadata"
+        onError={(event) => audioSource.onError(event.currentTarget)}
       />
     );
   }

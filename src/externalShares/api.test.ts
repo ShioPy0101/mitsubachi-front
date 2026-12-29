@@ -5,6 +5,7 @@ import {
   createExternalShare,
   fetchPublicShareItems,
   publicDownloadUrl,
+  publicPlaybackUrl,
   publicPreviewUrl,
   regenerateExternalSharePassword,
   type ExternalShare,
@@ -100,6 +101,9 @@ describe("external share api", () => {
   it("builds public file URLs without storage paths", () => {
     expect(publicPreviewUrl("raw/token", 5)).toBe(
       `${API_BASE_URL}/api/v1/public/shares/raw%2Ftoken/items/5/preview`,
+    );
+    expect(publicPlaybackUrl("raw/token", 5)).toBe(
+      `${API_BASE_URL}/api/v1/public/shares/raw%2Ftoken/items/5/playback`,
     );
     expect(publicDownloadUrl("raw/token", 5)).toBe(
       `${API_BASE_URL}/api/v1/public/shares/raw%2Ftoken/items/5/download`,
