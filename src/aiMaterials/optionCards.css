@@ -33,6 +33,13 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* 3列のまま図が縮む幅では、文字だけを大きくして補う。 */
+@container (min-width: 38.5rem) and (max-width: 45rem) {
+  .option-choices-3 .option-figure {
+    font-size: 13px;
+  }
+}
+
 @container (min-width: 38.5rem) {
   .option-choices-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -54,9 +61,12 @@
     border-color 160ms ease;
 }
 
+/* 図・項目名・説明文の行を隣のカードと共有し、項目名の行数が違っても開始位置をそろえる。 */
 .option-card-radio {
   display: grid;
-  align-content: start;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
 }
 
 /* 項目名と図が並ばない幅では、図を縮めずに下へ折り返す。 */
@@ -113,8 +123,10 @@
 /* 項目名の先頭にそろえるため、ラジオボタンの列を空ける。 */
 .option-card-label:has(.option-card-description) {
   display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
   grid-template-columns: auto minmax(0, 1fr);
-  row-gap: var(--space-1);
+  row-gap: 0;
 }
 
 /* 対応するブラウザでは、日本語を文節の途中で折り返さない。 */
@@ -124,6 +136,7 @@
 
 .option-card-description {
   grid-column: 2;
+  padding-top: 2px;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-weight: 400;
@@ -135,7 +148,8 @@
 }
 
 .option-card-checkbox > .option-figure {
-  flex: 0 1 264px;
+  flex: 0 0 280px;
+  max-width: 100%;
   padding-block: var(--space-1);
 }
 
@@ -148,9 +162,10 @@
   cursor: inherit;
 }
 
-/* 図の中の文字が 12px を下回らないよう、等倍より小さくしない幅で置く。 */
+/* どの図も同じ幅にして、アイコン・線・文字の大きさをそろえる。PC では文字が 12px を下回らない。 */
 .option-figure {
   width: 100%;
+  max-width: 280px;
   margin-inline: auto;
   padding: var(--space-2) var(--space-1);
   fill: var(--figure-ink);
@@ -199,9 +214,4 @@
 
 .option-figure-range {
   opacity: 0.22;
-}
-
-.option-figure-name,
-.option-figure-folder-name {
-  font-weight: 700;
 }

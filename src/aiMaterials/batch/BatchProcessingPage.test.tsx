@@ -311,38 +311,27 @@ it.each([false, undefined])(
   },
 );
 
-it("保存先の図は、ほかの設定を反映した結果を選択肢ごとに示す", async () => {
+it("保存先の図は、保存形式と自動命名を、ファイルの見た目と名前だけに反映する", async () => {
   renderPage();
   await screen.findByRole("radio", { name: "それぞれの音声と同じフォルダ" });
-  const results = (radio: HTMLElement) =>
-    [...radio.closest("label")!.querySelectorAll("svg text")]
-      .map((text) => text.textContent)
-      .slice(2);
   const gather = screen.getByRole("radio", { name: "1つのフォルダに集める" });
   const rename = screen.getByRole("checkbox", { name: "内容に合わせて名前を変更する" });
-  expect(results(byContent())).toEqual([
-    "会議",
-    "朝会の記録.wav",
-    "道案内",
-    "インタビュー",
-    "取材の記録.wav",
-  ]);
+  const names = (radio: HTMLElement) =>
+    [...radio.closest("label")!.querySelectorAll("svg text")].map(
+      (text) => text.textContent,
+    );
+  const expectFiles = (...files: string[]) => {
+    expect(names(sameFolder())).toEqual(files);
+    expect(names(gather)).toEqual(files);
+    expect(names(byContent())).toEqual(["会議", "インタビュー", ...files]);
+  };
+  expectFiles("朝会の記録.wav", "取材の記録.wav");
   fireEvent.click(rename);
-  expect(results(sameFolder())).toEqual(["録音.wav", "取材.wav"]);
+  expectFiles("録音.wav", "取材.wav");
   fireEvent.click(screen.getByRole("radio", { name: "個別の素材ファイルに分割する" }));
-  expect(results(sameFolder())).toEqual(["001.wav", "002.wav", "003.wav", "001.wav"]);
-  // 同じ名前は上書きせず、番号が付く。
-  expect(results(gather)).toEqual(["001.wav", "002.wav", "003.wav", "001（1）.wav"]);
+  expectFiles("001.wav", "004.wav");
   fireEvent.click(rename);
-  expect(results(byContent())).toEqual([
-    "会議",
-    "始まりの挨拶.wav",
-    "予定の確認.wav",
-    "道案内",
-    "道順の説明.wav",
-    "インタビュー",
-    "取材の記録.wav",
-  ]);
+  expectFiles("始まりの挨拶.wav", "取材の記録.wav");
 });
 
 it("reuses the submission id when a lost reply is sent again", async () => {
