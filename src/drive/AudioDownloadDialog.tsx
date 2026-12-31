@@ -96,6 +96,14 @@ const uses: { value: ChannelUse; label: ReactNode }[] = [
   },
 ];
 
+const allChannels = (
+  <>
+    すべての
+    <wbr />
+    チャンネル
+  </>
+);
+
 function materialsLabel({ count, totalMs }: DownloadMaterials) {
   if (count === 0) return "0件";
   return `${count}件・${totalMs === undefined ? "—" : formatAudioTime(totalMs, 1)}`;
@@ -121,6 +129,7 @@ function DownloadForm({
   const [output, setOutput] = useState<ChannelOutput>("source");
   const [use, setUse] = useState<ChannelUse>("both");
   const mono = channelCount === 1;
+  const surround = channelCount !== undefined && channelCount > 2;
   // 素材が1つも無い（元音声の確認情報が無いなど）ときは、選べるのは元の音声だけ。
   const range = sentence
     ? "sentence"
@@ -258,7 +267,7 @@ function DownloadForm({
                     <ChannelOutputFigure
                       output={value}
                       use={mono ? "both" : use}
-                      mono={mono}
+                      channelCount={channelCount}
                     />
                   }
                   checked={output === value}
@@ -276,8 +285,11 @@ function DownloadForm({
                     key={value}
                     type="radio"
                     name="audio-download-use"
-                    label={label}
-                    figure={<ChannelUseFigure use={value} />}
+                    // 3チャンネル以上では、左右のほかのチャンネルも合成する。
+                    label={surround && value === "both" ? allChannels : label}
+                    figure={
+                      <ChannelUseFigure use={value} channelCount={channelCount} />
+                    }
                     checked={use === value}
                     onChange={() => setUse(value)}
                   />
