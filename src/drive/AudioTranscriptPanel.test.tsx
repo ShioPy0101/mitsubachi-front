@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, it, expect, vi } from "vitest";
+import type { AudioWaveform } from "../aiMaterials/waveformPeaks";
 import { AuthContext } from "../auth/AuthContext";
 import { AudioTranscriptPanel } from "./AudioTranscriptPanel";
 import { useMaterialSelection } from "./materialSelection";
@@ -224,8 +225,21 @@ function runs(duration = 600_000) {
   };
 }
 
+// 最大振幅 0.1（-20 dB）。-1 dBFS にする倍率は 19 dB。
+const quiet = { durationMs: 10, bucketMs: 10, peaks: Float32Array.of(0.1) };
+const quietStereo = {
+  ...quiet,
+  channels: [Float32Array.of(0.2), Float32Array.of(0.01)],
+};
+
 // 「設定を開く」は、プレビューの上部にあるダウンロードのボタンの代わり。
-function SelectionPanel({ gainDb = 0 }: { gainDb?: number }) {
+function SelectionPanel({
+  autoVolume = false,
+  waveform,
+}: {
+  autoVolume?: boolean;
+  waveform?: AudioWaveform;
+}) {
   const [open, setOpen] = useState(false);
   const [run, setRun] = useState<{ id: number; source_verified: boolean }>();
   const selection = useMaterialSelection(
@@ -244,7 +258,8 @@ function SelectionPanel({ gainDb = 0 }: { gainDb?: number }) {
         timeMs={0}
         onSelect={() => {}}
         selection={selection}
-        gainDb={gainDb}
+        autoVolume={autoVolume}
+        waveform={waveform}
         downloadOpen={open}
         onDownloadClose={() => setOpen(false)}
         onRunChange={setRun}
@@ -283,7 +298,7 @@ it("すべての素材を既定で選び、外した素材を除いて余白と�
   try {
     render(
       <QueryClientProvider client={client}>
-        <SelectionPanel gainDb={12.4} />
+        <SelectionPanel autoVolume waveform={quiet} />
       </QueryClientProvider>,
     );
     const download = screen.getByRole("button", { name: "設定を開く" });
@@ -303,8 +318,8 @@ it("すべての素材を既定で選び、外した素材を除いて余白と�
     const dialog = screen.getByRole("dialog", { name: "ダウンロード" });
     expect(within(dialog).getByRole("radio", { name: /選択した素材/ })).toBeChecked();
     expect(
-      within(dialog).getByText("再生中の「音量を自動調整」を反映します。"),
-    ).toBeVisible();
+      within(dialog).getByRole("switch", { name: "音量を自動調整する" }),
+    ).toBeChecked();
     fireEvent.change(within(dialog).getByLabelText("後の余白（秒）"), {
       target: { value: "1.5" },
     });
@@ -320,7 +335,7 @@ it("すべての素材を既定で選び、外した素材を除いて余白と�
             selection: "materials",
             before_ms: 1000,
             after_ms: 1500,
-            gain_db: 12.4,
+            gain_db: 19,
           },
         }),
       ),
@@ -354,7 +369,12 @@ describe("ダウンロードする範囲", () => {
   };
   const click = vi.fn();
 
-  async function openPanel({ verified = true, gainDb = 0 } = {}) {
+  async function openPanel({
+    verified = true,
+    autoVolume = false,
+    loaded = true,
+    waveform = quietStereo as AudioWaveform,
+  } = {}) {
     click.mockReset();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(click);
     request.mockReset().mockImplementation((path: string) => {
@@ -382,7 +402,10 @@ describe("ダウンロードする範囲", () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <SelectionPanel gainDb={gainDb} />
+        <SelectionPanel
+          autoVolume={autoVolume}
+          waveform={loaded ? waveform : undefined}
+        />
       </QueryClientProvider>,
     );
     await screen.findByRole("button", { name: /次は新得です。/ });
@@ -406,7 +429,9 @@ describe("ダウンロードする範囲", () => {
     );
     const dialog = openDialog();
     expect(
-      dialog.getAllByRole("radio").map((radio) => radio.closest("label")?.textContent),
+      within(dialog.getByRole("group", { name: "ダウンロードする範囲" }))
+        .getAllByRole("radio")
+        .map((radio) => radio.closest("label")?.textContent),
     ).toEqual([
       "元の音声無加工のファイル2:00.0",
       "すべての素材全素材を1つに結合3件・0:36.0",
@@ -429,14 +454,15 @@ describe("ダウンロードする範囲", () => {
   });
 
   it("元の音声は余白も音量の倍率も使わず、元のファイルをそのままダウンロードする", async () => {
-    await openPanel({ gainDb: 6 });
+    await openPanel({ autoVolume: true });
     const dialog = openDialog();
     fireEvent.change(dialog.getByLabelText("前の余白（秒）"), {
       target: { value: "2.5" },
     });
     fireEvent.click(dialog.getByRole("radio", { name: /元の音声/ }));
     expect(dialog.queryByLabelText(/余白/)).toBeNull();
-    expect(dialog.queryByText(/音量を自動調整/)).toBeNull();
+    expect(dialog.queryByRole("switch")).toBeNull();
+    expect(dialog.queryByRole("group", { name: "出力形式" })).toBeNull();
     // 切り替えて戻しても、入力した余白は残る。
     fireEvent.click(dialog.getByRole("radio", { name: /すべての素材/ }));
     expect(dialog.getByLabelText("前の余白（秒）")).toHaveValue(2.5);
@@ -450,6 +476,75 @@ describe("ダウンロードする範囲", () => {
     await waitFor(() => expect(downloadDriveItem).toHaveBeenCalledWith(9, 1793));
     await waitFor(() => expect(screen.queryByRole("radio")).toBeNull());
     expect(exported()).toEqual([]);
+  });
+
+  it("音量とチャンネルを指定して書き出し、次に開いたときは初期値に戻す", async () => {
+    await openPanel();
+    let dialog = openDialog();
+    const volume = () => dialog.getByRole("switch", { name: "音量を自動調整する" });
+    expect(volume()).not.toBeChecked();
+    fireEvent.click(volume());
+    // 元の構成のままでは、使うチャンネルを尋ねない。
+    expect(
+      dialog.getByRole("radio", { name: "元のチャンネル構成を維持" }),
+    ).toBeChecked();
+    expect(dialog.queryByRole("group", { name: "使用するチャンネル" })).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: "ステレオ" }));
+    expect(dialog.getByRole("radio", { name: "左右両方" })).toBeChecked();
+    fireEvent.click(dialog.getByRole("radio", { name: "左チャンネル（L）" }));
+    submit(dialog);
+    await waitFor(() =>
+      expect(exported()).toEqual([
+        {
+          span_ids: [1, 2, 3],
+          selection: "materials",
+          before_ms: 1000,
+          after_ms: 1000,
+          gain_db: 12.98,
+          channel_output: "stereo",
+          channel_use: "left",
+        },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = openDialog();
+    expect(volume()).not.toBeChecked();
+    expect(
+      dialog.getByRole("radio", { name: "元のチャンネル構成を維持" }),
+    ).toBeChecked();
+  });
+
+  it("元の構成に戻すと、選んでいた側を送らない", async () => {
+    await openPanel();
+    const dialog = openDialog();
+    fireEvent.click(dialog.getByRole("radio", { name: "モノラル" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "右チャンネル（R）" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "元のチャンネル構成を維持" }));
+    submit(dialog);
+    await waitFor(() => expect(exported()).toHaveLength(1));
+    expect(exported()[0]).not.toHaveProperty("channel_output");
+    expect(exported()[0]).not.toHaveProperty("channel_use");
+  });
+
+  it("モノラルの音声では、使うチャンネルを選ばせない", async () => {
+    await openPanel({ waveform: quiet });
+    const dialog = openDialog();
+    fireEvent.click(dialog.getByRole("radio", { name: "ステレオ" }));
+    expect(dialog.queryByRole("group", { name: "使用するチャンネル" })).toBeNull();
+    submit(dialog);
+    await waitFor(() =>
+      expect(exported()[0]).toMatchObject({
+        channel_output: "stereo",
+        channel_use: "both",
+      }),
+    );
+  });
+
+  it("波形を読み終えるまでは、音量を調整できない", async () => {
+    await openPanel({ loaded: false });
+    expect(
+      openDialog().getByRole("switch", { name: "音量を自動調整する" }),
+    ).toBeDisabled();
   });
 
   it("開くたびに、チェックの有無から初期の範囲を決める", async () => {
@@ -486,7 +581,7 @@ describe("ダウンロードする範囲", () => {
   });
 
   it("文章のダウンロードは選んだ文章だけに出し、範囲の代わりに文章を示した共通の設定を開く", async () => {
-    await openPanel({ gainDb: 6 });
+    await openPanel({ autoVolume: true });
     const name = "この文章をダウンロード";
     expect(screen.queryByRole("button", { name })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /お忘れ物です。/ }));
@@ -507,7 +602,7 @@ describe("ダウンロードする範囲", () => {
           selection: "sentences",
           before_ms: 500,
           after_ms: 0,
-          gain_db: 6,
+          gain_db: 12.98,
         },
       ]),
     );

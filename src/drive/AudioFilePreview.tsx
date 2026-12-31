@@ -124,8 +124,6 @@ export function AudioFilePreview({
   const [autoVolumeFailed, setAutoVolumeFailed] = useState(false);
   const peak = waveformPeak(waveform.data);
   const gain = autoVolume && peak !== undefined ? playbackGain(peak) : 1;
-  // ダウンロードにも同じ倍率を掛ける（音声全体の最大振幅から求めた 1 つの値。最大振幅が目標より大きければ負）。
-  const exportGainDb = gain !== 1 ? Math.round(2000 * Math.log10(gain)) / 100 : 0;
   const connectPlaybackGain = usePlaybackGain(player, gain);
   const toggleAutoVolume = (enabled: boolean) => {
     // ユーザー操作の中で Web Audio につなぐ（自動再生の制限で無音にならないように）。
@@ -275,7 +273,8 @@ export function AudioFilePreview({
           selection={materialSelection}
           readOnly={readOnly}
           readOnlyNote={readOnlyNote}
-          gainDb={exportGainDb}
+          autoVolume={autoVolume}
+          waveform={waveform.data}
           downloadOpen={downloadOpen}
           onDownloadClose={() => setDownloadOpen(false)}
           onRunChange={setTranscriptRun}

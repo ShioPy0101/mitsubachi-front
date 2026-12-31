@@ -1,8 +1,16 @@
 import { useState } from "react";
+import { OptionCard } from "../aiMaterials/OptionCard";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
-import { downloadPaddingValid, type DownloadPadding } from "./audioDownload";
+import {
+  downloadPaddingValid,
+  type ChannelOutput,
+  type ChannelUse,
+  type DownloadPadding,
+  type DownloadProcessing,
+} from "./audioDownload";
+import { ChannelOutputFigure, ChannelUseFigure } from "./ChannelFigure";
 import { DownloadRangeFigure } from "./DownloadRangeFigure";
 
 // source：元の音声、all：すべての素材、selected：チェックした素材、sentence：1つの文章。
@@ -19,11 +27,16 @@ type DialogProps = {
   selected: DownloadMaterials;
   padding: DownloadPadding;
   onPaddingChange: (padding: DownloadPadding) => void;
+  // プレビューの「音量を自動調整」。初期値にだけ使い、ここで変えてもプレビューには影響しない。
   autoVolume: boolean;
+  // 音量を決める最大振幅が分かっているか。
+  volumeReady: boolean;
+  // 元の音声のチャンネル数。分からないときは undefined。
+  channelCount?: number;
   exporting: boolean;
   error: string;
   onClose: () => void;
-  onDownload: (range: DownloadRange) => void;
+  onDownload: (range: DownloadRange, processing: DownloadProcessing) => void;
 };
 
 // 「ダウンロード」を押したときに開く設定。素材の個別の選択は、開く前のプレビューで行う。
@@ -32,12 +45,28 @@ export function AudioDownloadDialog({
   ...props
 }: DialogProps & { open: boolean }) {
   return (
-    <Modal open={open} title="ダウンロード" onClose={props.onClose}>
+    <Modal
+      open={open}
+      title="ダウンロード"
+      className="audio-download-modal"
+      onClose={props.onClose}
+    >
       {/* 開くたびに作り直し、そのときのチェックの有無から初期の範囲を選び直す。 */}
       {open && <DownloadForm {...props} />}
     </Modal>
   );
 }
+
+const outputs: { value: ChannelOutput; label: string }[] = [
+  { value: "source", label: "元のチャンネル構成を維持" },
+  { value: "mono", label: "モノラル" },
+  { value: "stereo", label: "ステレオ" },
+];
+const uses: { value: ChannelUse; label: string }[] = [
+  { value: "both", label: "左右両方" },
+  { value: "left", label: "左チャンネル（L）" },
+  { value: "right", label: "右チャンネル（R）" },
+];
 
 function materialsLabel({ count, totalMs }: DownloadMaterials) {
   if (count === 0) return "0件";
@@ -51,13 +80,19 @@ function DownloadForm({
   selected,
   padding,
   onPaddingChange,
-  autoVolume,
+  autoVolume: initialAutoVolume,
+  volumeReady,
+  channelCount,
   exporting,
   error,
   onClose,
   onDownload,
 }: DialogProps) {
   const [picked, setPicked] = useState<DownloadRange>();
+  const [autoVolume, setAutoVolume] = useState(initialAutoVolume);
+  const [output, setOutput] = useState<ChannelOutput>("source");
+  const [use, setUse] = useState<ChannelUse>("both");
+  const mono = channelCount === 1;
   // 素材が1つも無い（元音声の確認情報が無いなど）ときは、選べるのは元の音声だけ。
   const range = sentence
     ? "sentence"
@@ -92,7 +127,13 @@ function DownloadForm({
       className="form-stack audio-download-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready) onDownload(range);
+        if (ready)
+          onDownload(range, {
+            autoVolume: autoVolume && volumeReady,
+            output,
+            // 元の構成のままと、左右の無いモノラルの音声では、使う側を選ばせない。
+            use: output === "source" || mono ? "both" : use,
+          });
       }}
     >
       {sentence ? (
@@ -164,8 +205,59 @@ function DownloadForm({
           <p className="field-hint">0〜30 秒の範囲で指定します。</p>
         </div>
       )}
-      {range !== "source" && autoVolume && (
-        <p className="field-hint">再生中の「音量を自動調整」を反映します。</p>
+      {range !== "source" && (
+        <>
+          <label className="audio-file-preview-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={autoVolume}
+              disabled={!volumeReady}
+              onChange={(event) => setAutoVolume(event.currentTarget.checked)}
+            />
+            音量を自動調整する
+          </label>
+          <fieldset className="audio-download-channels">
+            <legend>出力形式</legend>
+            <div className="option-choices">
+              {outputs.map(({ value, label }) => (
+                <OptionCard
+                  key={value}
+                  type="radio"
+                  name="audio-download-output"
+                  label={label}
+                  figure={
+                    <ChannelOutputFigure
+                      output={value}
+                      use={mono ? "both" : use}
+                      mono={mono}
+                    />
+                  }
+                  checked={output === value}
+                  onChange={() => setOutput(value)}
+                />
+              ))}
+            </div>
+          </fieldset>
+          {output !== "source" && !mono && (
+            <fieldset className="audio-download-channels">
+              <legend>使用するチャンネル</legend>
+              <div className="option-choices">
+                {uses.map(({ value, label }) => (
+                  <OptionCard
+                    key={value}
+                    type="radio"
+                    name="audio-download-use"
+                    label={label}
+                    figure={<ChannelUseFigure use={value} />}
+                    checked={use === value}
+                    onChange={() => setUse(value)}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </>
       )}
       {error && <p role="alert">{error}</p>}
       <div className="modal-actions">
