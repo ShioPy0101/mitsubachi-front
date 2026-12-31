@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
-import { peakColumns, WaveformPeaks } from "./waveformPeaks";
+import { expect, it, vi } from "vitest";
+import type { AudioSample } from "mediabunny";
+import { ChannelWaveformPeaks, peakColumns, WaveformPeaks } from "./waveformPeaks";
 
 it("keeps source offsets and silence while reducing PCM to bounded amplitude peaks", () => {
   const peaks = new WaveformPeaks();
@@ -39,4 +40,55 @@ it("5時間でも上限の区間数に収め、表示範囲の縦線ごとに最
   expect(Array.from(peakColumns(short, 0, 40, 8))).toEqual([
     0.25, 0.25, 0.5, 0.5, 0, 0, 0, 0,
   ]);
+});
+
+// 1 kHz。1 回の copyTo で 1 チャンネルだけを読む、mediabunny の AudioSample の代わり。
+function sampleOf(channels: number[][]) {
+  const copyTo = vi.fn((target: Float32Array, options: { planeIndex: number }) =>
+    target.set(channels[options.planeIndex]),
+  );
+  const sample = {
+    numberOfFrames: channels[0].length,
+    numberOfChannels: channels.length,
+    sampleRate: 1000,
+    copyTo,
+  };
+  return { sample: sample as unknown as AudioSample, copyTo };
+}
+
+it("統合した波形を変えずに、実際の数のチャンネルの波形も同じ読み込みから集める", () => {
+  const level = (value: number) => Array<number>(10).fill(value);
+  const { sample, copyTo } = sampleOf([level(0.75), level(0), level(-0.25)]);
+  const peaks = new ChannelWaveformPeaks(4, 3);
+  peaks.add(sample, 0);
+  peaks.add(sampleOf([level(0), level(0.5), level(0.25)]).sample, 10);
+  // チャンネルごとに読み直さない。
+  expect(copyTo).toHaveBeenCalledTimes(3);
+  const short = peaks.finish(20);
+  expect(Array.from(short.peaks)).toEqual([0.5 / 3, 0.25].map(Math.fround));
+  expect(short.channels?.map((channel) => Array.from(channel))).toEqual([
+    [0.75, 0],
+    [0, 0.5],
+    [0.25, 0.25],
+  ]);
+  // 容量を超えたら、統合した波形と同じ区切りにまとめる。
+  peaks.add(sampleOf([level(0.125), level(0.125), level(0.125)]).sample, 70);
+  const long = peaks.finish(80);
+  expect(long.bucketMs).toBe(20);
+  expect(long.channels?.map((channel) => Array.from(channel))).toEqual([
+    [0.75, 0, 0, 0.125],
+    [0.5, 0, 0, 0.125],
+    [0.25, 0, 0, 0.125],
+  ]);
+  expect(long.channels?.every(({ length }) => length === long.peaks.length)).toBe(true);
+});
+
+it("モノラルでは、統合した波形と重複するチャンネルの波形を持たない", () => {
+  const peaks = new ChannelWaveformPeaks(4, 1);
+  peaks.add(sampleOf([Array<number>(10).fill(0.5)]).sample, 0);
+  expect(peaks.finish(10)).toEqual({
+    durationMs: 10,
+    bucketMs: 10,
+    peaks: Float32Array.of(0.5),
+  });
 });
