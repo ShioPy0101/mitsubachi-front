@@ -540,6 +540,19 @@ describe("ダウンロードする範囲", () => {
     );
   });
 
+  it("3チャンネル以上の音声では、左右両方ではなくすべてのチャンネルを使うと示す", async () => {
+    await openPanel({
+      waveform: {
+        ...quiet,
+        channels: Array.from({ length: 6 }, () => Float32Array.of(0.1)),
+      },
+    });
+    const dialog = openDialog();
+    fireEvent.click(dialog.getByRole("radio", { name: "ステレオ" }));
+    expect(dialog.getByRole("radio", { name: "すべてのチャンネル" })).toBeChecked();
+    expect(dialog.queryByRole("radio", { name: "左右両方" })).toBeNull();
+  });
+
   it("波形を読み終えるまでは、音量を調整できない", async () => {
     await openPanel({ loaded: false });
     expect(

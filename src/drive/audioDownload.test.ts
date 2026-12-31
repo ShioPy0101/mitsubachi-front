@@ -48,6 +48,20 @@ describe("exportProcessing", () => {
     ).toBeCloseTo(gainFor(0.5), 1);
   });
 
+  it("3チャンネル以上をステレオにするときは、最も大きいチャンネルから倍率を決める", () => {
+    // 書き出し側の合成は、元の最大振幅を超えない（mitsubachi-go の回帰テストで確かめる）。
+    const surround = {
+      durationMs: 10,
+      bucketMs: 10,
+      peaks: Float32Array.of(0.2),
+      channels: [0.1, 0.1, 0.5, 0.1, 0.2, 0.2].map((peak) => Float32Array.of(peak)),
+    };
+    expect(
+      exportProcessing(surround, { autoVolume: true, output: "stereo", use: "both" })
+        .gain_db,
+    ).toBeCloseTo(gainFor(0.5), 1);
+  });
+
   it("読み終えていない波形と無音では、音量を変えない", () => {
     const settings = { autoVolume: true, output: "source", use: "both" } as const;
     expect(exportProcessing(undefined, settings)).toEqual({});
