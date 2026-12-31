@@ -5068,6 +5068,7 @@ tr.dragging-row .drive-item-info-action {
 }
 .audio-transcript-download-summary {
   margin-left: auto;
+  white-space: nowrap;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
@@ -5481,6 +5482,9 @@ tr.dragging-row .drive-item-info-action {
   accent-color: var(--color-primary);
 }
 .audio-download-range-text {
+  /* 文節の途中で折り返さず、最後の1語だけを次の行に残さない */
+  word-break: auto-phrase;
+  text-wrap: balance;
   display: grid;
   flex: 1;
   gap: 2px;
