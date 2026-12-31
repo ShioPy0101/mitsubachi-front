@@ -254,7 +254,8 @@ it("collects the sources in the chosen folder before starting", async () => {
 const byContent = () => screen.getByRole("radio", { name: "既存フォルダに振り分ける" });
 const sameFolder = () =>
   screen.getByRole("radio", { name: "それぞれの音声と同じフォルダ" });
-const supplement = "合うフォルダがなければ、ドライブ直下に保存します。";
+const supplement =
+  "新しいフォルダは作成しません。該当するフォルダがない場合は、ドライブ直下に保存します。";
 
 it("内容に合う既存のフォルダへの振り分けを、保存形式と一緒に依頼する", async () => {
   renderPage();
@@ -316,25 +317,29 @@ it("保存先の図は、フォルダの違いを名前で示し、保存形式�
   const gather = screen.getByRole("radio", { name: "1つのフォルダに集める" });
   const folders = (radio: HTMLElement) =>
     [...figure(radio).querySelectorAll("text")].map((text) => text.textContent);
-  const drawn = (radio: HTMLElement) => ({
-    files: figure(radio).querySelectorAll(".option-figure-file").length,
-    ranges: figure(radio).querySelectorAll(".option-figure-range").length,
-  });
+  // 図の中の、素材の色の並び。左の2フォルダ、右のフォルダの順。
+  const materials = (radio: HTMLElement) =>
+    [...figure(radio).querySelectorAll('g[class^="option-figure-material"]')].map(
+      (wave) => Number(wave.getAttribute("class")!.slice(-1)),
+    );
   expect(folders(sameFolder())).toEqual(["6月", "7月", "6月", "7月"]);
   expect(folders(gather)).toEqual(["6月", "7月", "まとめ"]);
-  expect(folders(byContent())).toEqual(["6月", "会議", "案内"]);
-  for (const radio of [sameFolder(), gather, byContent()])
-    expect(drawn(radio)).toEqual({ files: 4, ranges: 2 });
+  expect(folders(byContent())).toEqual(["6月", "7月", "会議", "案内"]);
+  const cards = [sameFolder(), gather, byContent()];
+  const fileCount = (radio: HTMLElement) =>
+    figure(radio).querySelectorAll(".option-figure-file").length;
+  // 分割しなければ、保存する前と同じ音声のまま入る。
+  for (const radio of cards) {
+    expect(materials(radio)).toEqual([0, 1, 2, 0, 1, 2]);
+    expect(fileCount(radio)).toBe(4);
+  }
   fireEvent.click(screen.getByRole("radio", { name: "個別の素材ファイルに分割する" }));
-  for (const radio of [sameFolder(), gather, byContent()])
-    expect(drawn(radio)).toEqual({ files: 6, ranges: 0 });
-  // 保存先が変わっても、同じ素材の波形は同じ色のままにする。
-  for (const radio of [sameFolder(), gather, byContent()])
-    expect(
-      [...figure(radio).querySelectorAll('g[class^="option-figure-material"]')].map(
-        (wave) => wave.getAttribute("class"),
-      ),
-    ).toEqual([0, 2, 0, 2].map((k) => `option-figure-material-${k}`));
+  // 6月の音声は2つの素材ファイルになる。奥のファイルから描く。
+  for (const radio of cards) {
+    expect(materials(radio)).toEqual([0, 1, 2, 1, 0, 2]);
+    expect(fileCount(radio)).toBe(5);
+    expect(figure(radio).querySelector(".option-figure-range")).toBeNull();
+  }
 });
 
 it("reuses the submission id when a lost reply is sent again", async () => {

@@ -444,7 +444,7 @@ function BatchForm({
         </div>
         {byContent && (
           <p className="field-hint">
-            合うフォルダがなければ、ドライブ直下に保存します。
+            新しいフォルダは作成しません。該当するフォルダがない場合は、ドライブ直下に保存します。
           </p>
         )}
         {!canPlace && (

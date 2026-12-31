@@ -52,16 +52,25 @@ function Name({ x, y = 73, children }: { x: number; y?: number; children: string
   );
 }
 
-/** x は左端、y は中心。plain は、素材に分かれる前の音声に使う。 */
-function Wave({ k, x, y, w, h, plain }: Box & { k: number; plain?: boolean }) {
+/** x は左端、y は中心。plain は、素材に分かれる前の音声に使う。from と to は、描く線の範囲。 */
+function Wave({
+  k,
+  x,
+  y,
+  w,
+  h,
+  plain,
+  from = 0,
+  to = voices[k].length,
+}: Box & { k: number; plain?: boolean; from?: number; to?: number }) {
   const step = w / voices[k].length;
   const width = step * 0.52;
   return (
     <g className={plain ? "option-figure-plain" : `option-figure-material-${k}`}>
-      {voices[k].map((peak, i) => (
+      {voices[k].slice(from, to).map((peak, i) => (
         <rect
           key={i}
-          x={x + i * step + (step - width) / 2}
+          x={x + (from + i) * step + (step - width) / 2}
           y={y - (peak * h) / 2}
           width={width}
           height={peak * h}
@@ -119,44 +128,60 @@ function Arrow({ x = 111, y = 36 }: { x?: number; y?: number }) {
   return <path className="option-figure-arrow" d={`M${x} ${y}h18m-6 -5l6 5l-6 5`} />;
 }
 
-/** split は、中の音声がそれぞれ複数の素材ファイルに分かれていることを表す。 */
+/** フォルダの中の音声ファイル。複数の素材が入っていれば、波形をその順に素材の色で塗り分ける。 */
+function FolderFile({ x, y, audio }: { x: number; y: number; audio: number[] }) {
+  const boundary = 4;
+  return (
+    <>
+      <File x={x} y={y} w={34} h={28} />
+      {audio.map((k, i) => (
+        <Wave
+          key={k}
+          k={k}
+          x={x + 4}
+          y={y + 16}
+          w={26}
+          h={18}
+          from={i === 0 ? 0 : boundary}
+          to={i < audio.length - 1 ? boundary : undefined}
+        />
+      ))}
+    </>
+  );
+}
+
+/** files は、中の音声ファイルごとの素材。split では、素材ごとのファイルに分けて重ねる。 */
 function Folder({
   x,
   w,
-  audio,
+  files,
   name,
   split,
-  marked,
 }: {
   x: number;
   w: number;
-  audio: number[];
+  files: number[][];
   name: string;
   split?: boolean;
-  marked?: boolean;
 }) {
   const pitch = 48;
-  const left = x + (w - pitch * audio.length) / 2;
+  const left = x + (w - pitch * files.length) / 2;
   return (
     <>
       <path className="option-figure-folder" d={`M${x} 62V10h16l5 6h${w - 21}v46z`} />
-      {audio.map((k, i) => (
-        <g key={k}>
-          {split && <File x={left + i * pitch + 10} y={21} w={34} h={28} />}
-          <File x={left + i * pitch + 7} y={25} w={34} h={28} />
-          {marked && (
-            <rect
-              className={`option-figure-range option-figure-material-${k}`}
-              x={left + i * pitch + 9.5}
-              y={32}
-              width={29}
-              height={18}
-              rx={3}
-            />
-          )}
-          <Wave k={k} x={left + i * pitch + 11} y={41} w={26} h={18} />
-        </g>
-      ))}
+      {files.map((audio, i) => {
+        const start = left + i * pitch;
+        if (!split || audio.length === 1)
+          return <FolderFile key={i} x={start + 7} y={25} audio={audio} />;
+        // 後ろのファイルも、波形の色でどの素材か分かるだけずらす。
+        const [front, back] = audio;
+        return (
+          <g key={i}>
+            <FolderFile x={start + 11} y={21} audio={[back]} />
+            <FolderFile x={start + 3} y={25} audio={[front]} />
+          </g>
+        );
+      })}
       <Name x={x + w / 2} y={76}>
         {name}
       </Name>
@@ -254,47 +279,46 @@ export function RenameFigure({ split }: { split: boolean }) {
   );
 }
 
-/** 保存先の図では、フォルダの名前と配置の違いを見せる。保存した音声には保存形式だけを反映する。 */
-type Placement = { split: boolean };
+// 保存先の3つの図は、処理前のフォルダと音声が同じで、保存先だけが違う。
+// 6月の音声には素材が2つ、7月の音声には1つ入っている。素材の色は、保存先や保存形式が変わっても変えない。
+// 区間の背景色は、分割せずに記録した区間だけを表すので、ここでは使わない。
+const june = [0, 1];
+const july = [2];
 
-export function SameFolderFigure({ split }: Placement) {
+function PlacementFigure({ children }: { children: ReactNode }) {
   return (
     <Figure height={80}>
-      <Folder x={2} w={46} audio={[0]} name="6月" />
-      <Folder x={56} w={46} audio={[2]} name="7月" />
+      <Folder x={2} w={46} files={[june]} name="6月" />
+      <Folder x={56} w={46} files={[july]} name="7月" />
       <Arrow />
-      <Folder x={138} w={46} audio={[0]} name="6月" split={split} marked={!split} />
-      <Folder x={192} w={46} audio={[2]} name="7月" split={split} marked={!split} />
+      {children}
     </Figure>
   );
 }
 
-export function OneFolderFigure({ split }: Placement) {
+export function SameFolderFigure({ split }: { split: boolean }) {
   return (
-    <Figure height={80}>
-      <Folder x={2} w={46} audio={[0]} name="6月" />
-      <Folder x={56} w={46} audio={[2]} name="7月" />
-      <Arrow />
-      <Folder
-        x={138}
-        w={100}
-        audio={[0, 2]}
-        name="まとめ"
-        split={split}
-        marked={!split}
-      />
-    </Figure>
+    <PlacementFigure>
+      <Folder x={138} w={46} files={[june]} name="6月" split={split} />
+      <Folder x={192} w={46} files={[july]} name="7月" split={split} />
+    </PlacementFigure>
   );
 }
 
-/** 同じフォルダにあった音声も、内容によって、元とは別の既存のフォルダに入る。 */
-export function ContentFolderFigure({ split }: Placement) {
+export function OneFolderFigure({ split }: { split: boolean }) {
   return (
-    <Figure height={80}>
-      <Folder x={2} w={100} audio={[0, 2]} name="6月" />
-      <Arrow />
-      <Folder x={138} w={46} audio={[0]} name="会議" split={split} marked={!split} />
-      <Folder x={192} w={46} audio={[2]} name="案内" split={split} marked={!split} />
-    </Figure>
+    <PlacementFigure>
+      <Folder x={138} w={100} files={[june, july]} name="まとめ" split={split} />
+    </PlacementFigure>
+  );
+}
+
+/** 元のフォルダとは別の、内容に合う既存のフォルダに入る。 */
+export function ContentFolderFigure({ split }: { split: boolean }) {
+  return (
+    <PlacementFigure>
+      <Folder x={138} w={46} files={[june]} name="会議" split={split} />
+      <Folder x={192} w={46} files={[july]} name="案内" split={split} />
+    </PlacementFigure>
   );
 }
