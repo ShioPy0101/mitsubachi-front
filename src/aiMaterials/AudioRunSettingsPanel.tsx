@@ -22,6 +22,7 @@ export function AudioRunSettingsPanel({
   const scopes = audioScopes(options);
   const canAnalyze = options.transcription !== "none";
   const canName = canAnalyze && options.gemini;
+  const named = settings.rename === true;
   const [notice, setNotice] = useState("");
   return (
     <div
@@ -34,15 +35,26 @@ export function AudioRunSettingsPanel({
         <div className="option-choices">
           {(
             [
-              ["rename", "元ファイルのまま保存する", <KeepFileFigure />],
-              ["split", "個別の素材ファイルに分割する", <SplitFilesFigure />],
+              [
+                "rename",
+                "元ファイルのまま保存する",
+                "素材ごとの区間を記録します。",
+                <KeepFileFigure named={named} />,
+              ],
+              [
+                "split",
+                "個別の素材ファイルに分割する",
+                "素材ごとに音声を作成します。",
+                <SplitFilesFigure named={named} />,
+              ],
             ] as const
-          ).map(([value, label, figure]) => (
+          ).map(([value, label, description, figure]) => (
             <OptionCard
               key={value}
               type="radio"
               name="audio-output"
               label={label}
+              description={description}
               figure={figure}
               checked={settings.output === value}
               onChange={() => {
@@ -80,8 +92,8 @@ export function AudioRunSettingsPanel({
           <OptionCard
             type="checkbox"
             label="内容に合わせて名前を変更する"
-            figure={<RenameFigure />}
-            checked={settings.rename === true}
+            figure={<RenameFigure split={settings.output === "split"} />}
+            checked={named}
             disabled={!canName}
             onChange={(event) => {
               const checked = event.target.checked;

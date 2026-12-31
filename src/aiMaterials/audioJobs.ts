@@ -49,7 +49,7 @@ export const jobSchema = z.object({
       model: audioModel.optional(),
       naming_only: z.boolean().optional(),
       keep_names: z.boolean().optional(),
-      folder_mode: z.enum(["none", "original", "ai"]).optional(),
+      folder_mode: z.enum(["none", "original", "ai", "existing"]).optional(),
     })
     .nullish(),
   split_stage: z.enum(["detecting", "generating"]).nullish(),
@@ -205,6 +205,8 @@ export type AudioOrganizingOptions = {
   detection: "silence" | "browser_vad";
   transcription: "none" | "browser" | "cloud";
   gemini: boolean;
+  // 内容に合う既存のフォルダへの振り分け（canPlaceByContent で読む）。
+  content_placement?: boolean;
 };
 
 export async function retryAudioSplit(organizationId: number, jobId: number) {
@@ -264,7 +266,7 @@ export type AudioRunRequest = {
   routing: boolean;
   naming_only?: true;
   keep_names?: true;
-  folder_mode?: "none" | "original" | "ai";
+  folder_mode?: "none" | "original" | "ai" | "existing";
 };
 
 export async function transitionBrowserRun(

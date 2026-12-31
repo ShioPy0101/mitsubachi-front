@@ -74,6 +74,7 @@ const submission = (id: string, extra = {}) => ({
 });
 
 let modes: { drive: boolean; batch: boolean };
+let contentPlacement: boolean | undefined;
 let usage: { limit: number | null; used: number; remaining: number | null };
 let history: ReturnType<typeof submission>[];
 let jobs: ReturnType<typeof job>[];
@@ -97,6 +98,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   modes = { drive: false, batch: true };
+  contentPlacement = true;
   usage = { limit: 5, used: 2, remaining: 3 };
   history = [];
   jobs = [];
@@ -126,7 +128,12 @@ beforeEach(() => {
           data: {
             ...access,
             audio_organizing: access.can_operate
-              ? { detection: "silence", transcription: "cloud", gemini: true }
+              ? {
+                  detection: "silence",
+                  transcription: "cloud",
+                  gemini: true,
+                  content_placement: contentPlacement,
+                }
               : null,
             processing_modes: modes,
             batch_max_sources: 3,
@@ -242,6 +249,97 @@ it("collects the sources in the chosen folder before starting", async () => {
     `${org}/drive_items/bulk_move`,
     { method: "POST", body: { drive_item_ids: [41], parent_id: 7 } },
   ]);
+});
+
+const byContent = () => screen.getByRole("radio", { name: "既存フォルダに振り分ける" });
+const sameFolder = () =>
+  screen.getByRole("radio", { name: "それぞれの音声と同じフォルダ" });
+const supplement =
+  "新しいフォルダは作成しません。該当するフォルダがない場合は、ドライブ直下に保存します。";
+
+it("内容に合う既存のフォルダへの振り分けを、保存形式と一緒に依頼する", async () => {
+  renderPage();
+  await pickFromDrive(["朝.mp3"]);
+  expect(sameFolder()).toBeChecked();
+  expect(screen.queryByText(supplement)).not.toBeInTheDocument();
+  fireEvent.click(byContent());
+  expect(byContent()).toBeChecked();
+  expect(sameFolder()).not.toBeChecked();
+  expect(screen.getByText(supplement)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", { name: "個別の素材ファイルに分割する" }));
+  fireEvent.click(await startButton());
+  await waitFor(() => expect(starts()).toHaveLength(1));
+  expect(starts()[0].settings).toMatchObject({
+    scope: "full",
+    folder_mode: "existing",
+  });
+  expect(starts()[0].settings).not.toHaveProperty("naming_only");
+});
+
+it("振り分けに必要な素材解析を一緒に有効にし、解析を外すと元のフォルダに戻す", async () => {
+  renderPage();
+  const analysis = await screen.findByRole("checkbox", {
+    name: "素材の内容を解析する",
+  });
+  fireEvent.click(analysis);
+  expect(analysis).not.toBeChecked();
+  fireEvent.click(byContent());
+  expect(analysis).toBeChecked();
+  expect(
+    screen.getByText("保存先の振り分けに必要な素材解析を有効にしました。"),
+  ).toBeInTheDocument();
+  fireEvent.click(analysis);
+  expect(sameFolder()).toBeChecked();
+  expect(
+    screen.getByText(
+      "素材解析を無効にしたため、保存先を「それぞれの音声と同じフォルダ」に戻しました。",
+    ),
+  ).toBeInTheDocument();
+});
+
+it.each([false, undefined])(
+  "組織で使えない（content_placement: %s）ときは、振り分けを選べない",
+  async (value) => {
+    contentPlacement = value;
+    renderPage();
+    await screen.findByRole("radio", { name: "それぞれの音声と同じフォルダ" });
+    expect(byContent()).toBeDisabled();
+    expect(
+      screen.getByText("既存フォルダへの振り分けは組織の設定で利用できません。"),
+    ).toBeInTheDocument();
+  },
+);
+
+it("保存先の図は、フォルダの違いを名前で示し、保存形式を中の音声に反映する", async () => {
+  renderPage();
+  await screen.findByRole("radio", { name: "それぞれの音声と同じフォルダ" });
+  const figure = (radio: HTMLElement) => radio.closest("label")!.querySelector("svg")!;
+  const gather = screen.getByRole("radio", { name: "1つのフォルダに集める" });
+  const folders = (radio: HTMLElement) =>
+    [...figure(radio).querySelectorAll("text")].map((text) => text.textContent);
+  // 図の中の、素材の色の並び。左の2フォルダ、右のフォルダの順。
+  const materials = (radio: HTMLElement) =>
+    [...figure(radio).querySelectorAll('g[class^="option-figure-material"]')].map(
+      (wave) => Number(wave.getAttribute("class")!.slice(-1)),
+    );
+  expect(folders(sameFolder())).toEqual(["6月", "7月", "6月", "7月"]);
+  expect(folders(gather)).toEqual(["6月", "7月", "まとめ"]);
+  expect(folders(byContent())).toEqual(["6月", "7月", "会議", "案内"]);
+  const cards = [sameFolder(), gather, byContent()];
+  const fileCount = (radio: HTMLElement) =>
+    figure(radio).querySelectorAll(".option-figure-file").length;
+  // 分割しなければ、保存する前と同じ音声のまま入る。
+  for (const radio of cards) {
+    expect(materials(radio)).toEqual([0, 1, 2, 0, 1, 2]);
+    expect(fileCount(radio)).toBe(4);
+  }
+  fireEvent.click(screen.getByRole("radio", { name: "個別の素材ファイルに分割する" }));
+  // 6月の音声は2つの素材ファイルになる。奥のファイルから描く。
+  for (const radio of cards) {
+    expect(materials(radio)).toEqual([0, 1, 2, 1, 0, 2]);
+    expect(fileCount(radio)).toBe(5);
+    expect(figure(radio).querySelector(".option-figure-range")).toBeNull();
+  }
 });
 
 it("reuses the submission id when a lost reply is sent again", async () => {

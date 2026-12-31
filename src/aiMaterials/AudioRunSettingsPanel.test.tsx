@@ -1,17 +1,17 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { AudioRunSettingsPanel } from "./AudioRunSettingsPanel";
 import type { AudioOrganizingOptions } from "./audioJobs";
 import { normalizeAudioRunSettings } from "./audioRunSettings";
 
-function renderPanel(gemini = true) {
+function renderPanel(gemini = true, change = {}) {
   const options = {
     detection: "silence",
     transcription: "cloud",
     gemini,
   } as AudioOrganizingOptions;
-  const settings = normalizeAudioRunSettings(options, "available");
+  const settings = { ...normalizeAudioRunSettings(options, "available"), ...change };
   const onChange = vi.fn();
   render(
     <AudioRunSettingsPanel options={options} settings={settings} onChange={onChange} />,
@@ -36,8 +36,42 @@ it("利用できないAI処理は、図を押しても変わらない", () => {
   expect(onChange).not.toHaveBeenCalled();
 });
 
-it("図の中の文字を、選択肢の名前に含めない", () => {
+const namesIn = (name: string) =>
+  [...figureOf(name).querySelectorAll("text")].map((text) => text.textContent);
+
+it("保存形式の図は、各形式を選んだ結果を、自動命名の設定に合わせたファイル名で示す", () => {
+  renderPanel(true, { rename: false });
+  expect(namesIn("元ファイルのまま保存する")).toEqual(["録音.wav", "録音.wav"]);
+  expect(namesIn("個別の素材ファイルに分割する")).toEqual([
+    "録音.wav",
+    "001.wav",
+    "002.wav",
+    "003.wav",
+  ]);
+  cleanup();
+  renderPanel(true, { rename: true });
+  expect(namesIn("元ファイルのまま保存する")).toEqual(["録音.wav", "朝会.wav"]);
+  expect(namesIn("個別の素材ファイルに分割する")).toEqual([
+    "録音.wav",
+    "挨拶.wav",
+    "予定.wav",
+    "案内.wav",
+  ]);
+});
+
+it("名前の変更の図は、選んでいなくても変更した結果を、保存形式に合わせて示す", () => {
+  renderPanel(true, { rename: false, output: "rename" });
+  expect(namesIn("内容に合わせて名前を変更する")).toEqual(["録音.wav", "朝会.wav"]);
+  cleanup();
+  renderPanel(true, { rename: false, output: "split" });
+  expect(namesIn("内容に合わせて名前を変更する")).toEqual(["001.wav", "挨拶.wav"]);
+});
+
+it("図の中の文字と説明文を、選択肢の名前に含めない", () => {
   renderPanel();
+  expect(
+    screen.getByRole("radio", { name: "元ファイルのまま保存する" }),
+  ).toHaveAccessibleDescription("素材ごとの区間を記録します。");
   expect(
     screen.getByRole("checkbox", { name: "内容に合わせて名前を変更する" }),
   ).toBeChecked();

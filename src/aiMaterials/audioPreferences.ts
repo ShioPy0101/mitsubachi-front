@@ -18,6 +18,7 @@ const schema = z.object({
         detection: z.enum(["silence", "browser_vad"]),
         transcription: z.enum(["none", "browser", "cloud"]),
         gemini: z.boolean(),
+        content_placement: z.boolean().optional(),
       })
       .nullable(),
     // 新しい処理を始められる入口（canStartOrganizing で読む）。

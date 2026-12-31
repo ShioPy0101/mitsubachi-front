@@ -132,6 +132,10 @@
   color: var(--color-text-secondary);
 }
 
+.batch-destination-notice:empty {
+  display: none;
+}
+
 .batch-start {
   justify-items: start;
   padding-top: var(--space-4);

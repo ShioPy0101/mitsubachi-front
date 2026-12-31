@@ -13,14 +13,17 @@ const storedSettings = z.object({
   output: audioOutput.optional(),
   // 内容に合わせて名前を変更するか。保存値で未指定なら変更しない。
   rename: z.boolean().optional(),
-  folderMode: z.enum(["none", "original", "ai"]).optional(),
+  folderMode: z.enum(["none", "original", "ai", "existing"]).optional(),
   mode: audioMode.nullable(),
   model: audioModel.nullable(),
   destination: z.enum(["current", "folder", "auto"]),
   folderId: z.number().int().positive().nullable(),
   folderName: z.string(),
 });
-export type AudioRunSettings = z.infer<typeof storedSettings>;
+export type AudioRunSettings = z.infer<typeof storedSettings> & {
+  // 内容に合う既存のフォルダへ振り分けるか。開始のたびに選ぶ保存先なので、保存値には含めない。
+  placeByContent?: boolean;
+};
 export type AudioMode = z.infer<typeof audioMode>;
 export type AudioModel = z.infer<typeof audioModel>;
 export type AudioOutput = z.infer<typeof audioOutput>;
@@ -75,6 +78,15 @@ export function audioScopes(options: AudioOrganizingOptions) {
   if (options.transcription === "none") return ["split"] as const;
   if (!options.gemini) return ["split", "transcription"] as const;
   return ["split", "transcription", "full"] as const;
+}
+
+// 内容に合う既存のフォルダを選べるか。返さない（更新前の）API では選べない。
+export function canPlaceByContent(options: AudioOrganizingOptions) {
+  return (
+    options.content_placement === true &&
+    options.gemini &&
+    options.transcription !== "none"
+  );
 }
 
 export function normalizeAudioRunSettings(
@@ -154,10 +166,11 @@ export function useStoredAudioRunSettings(
   };
 }
 
-// リクエストの保存先は表示中の保存形式と命名設定から決める。
+// リクエストの保存先は、表示中の保存形式・命名設定・保存先の選択から決める。
 export function folderModeFor(
-  settings: Pick<AudioRunSettings, "output" | "rename" | "scope">,
-): "none" | "original" | "ai" {
+  settings: Pick<AudioRunSettings, "output" | "rename" | "scope" | "placeByContent">,
+): "none" | "original" | "ai" | "existing" {
+  if (settings.placeByContent && settings.scope === "full") return "existing";
   if (settings.output === "rename") return "none";
   return settings.scope === "full" && settings.rename ? "ai" : "original";
 }
