@@ -318,15 +318,15 @@ function Files({
       {files.map(({ name, materials }, i) => (
         <g key={name}>
           <Recording
-            x={placed.x + 4}
+            x={placed.x + 3.5}
             y={y + i * placed.row}
-            w={split ? 15 : 24}
+            w={split ? 14 : 24}
             h={13}
             materials={materials}
             marked={!split}
           />
           <Name
-            x={placed.x + (split ? 22 : 32)}
+            x={placed.x + (split ? 20 : 31)}
             y={y + 11 + i * placed.row}
             changed={named}
             light
