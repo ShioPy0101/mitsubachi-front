@@ -23,6 +23,8 @@ type DialogProps = {
   sentence?: { start_ms: number; end_ms: number; text: string };
   // 分からないときは undefined。
   sourceDurationMs?: number;
+  // 元音声の加工は、解析時と同じファイルであることを確認できる場合に限る。
+  sourceVerified: boolean;
   all: DownloadMaterials;
   selected: DownloadMaterials;
   padding: DownloadPadding;
@@ -112,6 +114,7 @@ function materialsLabel({ count, totalMs }: DownloadMaterials) {
 function DownloadForm({
   sentence,
   sourceDurationMs,
+  sourceVerified,
   all,
   selected,
   padding,
@@ -139,7 +142,7 @@ function DownloadForm({
     {
       value: "source" as const,
       name: "元の音声",
-      description: "無加工のファイル",
+      description: "無音区間も含めた音声全体",
       amount: sourceDurationMs ? formatAudioTime(sourceDurationMs, 1) : undefined,
       disabled: false,
     },
@@ -166,10 +169,10 @@ function DownloadForm({
         event.preventDefault();
         if (ready)
           onDownload(range, {
-            autoVolume: autoVolume && volumeReady,
-            output,
+            autoVolume: autoVolume && volumeReady && sourceVerified,
+            output: sourceVerified ? output : "source",
             // 元の構成のままと、左右の無いモノラルの音声では、使う側を選ばせない。
-            use: output === "source" || mono ? "both" : use,
+            use: !sourceVerified || output === "source" || mono ? "both" : use,
           });
       }}
     >
@@ -242,62 +245,61 @@ function DownloadForm({
           <p className="field-hint">0〜30 秒の範囲で指定します。</p>
         </div>
       )}
-      {range !== "source" && (
-        <>
-          <label className="audio-file-preview-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={autoVolume}
-              disabled={!volumeReady}
-              onChange={(event) => setAutoVolume(event.currentTarget.checked)}
-            />
-            音量を自動調整する
-          </label>
-          <fieldset className="audio-download-channels">
-            <legend>出力形式</legend>
-            <div className="option-choices">
-              {outputs.map(({ value, label }) => (
-                <OptionCard
-                  key={value}
-                  type="radio"
-                  name="audio-download-output"
-                  label={label}
-                  figure={
-                    <ChannelOutputFigure
-                      output={value}
-                      use={mono ? "both" : use}
-                      channelCount={channelCount}
-                    />
-                  }
-                  checked={output === value}
-                  onChange={() => setOutput(value)}
+      <label className="audio-file-preview-switch">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={sourceVerified && autoVolume}
+          disabled={!sourceVerified || !volumeReady}
+          onChange={(event) => setAutoVolume(event.currentTarget.checked)}
+        />
+        音量を自動調整する
+      </label>
+      <fieldset className="audio-download-channels">
+        <legend>出力形式</legend>
+        <div className="option-choices">
+          {outputs.map(({ value, label }) => (
+            <OptionCard
+              key={value}
+              type="radio"
+              name="audio-download-output"
+              label={label}
+              figure={
+                <ChannelOutputFigure
+                  output={value}
+                  use={mono ? "both" : use}
+                  channelCount={channelCount}
                 />
-              ))}
-            </div>
-          </fieldset>
-          {output !== "source" && !mono && (
-            <fieldset className="audio-download-channels">
-              <legend>使用するチャンネル</legend>
-              <div className="option-choices">
-                {uses.map(({ value, label }) => (
-                  <OptionCard
-                    key={value}
-                    type="radio"
-                    name="audio-download-use"
-                    // 3チャンネル以上では、左右のほかのチャンネルも合成する。
-                    label={surround && value === "both" ? allChannels : label}
-                    figure={
-                      <ChannelUseFigure use={value} channelCount={channelCount} />
-                    }
-                    checked={use === value}
-                    onChange={() => setUse(value)}
-                  />
-                ))}
-              </div>
-            </fieldset>
-          )}
-        </>
+              }
+              checked={(sourceVerified ? output : "source") === value}
+              disabled={!sourceVerified}
+              onChange={() => setOutput(value)}
+            />
+          ))}
+        </div>
+      </fieldset>
+      {!mono && (
+        <fieldset className="audio-download-channels">
+          <legend>使用するチャンネル</legend>
+          <div className="option-choices">
+            {uses.map(({ value, label }) => (
+              <OptionCard
+                key={value}
+                type="radio"
+                name="audio-download-use"
+                // 3チャンネル以上では、左右のほかのチャンネルも合成する。
+                label={surround && value === "both" ? allChannels : label}
+                figure={<ChannelUseFigure use={value} channelCount={channelCount} />}
+                checked={use === value}
+                disabled={!sourceVerified || output === "source"}
+                onChange={() => setUse(value)}
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {!sourceVerified && (
+        <p className="field-hint">元音声の確認情報がないため、加工できません。</p>
       )}
       {error && <p role="alert">{error}</p>}
       <div className="modal-actions">

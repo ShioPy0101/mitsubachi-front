@@ -199,9 +199,9 @@ export function AudioTranscriptPanel({
   // 素材か文章の区間を、サーバーで切り出してつなげ、ブラウザのダウンロードとして受け取る。
   const exportSpans = async (
     spans: { id: number }[],
-    selection: "materials" | "sentences",
+    selection: "materials" | "sentences" | "source",
     { before, after }: DownloadPadding,
-    processing: DownloadProcessing,
+    processing: ReturnType<typeof exportProcessing>,
   ) => {
     const reply = await apiRequest<{ data: { token: string } }>(
       `${path}/${run.id}/exports`,
@@ -212,7 +212,7 @@ export function AudioTranscriptPanel({
           selection,
           before_ms: Math.round(before * 1000),
           after_ms: Math.round(after * 1000),
-          ...exportProcessing(waveform, processing),
+          ...processing,
         },
       },
     );
@@ -251,22 +251,27 @@ export function AudioTranscriptPanel({
     setExporting(true);
     setExportError("");
     try {
-      // 元の音声は切り出しや音量の調整を通さず、ドライブのダウンロードで元のファイルをそのまま受け取る。
-      if (range === "source") await downloadDriveItem(organizationId, itemId);
-      else if (range === "sentence") {
+      const processingOptions = exportProcessing(waveform, processing);
+      if (range === "source") {
+        // 加工が不要なら元ファイルをそのまま受け取り、再エンコードしない。
+        if (!run.source_verified || Object.keys(processingOptions).length === 0)
+          await downloadDriveItem(organizationId, itemId);
+        else
+          await exportSpans([], "source", { before: 0, after: 0 }, processingOptions);
+      } else if (range === "sentence") {
         if (sentenceDownload)
           await exportSpans(
             [sentenceDownload.span],
             "sentences",
             sentenceDownload.padding,
-            processing,
+            processingOptions,
           );
       } else
         await exportSpans(
           range === "all" ? downloadable : chosen,
           "materials",
           padding,
-          processing,
+          processingOptions,
         );
       closeDownload();
     } catch (err) {
@@ -471,6 +476,7 @@ export function AudioTranscriptPanel({
         open={downloadOpen || !!sentenceDownload}
         sentence={sentenceDownload?.span}
         sourceDurationMs={run.duration_ms ?? undefined}
+        sourceVerified={run.source_verified}
         all={amount(downloadable)}
         selected={chosenAmount}
         padding={sentenceDownload?.padding ?? padding}
