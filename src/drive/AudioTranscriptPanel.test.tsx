@@ -484,12 +484,15 @@ describe("ダウンロードする範囲", () => {
     const volume = () => dialog.getByRole("switch", { name: "音量を自動調整する" });
     expect(volume()).not.toBeChecked();
     fireEvent.click(volume());
-    // 元の構成のままでは、使うチャンネルを尋ねない。
+    // 元の構成のままでも、使うチャンネルの選択肢を無効状態で示す。
     expect(
       dialog.getByRole("radio", { name: "元のチャンネル構成を維持" }),
     ).toBeChecked();
-    expect(dialog.queryByRole("group", { name: "使用するチャンネル" })).toBeNull();
+    const channels = within(dialog.getByRole("group", { name: "使用するチャンネル" }));
+    expect(channels.getAllByRole("radio")).toHaveLength(3);
+    channels.getAllByRole("radio").forEach((radio) => expect(radio).toBeDisabled());
     fireEvent.click(dialog.getByRole("radio", { name: "ステレオ" }));
+    channels.getAllByRole("radio").forEach((radio) => expect(radio).toBeEnabled());
     expect(dialog.getByRole("radio", { name: "左右両方" })).toBeChecked();
     fireEvent.click(dialog.getByRole("radio", { name: "左チャンネル（L）" }));
     submit(dialog);
@@ -518,7 +521,14 @@ describe("ダウンロードする範囲", () => {
     await openPanel();
     const dialog = openDialog();
     fireEvent.click(dialog.getByRole("radio", { name: "モノラル" }));
-    fireEvent.click(dialog.getByRole("radio", { name: "右チャンネル（R）" }));
+    const right = dialog.getByRole("radio", { name: "右チャンネル（R）" });
+    expect(right).toBeEnabled();
+    fireEvent.click(right);
+    fireEvent.click(dialog.getByRole("radio", { name: "元のチャンネル構成を維持" }));
+    expect(right).toBeDisabled();
+    fireEvent.click(dialog.getByRole("radio", { name: "モノラル" }));
+    expect(right).toBeEnabled();
+    expect(right).toBeChecked();
     fireEvent.click(dialog.getByRole("radio", { name: "元のチャンネル構成を維持" }));
     submit(dialog);
     await waitFor(() => expect(exported()).toHaveLength(1));

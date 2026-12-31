@@ -276,7 +276,7 @@ function DownloadForm({
               ))}
             </div>
           </fieldset>
-          {output !== "source" && !mono && (
+          {!mono && (
             <fieldset className="audio-download-channels">
               <legend>使用するチャンネル</legend>
               <div className="option-choices">
@@ -291,6 +291,7 @@ function DownloadForm({
                       <ChannelUseFigure use={value} channelCount={channelCount} />
                     }
                     checked={use === value}
+                    disabled={output === "source"}
                     onChange={() => setUse(value)}
                   />
                 ))}
