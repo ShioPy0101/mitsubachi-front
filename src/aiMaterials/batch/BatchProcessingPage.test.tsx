@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { StrictMode } from "react";
 import {
   BrowserRouter,
@@ -80,6 +87,7 @@ const submission = (id: string, extra = {}) => ({
 
 let modes: { drive: boolean; batch: boolean };
 let contentPlacement: boolean | undefined;
+let naming: { naming_examples?: string[]; can_manage?: boolean };
 let usage: { limit: number | null; used: number; remaining: number | null };
 let history: ReturnType<typeof submission>[];
 let jobs: ReturnType<typeof job>[];
@@ -104,6 +112,7 @@ beforeEach(() => {
   sessionStorage.clear();
   modes = { drive: false, batch: true };
   contentPlacement = true;
+  naming = {};
   usage = { limit: 5, used: 2, remaining: 3 };
   history = [];
   jobs = [];
@@ -142,6 +151,7 @@ beforeEach(() => {
               : null,
             processing_modes: modes,
             batch_max_sources: 3,
+            ...naming,
           },
         };
       if (url.startsWith(`${submissionsPath}/`))
@@ -952,5 +962,61 @@ describe("アップロード直後の音声の受け取り", () => {
     expect(await startButton()).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "長時間.mp3を一覧から外す" }));
     expect(await startButton()).toBeEnabled();
+  });
+});
+
+it("素材の命名は、組織の設定を変更できる利用者にだけ出す", async () => {
+  naming = { naming_examples: ["駅名_放送種別"], can_manage: false };
+  const { unmount } = renderPage();
+  await screen.findByRole("heading", { name: "1. 音声を選ぶ" });
+  expect(screen.queryByRole("heading", { name: "素材の命名" })).toBeNull();
+  unmount();
+
+  naming.can_manage = true;
+  renderPage();
+  await screen.findByRole("heading", { name: "素材の命名" });
+  expect(screen.getByRole("textbox", { name: "希望する名前 1" })).toHaveValue(
+    "駅名_放送種別",
+  );
+});
+
+describe("素材の命名を編集中に、別のタブから戻って設定を取り直したとき", () => {
+  const input = () => screen.getByRole("textbox", { name: "希望する名前 1" });
+  const preferenceLoads = () =>
+    vi
+      .mocked(apiRequest)
+      .mock.calls.filter(([url]) => url.endsWith("/audio_preferences")).length;
+  async function editAndReturn(beforeReturn: () => void) {
+    naming = { naming_examples: ["駅名_放送種別"], can_manage: true };
+    renderPage();
+    await screen.findByRole("heading", { name: "素材の命名" });
+    fireEvent.change(input(), { target: { value: "編集中の形式" } });
+    beforeReturn();
+    const loads = preferenceLoads();
+    fireEvent(window, new Event("visibilitychange"));
+    await waitFor(() => expect(preferenceLoads()).toBe(loads + 1));
+    // 応答が画面に反映されるのを待つ。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  }
+
+  it("ほかの管理者が設定を変えていても、入力を残す", async () => {
+    await editAndReturn(() => {
+      naming.naming_examples = ["ほかの管理者の形式"];
+    });
+    expect(input()).toHaveValue("編集中の形式");
+  });
+
+  it("取り直しに失敗しても、画面と入力を残す", async () => {
+    const reply = vi.mocked(apiRequest).getMockImplementation()!;
+    await editAndReturn(() =>
+      vi
+        .mocked(apiRequest)
+        .mockImplementation((url, init) =>
+          url.endsWith("/audio_preferences")
+            ? Promise.reject(new Error("通信に失敗しました。"))
+            : reply(url, init),
+        ),
+    );
+    expect(input()).toHaveValue("編集中の形式");
   });
 });

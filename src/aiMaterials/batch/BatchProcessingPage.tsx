@@ -15,6 +15,7 @@ import { useToast } from "../../components/ToastProvider";
 import { errorMessage } from "../../api/errors";
 import { bulkMove, driveKeys } from "../../drive/api";
 import { formatStorage } from "../../storage/storageUnits";
+import { AudioNamingSettings } from "../AudioNamingSettings";
 import { AudioOrganizingProgress } from "../AudioOrganizingProgress";
 import { AudioRunSettingsPanel } from "../AudioRunSettingsPanel";
 import { audioFileAccept, type AudioOrganizingOptions } from "../audioJobs";
@@ -72,7 +73,8 @@ export function BatchProcessingPage() {
       </div>
       {preferences.isPending ? (
         <LoadingIndicator label="設定を読み込んでいます" />
-      ) : preferences.isError ? (
+      ) : preferences.isLoadingError ? (
+        // 取り直しの失敗では、読み込み済みの設定で画面を保ち、入力中の内容を消さない。
         <ErrorState
           message={errorMessage(preferences.error)}
           onRetry={() => void preferences.refetch()}
@@ -86,6 +88,12 @@ export function BatchProcessingPage() {
           canStart={canStartOrganizing(preferences.data, "batch")}
           limits={preferences.data.limits ?? fallbackAudioLimits}
           maxSources={preferences.data.batch_max_sources ?? undefined}
+          naming={
+            // 名前を付けるのは素材の解析なので、使わない組織には出さない。
+            options.gemini && preferences.data.can_manage
+              ? (preferences.data.naming_examples ?? undefined)
+              : undefined
+          }
         />
       ) : preferences.data.enabled ? (
         <ReadOnlyWorkspace
@@ -129,12 +137,15 @@ function BatchWorkspace({
   canStart,
   limits,
   maxSources = limits.max_sources,
+  naming,
 }: {
   organizationId: number;
   options: AudioOrganizingOptions;
   canStart: boolean;
   limits: AudioLimits;
   maxSources?: number;
+  // 変更できる利用者にだけ渡す、希望する素材名の一覧。
+  naming?: string[];
 }) {
   const { user } = useAuth();
   const capability = useBrowserCapability();
@@ -161,6 +172,9 @@ function BatchWorkspace({
         <p className="form-message form-message-warn">
           この組織では、新しい一括処理を始められません。過去の処理の確認はできます。
         </p>
+      )}
+      {naming && (
+        <AudioNamingSettings organizationId={organizationId} examples={naming} />
       )}
       <AudioOrganizingProgress
         organizationId={organizationId}
