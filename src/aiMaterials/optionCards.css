@@ -5,6 +5,7 @@
   --figure-material-0: #9a83cb;
   --figure-material-1: #e48299;
   --figure-material-2: #ec9a5e;
+  --figure-material-3: #6fae9c;
 }
 
 :root[data-color-mode="dark"] {
@@ -21,6 +22,21 @@
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
+}
+
+/* 3択は、2枚と1枚に分かれて折り返さないよう、並ぶ幅があるときだけ3列にする。 */
+.option-choices-container {
+  container-type: inline-size;
+}
+
+.option-choices-3 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 38.5rem) {
+  .option-choices-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .option-toggles {
@@ -94,6 +110,25 @@
   font-weight: 600;
 }
 
+/* 項目名の先頭にそろえるため、ラジオボタンの列を空ける。 */
+.option-card-label:has(.option-card-description) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: var(--space-1);
+}
+
+/* 対応するブラウザでは、日本語を文節の途中で折り返さない。 */
+.option-card-label > span {
+  word-break: auto-phrase;
+}
+
+.option-card-description {
+  grid-column: 2;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
 .option-card-checkbox > .option-card-label {
   flex: 1 1 15rem;
   padding-block: var(--space-2);
@@ -116,7 +151,6 @@
 /* 図の中の文字が 12px を下回らないよう、等倍より小さくしない幅で置く。 */
 .option-figure {
   width: 100%;
-  max-width: 280px;
   margin-inline: auto;
   padding: var(--space-2) var(--space-1);
   fill: var(--figure-ink);
@@ -159,10 +193,15 @@
   fill: var(--figure-material-2);
 }
 
+.option-figure-material-3 {
+  fill: var(--figure-material-3);
+}
+
 .option-figure-range {
   opacity: 0.22;
 }
 
-.option-figure-name {
+.option-figure-name,
+.option-figure-folder-name {
   font-weight: 700;
 }

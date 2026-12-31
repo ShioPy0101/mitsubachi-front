@@ -30,13 +30,19 @@ import {
 } from "../audioPreferences";
 import {
   audioRunDoesNothing,
+  canPlaceByContent,
   normalizeAudioRunSettings,
   useBrowserCapability,
   useStoredAudioRunSettings,
+  type AudioRunSettings,
 } from "../audioRunSettings";
 import { audioSubmissionKeys } from "../audioSubmissions";
 import { OptionCard } from "../OptionCard";
-import { OneFolderFigure, SameFolderFigure } from "../optionFigures";
+import {
+  ContentFolderFigure,
+  OneFolderFigure,
+  SameFolderFigure,
+} from "../optionFigures";
 import { useAudioOrganizing } from "../useAudioOrganizing";
 import { readBatchHandoff } from "./batchHandoff";
 import { DriveJobHistory } from "./DriveJobHistory";
@@ -207,6 +213,26 @@ function BatchForm({
     () => normalizeAudioRunSettings(options, capability, saved),
     [options, capability, saved],
   );
+  const [placeByContent, setPlaceByContent] = useState(false);
+  const [placementNotice, setPlacementNotice] = useState("");
+  const canPlace = canPlaceByContent(options);
+  // 内容から保存先を選ぶには素材解析が要る。組織の設定が変わって使えなくなったときも、元のフォルダに戻す。
+  const byContent = placeByContent && canPlace && settings.scope === "full";
+  const run: AudioRunSettings = { ...settings, placeByContent: byContent };
+  const chooseDestination = (next: FolderChoice | null, content = false) => {
+    setFolder(next);
+    setPlaceByContent(content);
+    setPlacementNotice("");
+  };
+  const changeSettings = (next: AudioRunSettings) => {
+    save(normalizeAudioRunSettings(options, capability, next));
+    if (byContent && next.scope !== "full") {
+      setPlaceByContent(false);
+      setPlacementNotice(
+        "素材解析を無効にしたため、保存先を「それぞれの音声と同じフォルダ」に戻しました。",
+      );
+    } else setPlacementNotice("");
+  };
   const batch = useBatchSources(organizationId, user?.id, {
     maxSources,
     maxBytes: limits.max_source_bytes,
@@ -243,11 +269,10 @@ function BatchForm({
         }
       }
       const ids = items.map(({ id }) => id);
-      const content = JSON.stringify([[...ids].sort((a, b) => a - b), settings]);
+      const content = JSON.stringify([[...ids].sort((a, b) => a - b), run]);
       if (attempt.current?.content !== content)
         attempt.current = { content, id: crypto.randomUUID() };
-      if (!(await controller.startSubmission(items, settings, attempt.current.id)))
-        return;
+      if (!(await controller.startSubmission(items, run, attempt.current.id))) return;
       attempt.current = undefined;
       batch.removeItems(ids);
     },
@@ -280,9 +305,14 @@ function BatchForm({
                       ({ item }) => item && controller.activeSources.has(item.id),
                     )
                   ? "処理中の音声が含まれています。一覧から外すか、完了までお待ちください。"
-                  : audioRunDoesNothing(settings)
+                  : audioRunDoesNothing(run)
                     ? "処理内容で、素材の分割か内容の解析を選んでください。"
                     : undefined;
+
+  const figure = {
+    split: settings.output === "split",
+    named: settings.rename === true,
+  };
 
   const addDeviceFiles = (files: File[]) => {
     if (files.length) batch.addFiles(files, folder?.id ?? null);
@@ -362,35 +392,72 @@ function BatchForm({
         <AudioRunSettingsPanel
           options={options}
           settings={settings}
-          onChange={(next) =>
-            save(normalizeAudioRunSettings(options, capability, next))
-          }
+          onChange={changeSettings}
         />
       </section>
       <section aria-labelledby="batch-destination-title">
         <h2 id="batch-destination-title">3. 保存先を決める</h2>
-        <div
-          className="option-choices"
-          role="radiogroup"
-          aria-labelledby="batch-destination-title"
-        >
-          <OptionCard
-            type="radio"
-            name="batch-destination"
-            label="それぞれの音声と同じフォルダ"
-            figure={<SameFolderFigure />}
-            checked={folder === null}
-            onChange={() => setFolder(null)}
-          />
-          <OptionCard
-            type="radio"
-            name="batch-destination"
-            label="1つのフォルダに集める"
-            figure={<OneFolderFigure />}
-            checked={folder !== null}
-            onChange={() => setPicker("folder")}
-          />
+        <div className="option-choices-container">
+          <div
+            className="option-choices option-choices-3"
+            role="radiogroup"
+            aria-labelledby="batch-destination-title"
+          >
+            <OptionCard
+              type="radio"
+              name="batch-destination"
+              label="それぞれの音声と同じフォルダ"
+              description="元の音声があるフォルダに保存します。"
+              figure={<SameFolderFigure {...figure} />}
+              checked={folder === null && !byContent}
+              onChange={() => chooseDestination(null)}
+            />
+            <OptionCard
+              type="radio"
+              name="batch-destination"
+              label="1つのフォルダに集める"
+              description="すべての素材を指定したフォルダにまとめます。"
+              figure={<OneFolderFigure {...figure} />}
+              checked={folder !== null}
+              onChange={() => setPicker("folder")}
+            />
+            <OptionCard
+              type="radio"
+              name="batch-destination"
+              label="内容に合わせて既存のフォルダに振り分ける"
+              description="素材の内容に合う既存のフォルダに保存します。"
+              figure={<ContentFolderFigure {...figure} />}
+              checked={byContent}
+              disabled={!canPlace}
+              onChange={() => {
+                chooseDestination(null, true);
+                if (settings.scope === "full") return;
+                save(
+                  normalizeAudioRunSettings(options, capability, {
+                    ...settings,
+                    scope: "full",
+                  }),
+                );
+                setPlacementNotice(
+                  "保存先の振り分けに必要な素材解析を有効にしました。",
+                );
+              }}
+            />
+          </div>
         </div>
+        {byContent && (
+          <p className="field-hint">
+            該当するフォルダがない場合は、ドライブ直下に保存します。新しいフォルダは作成しません。
+          </p>
+        )}
+        {!canPlace && (
+          <p className="field-hint">
+            内容に合わせた振り分けは組織の設定で利用できません。
+          </p>
+        )}
+        <p className="field-hint batch-destination-notice" role="status">
+          {placementNotice}
+        </p>
         {folder && (
           <p className="batch-destination">
             <span>
@@ -436,7 +503,7 @@ function BatchForm({
               if (batch.addItems(items)) setPicker(null);
             }}
             onPickFolder={(next) => {
-              setFolder(next);
+              chooseDestination(next);
               setPicker(null);
             }}
           />
