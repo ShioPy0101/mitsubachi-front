@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import "../aiMaterials/audioOrganizing.css";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
@@ -33,6 +33,7 @@ export function AudioFilePreview({
   showAnalysis,
   readOnly = false,
   readOnlyNote,
+  renderActions,
 }: {
   organizationId: number | null;
   actor?: number;
@@ -42,6 +43,11 @@ export function AudioFilePreview({
   // 解析結果の編集を出さない。
   readOnly?: boolean;
   readOnlyNote?: string;
+  // 音声の上に置く、ファイルの操作。解析結果のある音声では、ダウンロードの設定を開く openDownload を渡す。
+  renderActions?: (download: {
+    openDownload?: () => void;
+    pending: boolean;
+  }) => ReactNode;
 }) {
   const location = useLocation();
   const player = useRef<HTMLAudioElement>(null);
@@ -62,6 +68,8 @@ export function AudioFilePreview({
   const [transcriptSpan, setTranscriptSpan] = useState<TranscriptSpan>();
   const [showSegments, setShowSegments] = useState(true);
   const [transcriptRun, setTranscriptRun] = useState<TranscriptRun>();
+  const [transcriptPending, setTranscriptPending] = useState(organizationId !== null);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const materialSelection = useMaterialSelection(
     transcriptPath(organizationId, item.id),
     actor,
@@ -181,209 +189,218 @@ export function AudioFilePreview({
   };
 
   return (
-    <div className="audio-file-preview">
-      {duration > 0 && (
-        <AudioWaveformView
-          player={player}
-          durationMs={fullMs}
-          timeMs={time * 1000}
-          waveform={shownWaveform}
-          displayGain={gain}
-          activeRanges={transcriptSpan?.source_ranges}
-          materials={materialSelection.ranges}
-          isDownloadTarget={materialSelection.isSelected}
-          detailId={detailId}
-          onPickMaterial={(id, ms) => {
-            // 押した位置から再生し（素材の先頭に戻さない）、その素材の詳細を開く。
-            seek(ms / 1000);
-            setDetailId(id);
-            setTranscriptSpan(undefined);
-            setFocusMaterial((current) => ({ id, key: (current?.key ?? 0) + 1 }));
-          }}
-          markers={
-            showSegments && activeRun
-              ? activeRun.segments.map((segment) => ({ ...segment }))
-              : undefined
-          }
-          activeMarkerId={activeSegment?.id}
-          onPickMarker={(marker) => {
-            const segment = activeRun?.segments.find(({ id }) => id === marker.id);
-            if (segment) selectSegment(segment);
-          }}
-          onSeek={seek}
-        />
-      )}
-      {!waveform.data && (
-        <p role="status">
-          {waveform.isError
-            ? "波形を表示できません。音声は再生できます。"
-            : shownWaveform
-              ? `波形を読み込み中（${formatAudioTime(shownWaveform.durationMs, 0)} まで）`
-              : "波形を読み込み中"}
-        </p>
-      )}
-      <audio
-        ref={player}
-        className="preview-media"
-        src={sourceUrl}
-        // 音量の自動調整で Web Audio に通すため、別オリジンの API でも資格情報付きの CORS で読む。
-        crossOrigin="use-credentials"
-        controls
-        controlsList={source.controlsList}
-        preload="metadata"
-        aria-label="音声プレイヤー"
-        onError={(event) => source.onError(event.currentTarget)}
-        onLoadedMetadata={(event) => updateDuration(event.currentTarget)}
-        onDurationChange={(event) => updateDuration(event.currentTarget)}
-        onTimeUpdate={(event) => updateTime(event.currentTarget)}
-        onSeeked={(event) => setTime(event.currentTarget.currentTime)}
-      />
-      <div className="audio-file-preview-toolbar">
-        <label className="audio-file-preview-switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={autoVolume}
-            disabled={peak === undefined}
-            onChange={(event) => toggleAutoVolume(event.currentTarget.checked)}
+    <>
+      {renderActions?.({
+        openDownload: transcriptRun && (() => setDownloadOpen(true)),
+        pending: transcriptPending,
+      })}
+      <div className="audio-file-preview">
+        {duration > 0 && (
+          <AudioWaveformView
+            player={player}
+            durationMs={fullMs}
+            timeMs={time * 1000}
+            waveform={shownWaveform}
+            displayGain={gain}
+            activeRanges={transcriptSpan?.source_ranges}
+            materials={materialSelection.ranges}
+            isDownloadTarget={materialSelection.isSelected}
+            detailId={detailId}
+            onPickMaterial={(id, ms) => {
+              // 押した位置から再生し（素材の先頭に戻さない）、その素材の詳細を開く。
+              seek(ms / 1000);
+              setDetailId(id);
+              setTranscriptSpan(undefined);
+              setFocusMaterial((current) => ({ id, key: (current?.key ?? 0) + 1 }));
+            }}
+            markers={
+              showSegments && activeRun
+                ? activeRun.segments.map((segment) => ({ ...segment }))
+                : undefined
+            }
+            activeMarkerId={activeSegment?.id}
+            onPickMarker={(marker) => {
+              const segment = activeRun?.segments.find(({ id }) => id === marker.id);
+              if (segment) selectSegment(segment);
+            }}
+            onSeek={seek}
           />
-          音量を自動調整
-        </label>
-        {autoVolumeFailed && (
-          <span role="status">このブラウザでは音量を自動調整できません。</span>
+        )}
+        {!waveform.data && (
+          <p role="status">
+            {waveform.isError
+              ? "波形を表示できません。音声は再生できます。"
+              : shownWaveform
+                ? `波形を読み込み中（${formatAudioTime(shownWaveform.durationMs, 0)} まで）`
+                : "波形を読み込み中"}
+          </p>
+        )}
+        <audio
+          ref={player}
+          className="preview-media"
+          src={sourceUrl}
+          // 音量の自動調整で Web Audio に通すため、別オリジンの API でも資格情報付きの CORS で読む。
+          crossOrigin="use-credentials"
+          controls
+          controlsList={source.controlsList}
+          preload="metadata"
+          aria-label="音声プレイヤー"
+          onError={(event) => source.onError(event.currentTarget)}
+          onLoadedMetadata={(event) => updateDuration(event.currentTarget)}
+          onDurationChange={(event) => updateDuration(event.currentTarget)}
+          onTimeUpdate={(event) => updateTime(event.currentTarget)}
+          onSeeked={(event) => setTime(event.currentTarget.currentTime)}
+        />
+        <div className="audio-file-preview-toolbar">
+          <label className="audio-file-preview-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={autoVolume}
+              disabled={peak === undefined}
+              onChange={(event) => toggleAutoVolume(event.currentTarget.checked)}
+            />
+            音量を自動調整
+          </label>
+          {autoVolumeFailed && (
+            <span role="status">このブラウザでは音量を自動調整できません。</span>
+          )}
+        </div>
+        <AudioTranscriptPanel
+          key={`${organizationId}:${item.id}`}
+          organizationId={organizationId}
+          itemId={item.id}
+          actor={actor}
+          timeMs={time * 1000}
+          selection={materialSelection}
+          readOnly={readOnly}
+          readOnlyNote={readOnlyNote}
+          gainDb={exportGainDb}
+          downloadOpen={downloadOpen}
+          onDownloadClose={() => setDownloadOpen(false)}
+          onRunChange={setTranscriptRun}
+          onPendingChange={setTranscriptPending}
+          fallback={
+            showAnalysis && organizationId !== null ? (
+              <AudioAnalysisDetails organizationId={organizationId} itemId={item.id} />
+            ) : null
+          }
+          focusMaterial={focusMaterial}
+          onMaterialChange={setDetailId}
+          onSelect={(span) => {
+            setTranscriptSpan(span);
+            if (span) seek(span.start_ms / 1000);
+          }}
+        />
+        {relations.data?.source && (
+          <Link
+            to={audioPreviewLocation(
+              organizationId,
+              relations.data.source.id,
+              relations.data.source.start_ms,
+              location,
+            )}
+          >
+            元音声を開く（{relations.data.source.name}・
+            {formatAudioTime(relations.data.source.start_ms, 0)}）
+          </Link>
+        )}
+        {activeRun && (
+          <section className="audio-file-preview-splits" aria-label="分割された素材">
+            <div className="audio-file-preview-split-actions">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={showSegments}
+                  onChange={(event) => setShowSegments(event.currentTarget.checked)}
+                />
+                分割位置を波形に表示
+              </label>
+              {relations.data &&
+                (relations.data.runs.length > 1 ||
+                  page > 1 ||
+                  relations.data.next_page) && (
+                  <label>
+                    分割履歴
+                    <select
+                      value={activeRun.id}
+                      onChange={(event) => {
+                        setRunId(Number(event.currentTarget.value));
+                        setSegmentId(undefined);
+                      }}
+                    >
+                      {relations.data.runs.map((run) => (
+                        <option key={run.id} value={run.id}>
+                          {new Date(run.created_at).toLocaleString("ja-JP")}（
+                          {run.segments.length} 件）
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              {page > 1 && (
+                <button type="button" onClick={() => setPage(page - 1)}>
+                  新しい履歴
+                </button>
+              )}
+              {relations.data?.next_page && (
+                <button type="button" onClick={() => setPage(page + 1)}>
+                  古い履歴
+                </button>
+              )}
+              {activeRun.folder && (
+                <Link
+                  to={
+                    organizationId === null
+                      ? `/drive/folder/${activeRun.folder.id}`
+                      : `/organizations/${organizationId}/drive/folder/${activeRun.folder.id}`
+                  }
+                >
+                  保存先フォルダを開く
+                </Link>
+              )}
+            </div>
+            <ul>
+              {activeRun.segments.map((segment) => (
+                <li key={segment.id}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-pressed={activeSegment?.id === segment.id}
+                    onClick={() => selectSegment(segment)}
+                  >
+                    {formatAudioTime(segment.start_ms)}–
+                    {formatAudioTime(segment.end_ms)} {segment.name}
+                  </Button>
+                  <Link
+                    to={audioPreviewLocation(
+                      organizationId,
+                      segment.id,
+                      undefined,
+                      location,
+                    )}
+                  >
+                    素材を開く
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {activeSegment && (
+              <Button
+                variant="secondary"
+                disabled={duration <= 0 || activeSegment.start_ms >= duration * 1000}
+                type="button"
+                onClick={playSegment}
+              >
+                選んだ素材を再生
+              </Button>
+            )}
+            {segmentPlaybackFailed && (
+              <p role="status">プレイヤーの再生ボタンから続行してください。</p>
+            )}
+          </section>
         )}
       </div>
-      <AudioTranscriptPanel
-        key={`${organizationId}:${item.id}`}
-        organizationId={organizationId}
-        itemId={item.id}
-        actor={actor}
-        timeMs={time * 1000}
-        selection={materialSelection}
-        readOnly={readOnly}
-        readOnlyNote={readOnlyNote}
-        gainDb={exportGainDb}
-        onRunChange={setTranscriptRun}
-        fallback={
-          showAnalysis && organizationId !== null ? (
-            <AudioAnalysisDetails organizationId={organizationId} itemId={item.id} />
-          ) : null
-        }
-        focusMaterial={focusMaterial}
-        onMaterialChange={setDetailId}
-        onSelect={(span) => {
-          setTranscriptSpan(span);
-          if (span) seek(span.start_ms / 1000);
-        }}
-      />
-      {relations.data?.source && (
-        <Link
-          to={audioPreviewLocation(
-            organizationId,
-            relations.data.source.id,
-            relations.data.source.start_ms,
-            location,
-          )}
-        >
-          元音声を開く（{relations.data.source.name}・
-          {formatAudioTime(relations.data.source.start_ms, 0)}）
-        </Link>
-      )}
-      {activeRun && (
-        <section className="audio-file-preview-splits" aria-label="分割された素材">
-          <div className="audio-file-preview-split-actions">
-            <label>
-              <input
-                type="checkbox"
-                checked={showSegments}
-                onChange={(event) => setShowSegments(event.currentTarget.checked)}
-              />
-              分割位置を波形に表示
-            </label>
-            {relations.data &&
-              (relations.data.runs.length > 1 ||
-                page > 1 ||
-                relations.data.next_page) && (
-                <label>
-                  分割履歴
-                  <select
-                    value={activeRun.id}
-                    onChange={(event) => {
-                      setRunId(Number(event.currentTarget.value));
-                      setSegmentId(undefined);
-                    }}
-                  >
-                    {relations.data.runs.map((run) => (
-                      <option key={run.id} value={run.id}>
-                        {new Date(run.created_at).toLocaleString("ja-JP")}（
-                        {run.segments.length} 件）
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            {page > 1 && (
-              <button type="button" onClick={() => setPage(page - 1)}>
-                新しい履歴
-              </button>
-            )}
-            {relations.data?.next_page && (
-              <button type="button" onClick={() => setPage(page + 1)}>
-                古い履歴
-              </button>
-            )}
-            {activeRun.folder && (
-              <Link
-                to={
-                  organizationId === null
-                    ? `/drive/folder/${activeRun.folder.id}`
-                    : `/organizations/${organizationId}/drive/folder/${activeRun.folder.id}`
-                }
-              >
-                保存先フォルダを開く
-              </Link>
-            )}
-          </div>
-          <ul>
-            {activeRun.segments.map((segment) => (
-              <li key={segment.id}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-pressed={activeSegment?.id === segment.id}
-                  onClick={() => selectSegment(segment)}
-                >
-                  {formatAudioTime(segment.start_ms)}–{formatAudioTime(segment.end_ms)}{" "}
-                  {segment.name}
-                </Button>
-                <Link
-                  to={audioPreviewLocation(
-                    organizationId,
-                    segment.id,
-                    undefined,
-                    location,
-                  )}
-                >
-                  素材を開く
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {activeSegment && (
-            <Button
-              variant="secondary"
-              disabled={duration <= 0 || activeSegment.start_ms >= duration * 1000}
-              type="button"
-              onClick={playSegment}
-            >
-              選んだ素材を再生
-            </Button>
-          )}
-          {segmentPlaybackFailed && (
-            <p role="status">プレイヤーの再生ボタンから続行してください。</p>
-          )}
-        </section>
-      )}
-    </div>
+    </>
   );
 }

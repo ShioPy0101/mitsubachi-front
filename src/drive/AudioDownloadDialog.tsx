@@ -2,22 +2,23 @@ import { useState } from "react";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
+import { downloadPaddingValid, type DownloadPadding } from "./audioDownload";
 import { DownloadRangeFigure } from "./DownloadRangeFigure";
 
-// source：元の音声、all：すべての素材、selected：チェックした素材。
-export type DownloadRange = "source" | "all" | "selected";
+// source：元の音声、all：すべての素材、selected：チェックした素材、sentence：1つの文章。
+export type DownloadRange = "source" | "all" | "selected" | "sentence";
 // 件数と、余白を含めた合計時間（ミリ秒。余白が正しくないときは undefined）。
 export type DownloadMaterials = { count: number; totalMs?: number };
 
 type DialogProps = {
+  // 1つの文章だけをダウンロードするとき。範囲の選択の代わりに、この文章を示す。
+  sentence?: { start_ms: number; end_ms: number; text: string };
   // 分からないときは undefined。
   sourceDurationMs?: number;
   all: DownloadMaterials;
   selected: DownloadMaterials;
-  before: number;
-  after: number;
-  paddingValid: boolean;
-  onPaddingChange: (before: number, after: number) => void;
+  padding: DownloadPadding;
+  onPaddingChange: (padding: DownloadPadding) => void;
   autoVolume: boolean;
   exporting: boolean;
   error: string;
@@ -44,12 +45,11 @@ function materialsLabel({ count, totalMs }: DownloadMaterials) {
 }
 
 function DownloadForm({
+  sentence,
   sourceDurationMs,
   all,
   selected,
-  before,
-  after,
-  paddingValid,
+  padding,
   onPaddingChange,
   autoVolume,
   exporting,
@@ -59,9 +59,10 @@ function DownloadForm({
 }: DialogProps) {
   const [picked, setPicked] = useState<DownloadRange>();
   // 素材が1つも無い（元音声の確認情報が無いなど）ときは、選べるのは元の音声だけ。
-  const range =
-    picked ?? (selected.count > 0 ? "selected" : all.count > 0 ? "all" : "source");
-  const ready = range === "source" || paddingValid;
+  const range = sentence
+    ? "sentence"
+    : (picked ?? (selected.count > 0 ? "selected" : all.count > 0 ? "all" : "source"));
+  const ready = range === "source" || downloadPaddingValid(padding);
   const options = [
     {
       value: "source" as const,
@@ -94,26 +95,38 @@ function DownloadForm({
         if (ready) onDownload(range);
       }}
     >
-      <fieldset className="audio-download-ranges">
-        <legend className="visually-hidden">ダウンロードする範囲</legend>
-        {options.map(({ value, name, description, amount, disabled }) => (
-          <label key={value} className="audio-download-range">
-            <input
-              type="radio"
-              name="audio-download-range"
-              checked={range === value}
-              disabled={disabled}
-              onChange={() => setPicked(value)}
-            />
-            <span className="audio-download-range-text">
-              <strong>{name}</strong>
-              <span>{description}</span>
-              {amount && <span className="audio-download-range-amount">{amount}</span>}
-            </span>
-            <DownloadRangeFigure range={value} />
-          </label>
-        ))}
-      </fieldset>
+      {sentence ? (
+        <p className="audio-download-sentence">
+          <span className="audio-transcript-time">
+            {formatAudioTime(sentence.start_ms, 1)} –{" "}
+            {formatAudioTime(sentence.end_ms, 1)}
+          </span>
+          <span>{sentence.text}</span>
+        </p>
+      ) : (
+        <fieldset className="audio-download-ranges">
+          <legend className="visually-hidden">ダウンロードする範囲</legend>
+          {options.map(({ value, name, description, amount, disabled }) => (
+            <label key={value} className="audio-download-range">
+              <input
+                type="radio"
+                name="audio-download-range"
+                checked={range === value}
+                disabled={disabled}
+                onChange={() => setPicked(value)}
+              />
+              <span className="audio-download-range-text">
+                <strong>{name}</strong>
+                <span>{description}</span>
+                {amount && (
+                  <span className="audio-download-range-amount">{amount}</span>
+                )}
+              </span>
+              <DownloadRangeFigure range={value} />
+            </label>
+          ))}
+        </fieldset>
+      )}
       {range !== "source" && (
         <div className="audio-download-padding">
           <label className="field">
@@ -123,9 +136,12 @@ function DownloadForm({
               min={0}
               max={30}
               step={0.1}
-              value={before}
+              value={padding.before}
               onChange={(event) =>
-                onPaddingChange(event.currentTarget.valueAsNumber, after)
+                onPaddingChange({
+                  ...padding,
+                  before: event.currentTarget.valueAsNumber,
+                })
               }
             />
           </label>
@@ -136,9 +152,12 @@ function DownloadForm({
               min={0}
               max={30}
               step={0.1}
-              value={after}
+              value={padding.after}
               onChange={(event) =>
-                onPaddingChange(before, event.currentTarget.valueAsNumber)
+                onPaddingChange({
+                  ...padding,
+                  after: event.currentTarget.valueAsNumber,
+                })
               }
             />
           </label>

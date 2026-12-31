@@ -183,25 +183,27 @@ export function MaterialPreview({
             この素材を開けません。削除または移動された可能性があります。
           </p>
         ) : item.data ? (
-          <>
-            <PreviewFileActions
-              item={item.data}
-              actions={actions}
-              onSelectTag={(tag) =>
-                void navigate(
-                  `/organizations/${organizationId}/drive?${tagSearchParams(tag)}`,
-                )
-              }
-            />
-            <AudioFilePreview
-              key={item.data.id}
-              organizationId={organizationId}
-              actor={user?.id}
-              item={item.data}
-              showAnalysis={isAudioItem(item.data)}
-              readOnly={readOnly}
-            />
-          </>
+          <AudioFilePreview
+            key={item.data.id}
+            organizationId={organizationId}
+            actor={user?.id}
+            item={item.data}
+            showAnalysis={isAudioItem(item.data)}
+            readOnly={readOnly}
+            renderActions={({ openDownload, pending }) => (
+              <PreviewFileActions
+                item={item.data}
+                actions={actions}
+                onDownload={openDownload}
+                downloadPending={pending}
+                onSelectTag={(tag) =>
+                  void navigate(
+                    `/organizations/${organizationId}/drive?${tagSearchParams(tag)}`,
+                  )
+                }
+              />
+            )}
+          />
         ) : (
           <LoadingIndicator label="素材を読み込んでいます" />
         )}

@@ -29,14 +29,19 @@ vi.mock("../../drive/AudioFilePreview", () => ({
   AudioFilePreview: ({
     item,
     readOnly,
+    renderActions,
   }: {
     item: { id: number };
     readOnly?: boolean;
+    renderActions?: (download: { pending: boolean }) => React.ReactNode;
   }) => (
-    <p>
-      プレビュー {item.id}
-      {readOnly && "（閲覧のみ）"}
-    </p>
+    <>
+      {renderActions?.({ pending: false })}
+      <p>
+        プレビュー {item.id}
+        {readOnly && "（閲覧のみ）"}
+      </p>
+    </>
   ),
 }));
 

@@ -2485,7 +2485,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       >
         {(dialog === "preview" || linkedPreview) && previewItem ? (
           <>
-            {mode === "drive" && isFile(previewItem) ? (
+            {mode === "drive" &&
+            isFile(previewItem) &&
+            !previewItem.content_type?.startsWith("audio/") ? (
               <PreviewFileActions
                 item={previewItem}
                 actions={actions}
@@ -2503,6 +2505,17 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                 // 再取得が一時的に失敗しても、入力中の編集を閉じない。
                 readOnly={!canOperateAudio(audioPreferencesQuery.data)}
                 readOnlyNote={readOnlyReason(audioPreferencesQuery.data)}
+                renderActions={({ openDownload, pending }) =>
+                  mode === "drive" && isFile(previewItem) ? (
+                    <PreviewFileActions
+                      item={previewItem}
+                      actions={actions}
+                      onDownload={openDownload}
+                      downloadPending={pending}
+                      onSelectTag={searchByTag}
+                    />
+                  ) : null
+                }
               />
             ) : (
               <Preview organizationId={organizationId} item={previewItem} />

@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { apiRequest, apiUrl } from "../api/client";
-import { Download } from "lucide-react";
 import { Button } from "../components/Button";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import { downloadDriveItem } from "./api";
@@ -15,6 +14,7 @@ import {
   transcriptPath,
   type MaterialSelection,
 } from "./materialSelection";
+import { downloadPaddingValid, type DownloadPadding } from "./audioDownload";
 import { SentenceRow } from "./SentenceRevisions";
 import { useInvalidateTranscripts } from "./transcriptSearch";
 import { revisionsPath } from "./transcriptRevisions";
@@ -70,7 +70,10 @@ export function AudioTranscriptPanel({
   readOnly = false,
   readOnlyNote,
   gainDb = 0,
+  downloadOpen = false,
+  onDownloadClose,
   onRunChange,
+  onPendingChange,
   focusMaterial,
   onMaterialChange,
 }: {
@@ -88,7 +91,12 @@ export function AudioTranscriptPanel({
   readOnlyNote?: string;
   // 再生画面の「音量を自動調整」の倍率（dB）。ダウンロードにも同じ値を掛ける。0 は元の音量、負は小さくする。
   gainDb?: number;
+  // ダウンロードの設定を開いているか。開くボタンは、プレビューの上部のファイルの操作にある。
+  downloadOpen?: boolean;
+  onDownloadClose?: () => void;
   onRunChange?: (run: TranscriptRun | undefined) => void;
+  // 解析結果の有無がまだ分からないか。
+  onPendingChange?: (pending: boolean) => void;
   // 波形の上で押した素材。一覧のページを開き、その素材の詳細を表示する（key は押すたびに変わる）。
   // 呼び出し側は onSelect・onMaterialChange を待たずに、再生位置と詳細の素材を変える。
   focusMaterial?: { id: number; key: number };
@@ -102,10 +110,13 @@ export function AudioTranscriptPanel({
   const [page, setPage] = useState(1);
   const [material, setMaterial] = useState<Material>();
   const [sentence, setSentence] = useState<TranscriptSpan>();
-  const [downloadOpen, setDownloadOpen] = useState(false);
-  // ダウンロードの前後の余白（秒）。設定はダイアログで変え、合計時間はボタンの横にも出す。
-  const [before, setBefore] = useState(1);
-  const [after, setAfter] = useState(1);
+  // ダウンロードの前後の余白（秒）。設定はダイアログで変え、合計時間は一覧の見出しにも出す。
+  const [padding, setPadding] = useState<DownloadPadding>({ before: 1, after: 1 });
+  // 1つの文章だけをダウンロードするとき。余白は素材とは別に持ち、開くたびに 0 に戻す。
+  const [sentenceDownload, setSentenceDownload] = useState<{
+    span: TranscriptSpan;
+    padding: DownloadPadding;
+  }>();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const runs = useQuery({
@@ -116,6 +127,9 @@ export function AudioTranscriptPanel({
   });
   const run = runs.data?.data.find((entry) => entry.id === runId) ?? runs.data?.data[0];
   useEffect(() => onRunChange?.(run), [run, onRunChange]);
+  // 組織を選んでいない画面では問い合わせないので、isPending ではなく isLoading で判定する。
+  const pending = runs.isLoading;
+  useEffect(() => onPendingChange?.(pending), [pending, onPendingChange]);
   const rows = useQuery({
     queryKey: [path, actor, run?.id, page, "materials"],
     queryFn: ({ signal }) =>
@@ -177,8 +191,7 @@ export function AudioTranscriptPanel({
   const exportSpans = async (
     spans: { id: number }[],
     selection: "materials" | "sentences",
-    beforeMs = 0,
-    afterMs = 0,
+    { before, after }: DownloadPadding,
   ) => {
     const reply = await apiRequest<{ data: { token: string } }>(
       `${path}/${run.id}/exports`,
@@ -187,8 +200,8 @@ export function AudioTranscriptPanel({
         body: {
           span_ids: spans.map(({ id }) => id),
           selection,
-          before_ms: beforeMs,
-          after_ms: afterMs,
+          before_ms: Math.round(before * 1000),
+          after_ms: Math.round(after * 1000),
           ...(gainDb !== 0 ? { gain_db: gainDb } : {}),
         },
       },
@@ -203,32 +216,44 @@ export function AudioTranscriptPanel({
     link.remove();
   };
   const materialsAvailable = run.source_verified && !!ranges && ranges.length > 0;
-  const paddingValid = [before, after].every(
-    (seconds) => Number.isFinite(seconds) && seconds >= 0 && seconds <= 30,
-  );
-  const beforeMs = Math.round(before * 1000);
-  const afterMs = Math.round(after * 1000);
+  const paddingValid = downloadPaddingValid(padding);
   const amount = (spans: typeof downloadable): DownloadMaterials => ({
     count: spans.length,
     totalMs: paddingValid
-      ? paddedDuration(spans, beforeMs, afterMs, run.duration_ms ?? 0)
+      ? paddedDuration(
+          spans,
+          Math.round(padding.before * 1000),
+          Math.round(padding.after * 1000),
+          run.duration_ms ?? 0,
+        )
       : undefined,
   });
   const chosenAmount = amount(chosen);
+  const closeDownload = () => {
+    setExportError("");
+    setSentenceDownload(undefined);
+    onDownloadClose?.();
+  };
   const startDownload = async (range: DownloadRange) => {
     setExporting(true);
     setExportError("");
     try {
       // 元の音声は切り出しや音量の調整を通さず、ドライブのダウンロードで元のファイルをそのまま受け取る。
       if (range === "source") await downloadDriveItem(organizationId, itemId);
-      else
+      else if (range === "sentence") {
+        if (sentenceDownload)
+          await exportSpans(
+            [sentenceDownload.span],
+            "sentences",
+            sentenceDownload.padding,
+          );
+      } else
         await exportSpans(
           range === "all" ? downloadable : chosen,
           "materials",
-          beforeMs,
-          afterMs,
+          padding,
         );
-      setDownloadOpen(false);
+      closeDownload();
     } catch (err) {
       setExportError(
         err instanceof Error ? err.message : "ダウンロードを準備できませんでした。",
@@ -274,27 +299,14 @@ export function AudioTranscriptPanel({
             </select>
           </label>
         )}
-        <div className="audio-transcript-download">
-          {materialsAvailable && (
-            <span className="audio-transcript-download-summary" aria-live="polite">
-              {chosen.length}/{ranges.length}件・合計{" "}
-              {chosenAmount.totalMs === undefined
-                ? "—"
-                : formatAudioTime(chosenAmount.totalMs, 1)}
-            </span>
-          )}
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setExportError("");
-              setDownloadOpen(true);
-            }}
-          >
-            <Download size={16} aria-hidden="true" />
-            ダウンロード
-          </Button>
-        </div>
+        {materialsAvailable && (
+          <span className="audio-transcript-download-summary" aria-live="polite">
+            選択中 {chosen.length}/{ranges.length}件・合計{" "}
+            {chosenAmount.totalMs === undefined
+              ? "—"
+              : formatAudioTime(chosenAmount.totalMs, 1)}
+          </span>
+        )}
       </div>
       {readOnly && readOnlyNote && (
         <p className="form-message form-message-info">{readOnlyNote}</p>
@@ -414,7 +426,11 @@ export function AudioTranscriptPanel({
                   readOnly={readOnly}
                   onDownload={
                     entry.downloadable
-                      ? () => exportSpans([entry], "sentences")
+                      ? () =>
+                          setSentenceDownload({
+                            span: entry,
+                            padding: { before: 0, after: 0 },
+                          })
                       : undefined
                   }
                   onSelect={() => {
@@ -437,21 +453,21 @@ export function AudioTranscriptPanel({
         </div>
       </div>
       <AudioDownloadDialog
-        open={downloadOpen}
+        open={downloadOpen || !!sentenceDownload}
+        sentence={sentenceDownload?.span}
         sourceDurationMs={run.duration_ms ?? undefined}
         all={amount(downloadable)}
         selected={chosenAmount}
-        before={before}
-        after={after}
-        paddingValid={paddingValid}
-        onPaddingChange={(nextBefore, nextAfter) => {
-          setBefore(nextBefore);
-          setAfter(nextAfter);
-        }}
+        padding={sentenceDownload?.padding ?? padding}
+        onPaddingChange={(next) =>
+          sentenceDownload
+            ? setSentenceDownload({ ...sentenceDownload, padding: next })
+            : setPadding(next)
+        }
         autoVolume={gainDb !== 0}
         exporting={exporting}
         error={exportError}
-        onClose={() => setDownloadOpen(false)}
+        onClose={closeDownload}
         onDownload={(range) => void startDownload(range)}
       />
     </section>
