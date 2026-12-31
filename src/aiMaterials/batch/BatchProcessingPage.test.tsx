@@ -251,12 +251,10 @@ it("collects the sources in the chosen folder before starting", async () => {
   ]);
 });
 
-const byContent = () =>
-  screen.getByRole("radio", { name: "内容に合わせて既存のフォルダに振り分ける" });
+const byContent = () => screen.getByRole("radio", { name: "既存フォルダに振り分ける" });
 const sameFolder = () =>
   screen.getByRole("radio", { name: "それぞれの音声と同じフォルダ" });
-const supplement =
-  "該当するフォルダがない場合は、ドライブ直下に保存します。新しいフォルダは作成しません。";
+const supplement = "合うフォルダがなければ、ドライブ直下に保存します。";
 
 it("内容に合う既存のフォルダへの振り分けを、保存形式と一緒に依頼する", async () => {
   renderPage();
@@ -306,32 +304,37 @@ it.each([false, undefined])(
     await screen.findByRole("radio", { name: "それぞれの音声と同じフォルダ" });
     expect(byContent()).toBeDisabled();
     expect(
-      screen.getByText("内容に合わせた振り分けは組織の設定で利用できません。"),
+      screen.getByText("既存フォルダへの振り分けは組織の設定で利用できません。"),
     ).toBeInTheDocument();
   },
 );
 
-it("保存先の図は、保存形式と自動命名を、ファイルの見た目と名前だけに反映する", async () => {
+it("保存先の図は、フォルダの違いを名前で示し、保存形式を中の音声に反映する", async () => {
   renderPage();
   await screen.findByRole("radio", { name: "それぞれの音声と同じフォルダ" });
+  const figure = (radio: HTMLElement) => radio.closest("label")!.querySelector("svg")!;
   const gather = screen.getByRole("radio", { name: "1つのフォルダに集める" });
-  const rename = screen.getByRole("checkbox", { name: "内容に合わせて名前を変更する" });
-  const names = (radio: HTMLElement) =>
-    [...radio.closest("label")!.querySelectorAll("svg text")].map(
-      (text) => text.textContent,
-    );
-  const expectFiles = (...files: string[]) => {
-    expect(names(sameFolder())).toEqual(files);
-    expect(names(gather)).toEqual(files);
-    expect(names(byContent())).toEqual(["会議", "インタビュー", ...files]);
-  };
-  expectFiles("朝会の記録.wav", "取材の記録.wav");
-  fireEvent.click(rename);
-  expectFiles("録音.wav", "取材.wav");
+  const folders = (radio: HTMLElement) =>
+    [...figure(radio).querySelectorAll("text")].map((text) => text.textContent);
+  const drawn = (radio: HTMLElement) => ({
+    files: figure(radio).querySelectorAll(".option-figure-file").length,
+    ranges: figure(radio).querySelectorAll(".option-figure-range").length,
+  });
+  expect(folders(sameFolder())).toEqual(["6月", "7月", "6月", "7月"]);
+  expect(folders(gather)).toEqual(["6月", "7月", "まとめ"]);
+  expect(folders(byContent())).toEqual(["6月", "会議", "案内"]);
+  for (const radio of [sameFolder(), gather, byContent()])
+    expect(drawn(radio)).toEqual({ files: 4, ranges: 2 });
   fireEvent.click(screen.getByRole("radio", { name: "個別の素材ファイルに分割する" }));
-  expectFiles("001.wav", "004.wav");
-  fireEvent.click(rename);
-  expectFiles("始まりの挨拶.wav", "取材の記録.wav");
+  for (const radio of [sameFolder(), gather, byContent()])
+    expect(drawn(radio)).toEqual({ files: 6, ranges: 0 });
+  // 保存先が変わっても、同じ素材の波形は同じ色のままにする。
+  for (const radio of [sameFolder(), gather, byContent()])
+    expect(
+      [...figure(radio).querySelectorAll('g[class^="option-figure-material"]')].map(
+        (wave) => wave.getAttribute("class"),
+      ),
+    ).toEqual([0, 2, 0, 2].map((k) => `option-figure-material-${k}`));
 });
 
 it("reuses the submission id when a lost reply is sent again", async () => {

@@ -50,34 +50,28 @@ it("保存形式の図は、各形式を選んだ結果を、自動命名の設�
   ]);
   cleanup();
   renderPanel(true, { rename: true });
-  expect(namesIn("元ファイルのまま保存する")).toEqual(["録音.wav", "朝会の記録.wav"]);
+  expect(namesIn("元ファイルのまま保存する")).toEqual(["録音.wav", "朝会.wav"]);
   expect(namesIn("個別の素材ファイルに分割する")).toEqual([
     "録音.wav",
-    "始まりの挨拶.wav",
-    "予定の確認.wav",
-    "道順の説明.wav",
+    "挨拶.wav",
+    "予定.wav",
+    "案内.wav",
   ]);
 });
 
 it("名前の変更の図は、選んでいなくても変更した結果を、保存形式に合わせて示す", () => {
   renderPanel(true, { rename: false, output: "rename" });
-  expect(namesIn("内容に合わせて名前を変更する")).toEqual([
-    "録音.wav",
-    "朝会の記録.wav",
-  ]);
+  expect(namesIn("内容に合わせて名前を変更する")).toEqual(["録音.wav", "朝会.wav"]);
   cleanup();
   renderPanel(true, { rename: false, output: "split" });
-  expect(namesIn("内容に合わせて名前を変更する")).toEqual([
-    "001.wav",
-    "始まりの挨拶.wav",
-  ]);
+  expect(namesIn("内容に合わせて名前を変更する")).toEqual(["001.wav", "挨拶.wav"]);
 });
 
 it("図の中の文字と説明文を、選択肢の名前に含めない", () => {
   renderPanel();
   expect(
     screen.getByRole("radio", { name: "元ファイルのまま保存する" }),
-  ).toHaveAccessibleDescription("音声を分割せず、素材ごとの区間を記録します。");
+  ).toHaveAccessibleDescription("素材ごとの区間を記録します。");
   expect(
     screen.getByRole("checkbox", { name: "内容に合わせて名前を変更する" }),
   ).toBeChecked();

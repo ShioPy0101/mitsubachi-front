@@ -1945,9 +1945,7 @@ describe("DrivePage drag and drop upload", () => {
       expect(box("内容に合わせて名前を変更する")).toBeChecked();
       fireEvent.click(split);
       expect(within(menu).getAllByRole("checkbox")).toHaveLength(2);
-      expect(split).toHaveAccessibleDescription(
-        "素材ごとに独立した音声ファイルを作成します。",
-      );
+      expect(split).toHaveAccessibleDescription("素材ごとに音声を作成します。");
       expect(
         within(menu).queryByText(
           "分割した素材は、元ファイルごとにフォルダにまとめます。",
@@ -1970,9 +1968,7 @@ describe("DrivePage drag and drop upload", () => {
       expect(box("内容に合わせて名前を変更する")).toBeChecked();
       expect(localStorage.getItem(settingsKey)).toContain('"folderMode":"none"');
       fireEvent.click(split);
-      expect(split).toHaveAccessibleDescription(
-        "素材ごとに独立した音声ファイルを作成します。",
-      );
+      expect(split).toHaveAccessibleDescription("素材ごとに音声を作成します。");
       expect(
         within(menu).queryByText(
           "分割した素材は、元ファイルごとにフォルダにまとめます。",

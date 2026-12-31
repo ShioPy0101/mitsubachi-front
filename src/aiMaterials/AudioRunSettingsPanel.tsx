@@ -38,13 +38,13 @@ export function AudioRunSettingsPanel({
               [
                 "rename",
                 "元ファイルのまま保存する",
-                "音声を分割せず、素材ごとの区間を記録します。",
+                "素材ごとの区間を記録します。",
                 <KeepFileFigure named={named} />,
               ],
               [
                 "split",
                 "個別の素材ファイルに分割する",
-                "素材ごとに独立した音声ファイルを作成します。",
+                "素材ごとに音声を作成します。",
                 <SplitFilesFigure named={named} />,
               ],
             ] as const

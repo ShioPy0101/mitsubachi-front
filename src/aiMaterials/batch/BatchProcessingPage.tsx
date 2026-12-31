@@ -309,10 +309,7 @@ function BatchForm({
                     ? "処理内容で、素材の分割か内容の解析を選んでください。"
                     : undefined;
 
-  const figure = {
-    split: settings.output === "split",
-    named: settings.rename === true,
-  };
+  const split = settings.output === "split";
 
   const addDeviceFiles = (files: File[]) => {
     if (files.length) batch.addFiles(files, folder?.id ?? null);
@@ -407,8 +404,8 @@ function BatchForm({
               type="radio"
               name="batch-destination"
               label="それぞれの音声と同じフォルダ"
-              description="元の音声があるフォルダに保存します。"
-              figure={<SameFolderFigure {...figure} />}
+              description="元の場所に保存します。"
+              figure={<SameFolderFigure split={split} />}
               checked={folder === null && !byContent}
               onChange={() => chooseDestination(null)}
             />
@@ -416,17 +413,17 @@ function BatchForm({
               type="radio"
               name="batch-destination"
               label="1つのフォルダに集める"
-              description="すべての素材を指定したフォルダにまとめます。"
-              figure={<OneFolderFigure {...figure} />}
+              description="指定した場所に保存します。"
+              figure={<OneFolderFigure split={split} />}
               checked={folder !== null}
               onChange={() => setPicker("folder")}
             />
             <OptionCard
               type="radio"
               name="batch-destination"
-              label="内容に合わせて既存のフォルダに振り分ける"
-              description="素材の内容に合う既存のフォルダに保存します。"
-              figure={<ContentFolderFigure {...figure} />}
+              label="既存フォルダに振り分ける"
+              description="内容に合う場所に保存します。"
+              figure={<ContentFolderFigure split={split} />}
               checked={byContent}
               disabled={!canPlace}
               onChange={() => {
@@ -447,12 +444,12 @@ function BatchForm({
         </div>
         {byContent && (
           <p className="field-hint">
-            該当するフォルダがない場合は、ドライブ直下に保存します。新しいフォルダは作成しません。
+            合うフォルダがなければ、ドライブ直下に保存します。
           </p>
         )}
         {!canPlace && (
           <p className="field-hint">
-            内容に合わせた振り分けは組織の設定で利用できません。
+            既存フォルダへの振り分けは組織の設定で利用できません。
           </p>
         )}
         <p className="field-hint batch-destination-notice" role="status">

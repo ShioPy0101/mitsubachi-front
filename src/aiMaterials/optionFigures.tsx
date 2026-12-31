@@ -1,65 +1,41 @@
 import type { ReactNode } from "react";
 
 // mitsubachi-lp の図（src/landing/figures.ts）と、波形・線・フォルダの描き方をそろえる。
-// 1つの輪郭が1つの音声ファイル、1つの色が1つの素材を表す。
-// 処理の結果をひと目で伝えるための図なので、フォルダの中身の一覧や名前の重複などの細部は描かない。
+// 1つの輪郭が1つの音声ファイル、1つの色が1つの素材を表す。名前や保存先が変わっても、素材の色は変えない。
 
 /** LP の peaks.json から、声のまとまりごとに取り出した音の高さ。 */
 const voices = [
   [0.32, 0.36, 0.61, 0.48, 0.36, 0.46, 0.72],
   [0.46, 0.85, 0.37, 0.32, 0.82, 0.67, 0.59],
   [0.64, 0.69, 0.42, 0.58, 0.3, 0.46, 0.62],
-  [0.4, 0.74, 0.52, 0.88, 0.45, 0.66, 0.34],
 ];
+const materials = [0, 1, 2];
 
-/** 具体例の音声。録音には3つの素材が入っていて、取材は全体が1つの素材になる。 */
-type Example = { source: string; title: string[]; materials: number[] };
-const recording: Example = {
-  source: "録音",
-  title: ["朝会の", "記録"],
-  materials: [0, 1, 2],
-};
-const interview: Example = {
-  source: "取材",
-  title: ["取材の", "記録"],
-  materials: [3],
-};
-const examples = [recording, interview];
-
-/** 自動で付く名前。並べて置くときは、配列の区切りで折り返す。 */
-const materialTitles = [
-  ["始まりの", "挨拶"],
-  ["予定の", "確認"],
-  ["道順の", "説明"],
-  ["取材の", "記録"],
-];
-
-/** 図に反映する、ほかの設定の選択状態。 */
-export type FigureSettings = {
-  /** 個別の素材ファイルに分割する。 */
-  split: boolean;
-  /** 内容に合わせて名前を変更する。 */
-  named: boolean;
-};
-
+// 具体例の名前。図を縮めたり折り返したりせずに添えられる長さにする。
+const recordingName = "録音.wav";
+const materialNames = ["挨拶.wav", "予定.wav", "案内.wav"];
+/** 内容に合わせて名前を変えた録音。 */
+const recordingTitle = "朝会.wav";
 const materialName = (k: number, named: boolean) =>
-  named ? materialTitles[k] : [String(k + 1).padStart(3, "0")];
-const resultName = (example: Example, { split, named }: FigureSettings) =>
-  split
-    ? materialName(example.materials[0], named)
-    : named
-      ? example.title
-      : [example.source];
+  named ? materialNames[k] : `00${k + 1}.wav`;
 
-// 画面のどの図も同じ幅の座標で描き、アイコン・線・文字の大きさをそろえる。
-const width = 256;
-const icon = { w: 40, h: 30 };
+type Box = { x: number; y: number; w: number; h: number };
 
-function Figure({ height = 68, children }: { height?: number; children: ReactNode }) {
+function Figure({
+  width = 240,
+  height = 72,
+  children,
+}: {
+  width?: number;
+  height?: number;
+  children: ReactNode;
+}) {
   return (
     <svg
       className="option-figure"
       viewBox={`0 0 ${width} ${height}`}
+      // 幅の違う図も、同じ倍率で描く。
+      style={{ maxWidth: (width * 280) / 240 }}
       aria-hidden="true"
     >
       {children}
@@ -67,158 +43,153 @@ function Figure({ height = 68, children }: { height?: number; children: ReactNod
   );
 }
 
-/**
- * 音声ファイル。x は中心、y は上端。
- * plain は素材に分かれる前の音声、marked は素材の区間が記録された音声に使う。
- */
-function File({
-  x,
-  y,
-  materials,
-  plain,
-  marked,
-}: {
-  x: number;
-  y: number;
-  materials: number[];
-  plain?: boolean;
-  marked?: boolean;
-}) {
-  const left = x - icon.w / 2;
-  const pitch = (icon.w - 6) / materials.length;
-  // 素材の数によらず、線の数と太さをほぼ同じにする。
-  const bars = materials.length > 1 ? 3 : 7;
-  const step = (pitch - 2) / bars;
+/** 図の下に添える名前。x は中心。 */
+function Name({ x, y = 73, children }: { x: number; y?: number; children: string }) {
   return (
-    <>
-      <path
-        className="option-figure-file"
-        d={`M${left} ${y}h${icon.w - 7}l7 7v${icon.h - 7}h${-icon.w}z`}
-      />
-      {materials.map((k, i) => {
-        const start = left + 3 + i * pitch;
-        return (
-          <g
-            key={k}
-            className={plain ? "option-figure-plain" : `option-figure-material-${k}`}
-          >
-            {marked && (
-              <rect
-                className="option-figure-range"
-                x={start + 0.5}
-                y={y + 8}
-                width={pitch - 1}
-                height={19}
-                rx={2}
-              />
-            )}
-            {voices[k].slice(0, bars).map((peak, bar) => (
-              <rect
-                key={bar}
-                x={start + 1 + (bar + 0.22) * step}
-                y={y + 17.5 - peak * 8}
-                width={step * 0.56}
-                height={peak * 16}
-                rx={step * 0.28}
-              />
-            ))}
-          </g>
-        );
-      })}
-    </>
-  );
-}
-
-/** ファイル名。アイコンの下に、中央をそろえて添える。 */
-function FileName({
-  x,
-  y,
-  name,
-  changed,
-  wrap,
-}: {
-  x: number;
-  y: number;
-  name: string[];
-  changed?: boolean;
-  wrap?: boolean;
-}) {
-  const text = [...name.slice(0, -1), `${name[name.length - 1]}.wav`];
-  return (
-    <text className={changed ? undefined : "option-figure-note"} textAnchor="middle">
-      {(wrap ? text : [text.join("")]).map((line, i) => (
-        <tspan key={line} x={x} y={y + i * 13}>
-          {line}
-        </tspan>
-      ))}
+    <text className="option-figure-note" x={x} y={y} textAnchor="middle">
+      {children}
     </text>
   );
 }
 
-function Arrow({ x, y }: { x: number; y: number }) {
+/** x は左端、y は中心。plain は、素材に分かれる前の音声に使う。 */
+function Wave({ k, x, y, w, h, plain }: Box & { k: number; plain?: boolean }) {
+  const step = w / voices[k].length;
+  const width = step * 0.52;
   return (
-    <path className="option-figure-arrow" d={`M${x - 8} ${y}h16m-5 -5l5 5l-5 5`} />
+    <g className={plain ? "option-figure-plain" : `option-figure-material-${k}`}>
+      {voices[k].map((peak, i) => (
+        <rect
+          key={i}
+          x={x + i * step + (step - width) / 2}
+          y={y - (peak * h) / 2}
+          width={width}
+          height={peak * h}
+          rx={width / 2}
+        />
+      ))}
+    </g>
   );
 }
 
-/** 1つの音声が、1つの音声になる図。 */
-function OneToOne({
-  before,
-  after,
-}: Record<
-  "before" | "after",
-  {
-    name: string[];
-    materials: number[];
-    plain?: boolean;
-    marked?: boolean;
-    changed?: boolean;
-  }
->) {
+function File({ x, y, w, h }: Box) {
   return (
-    <Figure>
-      {[before, after].map(({ name, changed, ...file }, i) => (
-        <g key={i}>
-          <File x={64 + i * 128} y={8} {...file} />
-          <FileName x={64 + i * 128} y={51} name={name} changed={changed} />
+    <path
+      className="option-figure-file"
+      d={`M${x} ${y}h${w - 8}l8 8v${h - 8}h${-w}z`}
+    />
+  );
+}
+
+/** 3つの素材が続けて入っている、1つの音声ファイル。 */
+function Recording({
+  x,
+  y = 14,
+  plain,
+  marked,
+}: {
+  x: number;
+  y?: number;
+  plain?: boolean;
+  marked?: boolean;
+}) {
+  return (
+    <>
+      <File x={x} y={y} w={96} h={44} />
+      {materials.map((k) => (
+        <g key={k}>
+          {marked && (
+            <rect
+              className={`option-figure-range option-figure-material-${k}`}
+              x={x + 6 + k * 28.5}
+              y={y + 10}
+              width={27}
+              height={28}
+              rx={3}
+            />
+          )}
+          <Wave k={k} x={x + 8 + k * 28.5} y={y + 24} w={23} h={26} plain={plain} />
         </g>
       ))}
-      <Arrow x={128} y={23} />
-    </Figure>
+    </>
   );
 }
 
-export function KeepFileFigure({ named }: { named: boolean }) {
-  const { source, materials } = recording;
+function Arrow({ x = 111, y = 36 }: { x?: number; y?: number }) {
+  return <path className="option-figure-arrow" d={`M${x} ${y}h18m-6 -5l6 5l-6 5`} />;
+}
+
+/** split は、中の音声がそれぞれ複数の素材ファイルに分かれていることを表す。 */
+function Folder({
+  x,
+  w,
+  audio,
+  name,
+  split,
+  marked,
+}: {
+  x: number;
+  w: number;
+  audio: number[];
+  name: string;
+  split?: boolean;
+  marked?: boolean;
+}) {
+  const pitch = 48;
+  const left = x + (w - pitch * audio.length) / 2;
   return (
-    <OneToOne
-      before={{ name: [source], materials, plain: true }}
-      after={{
-        name: resultName(recording, { split: false, named }),
-        materials,
-        marked: true,
-        changed: named,
-      }}
-    />
+    <>
+      <path className="option-figure-folder" d={`M${x} 62V10h16l5 6h${w - 21}v46z`} />
+      {audio.map((k, i) => (
+        <g key={k}>
+          {split && <File x={left + i * pitch + 10} y={21} w={34} h={28} />}
+          <File x={left + i * pitch + 7} y={25} w={34} h={28} />
+          {marked && (
+            <rect
+              className={`option-figure-range option-figure-material-${k}`}
+              x={left + i * pitch + 9.5}
+              y={32}
+              width={29}
+              height={18}
+              rx={3}
+            />
+          )}
+          <Wave k={k} x={left + i * pitch + 11} y={41} w={26} h={18} />
+        </g>
+      ))}
+      <Name x={x + w / 2} y={76}>
+        {name}
+      </Name>
+    </>
+  );
+}
+
+// 保存形式の2つの図は、分割した素材の名前が並ぶ幅にそろえる。
+const outputFigure = { width: 285, height: 80 };
+
+export function KeepFileFigure({ named }: { named: boolean }) {
+  return (
+    <Figure {...outputFigure}>
+      <Recording x={26} plain />
+      <Name x={74}>{recordingName}</Name>
+      <Arrow x={133} />
+      <Recording x={162} marked />
+      <Name x={210}>{named ? recordingTitle : recordingName}</Name>
+    </Figure>
   );
 }
 
 export function SplitFilesFigure({ named }: { named: boolean }) {
   return (
-    <Figure>
-      <File x={26} y={8} materials={recording.materials} plain />
-      <FileName x={26} y={51} name={[recording.source]} />
-      <Arrow x={65} y={23} />
-      {recording.materials.map((k, i) => (
+    <Figure {...outputFigure}>
+      <Recording x={2} plain />
+      <Name x={50}>{recordingName}</Name>
+      <Arrow x={103} />
+      {materials.map((k) => (
         <g key={k}>
-          <File x={108 + i * 58} y={8} materials={[k]} />
-          <FileName
-            x={108 + i * 58}
-            y={51}
-            name={materialName(k, named)}
-            changed={named}
-            wrap
-          />
+          <File x={133 + k * 55} y={17} w={28} h={38} />
+          <Wave k={k} x={136.5 + k * 55} y={39} w={21} h={24} />
+          <Name x={147 + k * 55}>{materialName(k, named)}</Name>
         </g>
       ))}
     </Figure>
@@ -228,18 +199,18 @@ export function SplitFilesFigure({ named }: { named: boolean }) {
 export function TranscribeFigure() {
   return (
     <Figure>
-      <File x={64} y={19} materials={recording.materials} />
-      <Arrow x={114} y={34} />
+      <Recording x={4} />
+      <Arrow />
       {[
         ["0:04", "始めましょう"],
         ["2:18", "予定の確認"],
         ["5:00", "道順の説明"],
       ].map(([time, said], i) => (
         <g key={time}>
-          <text className="option-figure-note" x={142} y={17 + i * 21}>
+          <text className="option-figure-note" x={136} y={18 + i * 22}>
             {time}
           </text>
-          <text x={173} y={17 + i * 21}>
+          <text x={167} y={18 + i * 22}>
             {said}
           </text>
         </g>
@@ -248,131 +219,82 @@ export function TranscribeFigure() {
   );
 }
 
-/** 改名しても拡張子は変わらない。分割するときは素材の、しないときは録音の名前が変わる。 */
+/** 改名しても拡張子は変わらない。分割しないときは、録音そのものの名前が変わる。 */
 export function RenameFigure({ split }: { split: boolean }) {
-  const materials = split ? [recording.materials[0]] : recording.materials;
+  if (!split)
+    return (
+      <Figure>
+        <Recording x={4} y={4} />
+        <Name x={52} y={64}>
+          {recordingName}
+        </Name>
+        <Arrow y={26} />
+        <Recording x={140} y={4} />
+        <text className="option-figure-name" x={188} y={64} textAnchor="middle">
+          {recordingTitle}
+        </text>
+      </Figure>
+    );
   return (
-    <OneToOne
-      before={{ name: resultName(recording, { split, named: false }), materials }}
-      after={{
-        name: resultName(recording, { split, named: true }),
-        materials,
-        changed: true,
-      }}
-    />
-  );
-}
-
-// 保存先の図。左の2つのフォルダにある音声が、右のフォルダに保存される。
-// 設定で変わるのは、右のファイルの見た目と名前だけにする。
-const folderTop = 17;
-const sources = [26, 79];
-const results = [156, 214];
-
-function Folder({ x, w = 48 }: { x: number; w?: number }) {
-  return (
-    <path
-      className="option-figure-folder"
-      d={`M${x - w / 2} ${folderTop + 45}v-45h15l4 5h${w - 19}v40z`}
-    />
-  );
-}
-
-/** 保存したファイル。分割した録音は、ファイルを重ねて複数あることだけを示す。 */
-function SavedFile({
-  x,
-  example,
-  settings,
-}: {
-  x: number;
-  example: Example;
-  settings: FigureSettings;
-}) {
-  const stacked = settings.split && example.materials.length > 1;
-  const y = folderTop + (stacked ? 12 : 10);
-  return (
-    <>
-      {stacked && (
-        <path
-          className="option-figure-file"
-          d={`M${x - 18} ${y - 4}h${icon.w - 7}l7 7v${icon.h - 7}h${-icon.w}z`}
-        />
-      )}
-      <File
-        x={stacked ? x - 2 : x}
-        y={y}
-        materials={settings.split ? [example.materials[0]] : example.materials}
-        marked={!settings.split}
-      />
-      <FileName
-        x={x}
-        y={76}
-        name={resultName(example, settings)}
-        changed={settings.named}
-        wrap
-      />
-    </>
-  );
-}
-
-function PlacementFigure({
-  settings,
-  children,
-}: {
-  settings: FigureSettings;
-  children: ReactNode;
-}) {
-  return (
-    <Figure height={92}>
-      {examples.map((example, i) => (
-        <g key={example.source}>
-          <Folder x={sources[i]} />
-          <File x={sources[i]} y={folderTop + 10} materials={example.materials} plain />
+    <Figure>
+      {[52, 178].map((center) => (
+        <g key={center}>
+          <File x={center - 24} y={6} w={48} h={34} />
+          <Wave k={0} x={center - 18} y={25} w={36} h={24} />
         </g>
       ))}
-      <Arrow x={117} y={folderTop + 25} />
-      {children}
-      {examples.map((example, i) => (
-        <SavedFile
-          key={example.source}
-          x={results[i]}
-          example={example}
-          settings={settings}
-        />
-      ))}
+      <Arrow y={24} />
+      <text className="option-figure-note" x={52} y={60} textAnchor="middle">
+        {materialName(0, false)}
+      </text>
+      <text className="option-figure-name" x={178} y={60} textAnchor="middle">
+        {materialName(0, true)}
+      </text>
     </Figure>
   );
 }
 
-export function SameFolderFigure(settings: FigureSettings) {
+/** 保存先の図では、フォルダの名前と配置の違いを見せる。保存した音声には保存形式だけを反映する。 */
+type Placement = { split: boolean };
+
+export function SameFolderFigure({ split }: Placement) {
   return (
-    <PlacementFigure settings={settings}>
-      {results.map((x) => (
-        <Folder key={x} x={x} />
-      ))}
-    </PlacementFigure>
+    <Figure height={80}>
+      <Folder x={2} w={46} audio={[0]} name="6月" />
+      <Folder x={56} w={46} audio={[2]} name="7月" />
+      <Arrow />
+      <Folder x={138} w={46} audio={[0]} name="6月" split={split} marked={!split} />
+      <Folder x={192} w={46} audio={[2]} name="7月" split={split} marked={!split} />
+    </Figure>
   );
 }
 
-export function OneFolderFigure(settings: FigureSettings) {
+export function OneFolderFigure({ split }: Placement) {
   return (
-    <PlacementFigure settings={settings}>
-      <Folder x={185} w={106} />
-    </PlacementFigure>
+    <Figure height={80}>
+      <Folder x={2} w={46} audio={[0]} name="6月" />
+      <Folder x={56} w={46} audio={[2]} name="7月" />
+      <Arrow />
+      <Folder
+        x={138}
+        w={100}
+        audio={[0, 2]}
+        name="まとめ"
+        split={split}
+        marked={!split}
+      />
+    </Figure>
   );
 }
 
-export function ContentFolderFigure(settings: FigureSettings) {
+/** 同じフォルダにあった音声も、内容によって、元とは別の既存のフォルダに入る。 */
+export function ContentFolderFigure({ split }: Placement) {
   return (
-    <PlacementFigure settings={settings}>
-      {["会議", "インタビュー"].map((name, i) => (
-        <g key={name}>
-          <Folder x={results[i]} />
-          <text x={results[i]} y={11} textAnchor="middle">
-            {name}
-          </text>
-        </g>
-      ))}
-    </PlacementFigure>
+    <Figure height={80}>
+      <Folder x={2} w={100} audio={[0, 2]} name="6月" />
+      <Arrow />
+      <Folder x={138} w={46} audio={[0]} name="会議" split={split} marked={!split} />
+      <Folder x={192} w={46} audio={[2]} name="案内" split={split} marked={!split} />
+    </Figure>
   );
 }
