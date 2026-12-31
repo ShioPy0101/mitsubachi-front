@@ -22,7 +22,40 @@
   border-radius: var(--radius-md);
 }
 
+.batch-naming {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.batch-naming p {
+  margin: 0;
+}
+
+.batch-naming form,
+.batch-naming ul {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 32rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batch-naming li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.batch-naming .action-row {
+  justify-content: space-between;
+}
+
 .batch-form > section,
+.batch-naming,
 .batch-start,
 .batch-history {
   display: grid;

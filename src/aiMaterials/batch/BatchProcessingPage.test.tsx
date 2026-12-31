@@ -80,6 +80,7 @@ const submission = (id: string, extra = {}) => ({
 
 let modes: { drive: boolean; batch: boolean };
 let contentPlacement: boolean | undefined;
+let naming: { naming_examples?: string[]; can_manage?: boolean };
 let usage: { limit: number | null; used: number; remaining: number | null };
 let history: ReturnType<typeof submission>[];
 let jobs: ReturnType<typeof job>[];
@@ -104,6 +105,7 @@ beforeEach(() => {
   sessionStorage.clear();
   modes = { drive: false, batch: true };
   contentPlacement = true;
+  naming = {};
   usage = { limit: 5, used: 2, remaining: 3 };
   history = [];
   jobs = [];
@@ -142,6 +144,7 @@ beforeEach(() => {
               : null,
             processing_modes: modes,
             batch_max_sources: 3,
+            ...naming,
           },
         };
       if (url.startsWith(`${submissionsPath}/`))
@@ -953,4 +956,19 @@ describe("アップロード直後の音声の受け取り", () => {
     fireEvent.click(screen.getByRole("button", { name: "長時間.mp3を一覧から外す" }));
     expect(await startButton()).toBeEnabled();
   });
+});
+
+it("素材の命名は、組織の設定を変更できる利用者にだけ出す", async () => {
+  naming = { naming_examples: ["駅名_放送種別"], can_manage: false };
+  const { unmount } = renderPage();
+  await screen.findByRole("heading", { name: "1. 音声を選ぶ" });
+  expect(screen.queryByRole("heading", { name: "素材の命名" })).toBeNull();
+  unmount();
+
+  naming.can_manage = true;
+  renderPage();
+  await screen.findByRole("heading", { name: "素材の命名" });
+  expect(screen.getByRole("textbox", { name: "希望する名前 1" })).toHaveValue(
+    "駅名_放送種別",
+  );
 });
