@@ -227,7 +227,7 @@ function runs(duration = 600_000) {
 
 // 最大振幅 0.1（-20 dB）。-1 dBFS にする倍率は 19 dB。
 const quiet = { durationMs: 10, bucketMs: 10, peaks: Float32Array.of(0.1) };
-const quietStereo = {
+const quietStereo: AudioWaveform = {
   ...quiet,
   channels: [Float32Array.of(0.2), Float32Array.of(0.01)],
 };
@@ -373,7 +373,7 @@ describe("ダウンロードする範囲", () => {
     verified = true,
     autoVolume = false,
     loaded = true,
-    waveform = quietStereo as AudioWaveform,
+    waveform = quietStereo,
   } = {}) {
     click.mockReset();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(click);
