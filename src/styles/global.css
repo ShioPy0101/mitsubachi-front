@@ -5543,11 +5543,16 @@ tr.dragging-row .drive-item-info-action {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .audio-download-channels .option-card-label {
-  padding: 0 var(--space-2) var(--space-2);
+  gap: var(--space-1);
+  padding: 0 var(--space-1) var(--space-2);
   font-size: var(--font-size-sm);
 }
 .audio-channel-figure {
   max-width: 8rem;
+}
+/* 出力形式の図と、波形の大きさをそろえる */
+.audio-channel-figure-use {
+  max-width: 3.75rem;
 }
 .audio-channel-figure-muted {
   opacity: 0.2;
@@ -5568,6 +5573,10 @@ tr.dragging-row .drive-item-info-action {
   }
   .audio-channel-figure {
     flex: 0 0 7.5rem;
+    margin-inline: 0;
+  }
+  .audio-channel-figure-use {
+    flex-basis: 3.75rem;
   }
 }
 /* 設定が増えても、キャンセルとダウンロードは常に見える位置に残し、本文だけを縦にスクロールする */

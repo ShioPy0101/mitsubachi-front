@@ -64,7 +64,7 @@ const height = 46;
 export function ChannelUseFigure({ use }: { use: ChannelUse }) {
   return (
     <svg
-      className="option-figure audio-channel-figure"
+      className="option-figure audio-channel-figure audio-channel-figure-use"
       viewBox={`0 0 ${waveWidth + 12} ${height}`}
       aria-hidden="true"
     >
