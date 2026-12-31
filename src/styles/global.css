@@ -5591,12 +5591,15 @@ tr.dragging-row .drive-item-info-action {
     flex-direction: row-reverse;
     align-items: center;
   }
+  /* 項目名が収まらないほど狭ければ、図のほうを縮める */
   .audio-download-channels .option-card-label {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: min-content;
     padding-block: var(--space-2);
   }
   .audio-channel-figure {
-    flex: 0 0 7.5rem;
+    flex: 0 1 7.5rem;
+    min-width: 0;
     margin-inline: 0;
   }
   .audio-channel-figure-use {
