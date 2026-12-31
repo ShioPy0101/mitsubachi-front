@@ -31,6 +31,8 @@
 
 .batch-naming p {
   margin: 0;
+  word-break: auto-phrase;
+  text-wrap: balance;
 }
 
 .batch-naming form,
