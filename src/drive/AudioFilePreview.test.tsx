@@ -343,6 +343,58 @@ it("チャンネル別の波形を、読み直さずに同じ時間軸で上下�
   expect(loadAudioWaveform).toHaveBeenCalledTimes(loads);
 });
 
+it("ダウンロードの設定は再生中の音量の自動調整を引き継ぎ、変えても再生と波形には影響しない", async () => {
+  FakeAudioContext.instances = [];
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  request.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.includes("view=material_ranges")
+        ? {
+            data: {
+              materials: [{ id: 1, start_ms: 0, end_ms: 10_000, downloadable: true }],
+            },
+          }
+        : path.includes("/spans?")
+          ? { data: { materials: [], next_page: null } }
+          : {
+              data: [
+                {
+                  id: 7,
+                  created_at: "2026-12-23",
+                  duration_ms: 120_000,
+                  source_verified: true,
+                  needs_retranscription: false,
+                },
+              ],
+            },
+    ),
+  );
+  vi.mocked(loadAudioWaveform).mockResolvedValue({
+    durationMs: 120_000,
+    bucketMs: 60_000,
+    peaks: Float32Array.of(0.05, 0.1),
+  });
+  openPreview();
+  const toggle = await screen.findByRole("switch", { name: "音量を自動調整" });
+  await vi.waitFor(() => expect(toggle).toBeEnabled());
+  fireEvent.click(toggle);
+  const adjusted = peaksPath();
+  await screen.findByText(/1\/1件/);
+  fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
+  const dialog = within(screen.getByRole("dialog", { name: "ダウンロード" }));
+  const setting = dialog.getByRole("switch", { name: "音量を自動調整する" });
+  expect(setting).toBeChecked();
+  const { setTargetAtTime } = FakeAudioContext.instances[0].gain.gain;
+  setTargetAtTime.mockClear();
+  fireEvent.click(setting);
+  fireEvent.click(dialog.getByRole("radio", { name: "モノラル" }));
+  expect(setting).not.toBeChecked();
+  expect(toggle).toBeChecked();
+  expect(peaksPath()).toBe(adjusted);
+  expect(setTargetAtTime).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
 it("モノラルの音声には、波形の表示の切り替えを出さない", async () => {
   vi.mocked(loadAudioWaveform).mockResolvedValue({
     durationMs: 120_000,

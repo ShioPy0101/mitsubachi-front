@@ -5547,8 +5547,85 @@ tr.dragging-row .drive-item-info-action {
 .audio-download-padding .field-hint {
   grid-column: 1 / -1;
 }
+.audio-download-channels {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  container-type: inline-size;
+}
+.audio-download-channels legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+.audio-download-channels .option-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.audio-download-channels .option-card-label {
+  gap: var(--space-1);
+  padding: 0 var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.audio-download-channels .option-card-label > span {
+  word-break: keep-all;
+}
+.audio-channel-figure {
+  max-width: 8rem;
+}
+/* 出力形式の図と、波形の大きさをそろえる */
+.audio-channel-figure-use {
+  max-width: 3.75rem;
+}
+.audio-channel-figure-muted {
+  opacity: 0.2;
+}
+/* 3つ並ばない幅では、図を縮めずに項目名の右へ置く */
+@container (max-width: 24rem) {
+  .audio-download-channels .option-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .audio-download-channels .option-card {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+  }
+  /* 項目名が収まらないほど狭ければ、図のほうを縮める */
+  .audio-download-channels .option-card-label {
+    flex: 1 1 0;
+    min-width: min-content;
+    padding-block: var(--space-2);
+  }
+  .audio-channel-figure {
+    flex: 0 1 7.5rem;
+    min-width: 0;
+    margin-inline: 0;
+  }
+  .audio-channel-figure-use {
+    flex-basis: 3.75rem;
+  }
+}
+/* 設定が増えても、キャンセルとダウンロードは常に見える位置に残し、本文だけを縦にスクロールする */
+.audio-download-modal[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.audio-download-modal.modal .modal-body {
+  min-height: 0;
+  padding-bottom: 0;
+  overflow-y: auto;
+}
 .audio-download-form .modal-actions {
-  margin-top: 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  /* モーダル（dialog の既定の背景 Canvas）と同じ色 */
+  background: Canvas;
 }
 /* 文章のアイコンは、使えないときも枠や背景を付けず薄くするだけにする */
 .audio-transcript-sentence-tools .icon-button:disabled {

@@ -10,7 +10,7 @@ export function OptionCard({
   ...input
 }: ComponentPropsWithoutRef<"input"> & {
   type: "radio" | "checkbox";
-  label: string;
+  label: ReactNode;
   description?: string;
   figure: ReactNode;
 }) {

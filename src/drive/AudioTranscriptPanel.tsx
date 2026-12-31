@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiRequest, apiUrl } from "../api/client";
 import { Button } from "../components/Button";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
+import type { AudioWaveform } from "../aiMaterials/waveformPeaks";
 import { downloadDriveItem } from "./api";
 import {
   AudioDownloadDialog,
@@ -14,7 +15,12 @@ import {
   transcriptPath,
   type MaterialSelection,
 } from "./materialSelection";
-import { downloadPaddingValid, type DownloadPadding } from "./audioDownload";
+import {
+  downloadPaddingValid,
+  exportProcessing,
+  type DownloadPadding,
+  type DownloadProcessing,
+} from "./audioDownload";
 import { SentenceRow } from "./SentenceRevisions";
 import { useInvalidateTranscripts } from "./transcriptSearch";
 import { revisionsPath } from "./transcriptRevisions";
@@ -69,7 +75,8 @@ export function AudioTranscriptPanel({
   selection,
   readOnly = false,
   readOnlyNote,
-  gainDb = 0,
+  autoVolume = false,
+  waveform,
   downloadOpen = false,
   onDownloadClose,
   onRunChange,
@@ -89,8 +96,10 @@ export function AudioTranscriptPanel({
   readOnly?: boolean;
   // 閲覧だけができる理由の案内。
   readOnlyNote?: string;
-  // 再生画面の「音量を自動調整」の倍率（dB）。ダウンロードにも同じ値を掛ける。0 は元の音量、負は小さくする。
-  gainDb?: number;
+  // 再生画面の「音量を自動調整」。ダウンロードの設定の初期値にする。
+  autoVolume?: boolean;
+  // 読み終えた波形。ダウンロードする音声の音量と、元の音声のチャンネル数を求める。
+  waveform?: AudioWaveform;
   // ダウンロードの設定を開いているか。開くボタンは、プレビューの上部のファイルの操作にある。
   downloadOpen?: boolean;
   onDownloadClose?: () => void;
@@ -192,6 +201,7 @@ export function AudioTranscriptPanel({
     spans: { id: number }[],
     selection: "materials" | "sentences",
     { before, after }: DownloadPadding,
+    processing: DownloadProcessing,
   ) => {
     const reply = await apiRequest<{ data: { token: string } }>(
       `${path}/${run.id}/exports`,
@@ -202,7 +212,7 @@ export function AudioTranscriptPanel({
           selection,
           before_ms: Math.round(before * 1000),
           after_ms: Math.round(after * 1000),
-          ...(gainDb !== 0 ? { gain_db: gainDb } : {}),
+          ...exportProcessing(waveform, processing),
         },
       },
     );
@@ -234,7 +244,10 @@ export function AudioTranscriptPanel({
     setSentenceDownload(undefined);
     onDownloadClose?.();
   };
-  const startDownload = async (range: DownloadRange) => {
+  const startDownload = async (
+    range: DownloadRange,
+    processing: DownloadProcessing,
+  ) => {
     setExporting(true);
     setExportError("");
     try {
@@ -246,12 +259,14 @@ export function AudioTranscriptPanel({
             [sentenceDownload.span],
             "sentences",
             sentenceDownload.padding,
+            processing,
           );
       } else
         await exportSpans(
           range === "all" ? downloadable : chosen,
           "materials",
           padding,
+          processing,
         );
       closeDownload();
     } catch (err) {
@@ -464,11 +479,13 @@ export function AudioTranscriptPanel({
             ? setSentenceDownload({ ...sentenceDownload, padding: next })
             : setPadding(next)
         }
-        autoVolume={gainDb !== 0}
+        autoVolume={autoVolume}
+        volumeReady={!!waveform}
+        channelCount={waveform && (waveform.channels?.length ?? 1)}
         exporting={exporting}
         error={exportError}
         onClose={closeDownload}
-        onDownload={(range) => void startDownload(range)}
+        onDownload={(range, processing) => void startDownload(range, processing)}
       />
     </section>
   );
