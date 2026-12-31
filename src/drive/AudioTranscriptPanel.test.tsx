@@ -433,7 +433,7 @@ describe("ダウンロードする範囲", () => {
         .getAllByRole("radio")
         .map((radio) => radio.closest("label")?.textContent),
     ).toEqual([
-      "元の音声無加工のファイル2:00.0",
+      "元の音声無音区間も含めた音声全体2:00.0",
       "すべての素材全素材を1つに結合3件・0:36.0",
       "選択した素材チェックした素材を結合2件・0:24.0",
     ]);
@@ -453,16 +453,18 @@ describe("ダウンロードする範囲", () => {
     await waitFor(() => expect(screen.queryByRole("radio")).toBeNull());
   });
 
-  it("元の音声は余白も音量の倍率も使わず、元のファイルをそのままダウンロードする", async () => {
-    await openPanel({ autoVolume: true });
+  it("元の音声は余白を使わず、加工指定が無ければ元のファイルをそのままダウンロードする", async () => {
+    await openPanel();
     const dialog = openDialog();
     fireEvent.change(dialog.getByLabelText("前の余白（秒）"), {
       target: { value: "2.5" },
     });
     fireEvent.click(dialog.getByRole("radio", { name: /元の音声/ }));
     expect(dialog.queryByLabelText(/余白/)).toBeNull();
-    expect(dialog.queryByRole("switch")).toBeNull();
-    expect(dialog.queryByRole("group", { name: "出力形式" })).toBeNull();
+    expect(dialog.getByRole("switch")).toBeEnabled();
+    expect(
+      dialog.getByRole("radio", { name: "元のチャンネル構成を維持" }),
+    ).toBeChecked();
     // 切り替えて戻しても、入力した余白は残る。
     fireEvent.click(dialog.getByRole("radio", { name: /すべての素材/ }));
     expect(dialog.getByLabelText("前の余白（秒）")).toHaveValue(2.5);
@@ -476,6 +478,31 @@ describe("ダウンロードする範囲", () => {
     await waitFor(() => expect(downloadDriveItem).toHaveBeenCalledWith(9, 1793));
     await waitFor(() => expect(screen.queryByRole("radio")).toBeNull());
     expect(exported()).toEqual([]);
+  });
+
+  it("元の音声にも音量とチャンネルの加工を適用し、余白は送らない", async () => {
+    await openPanel({ autoVolume: true });
+    const dialog = openDialog();
+    fireEvent.click(dialog.getByRole("radio", { name: /元の音声/ }));
+    expect(dialog.queryByLabelText(/余白/)).toBeNull();
+    expect(dialog.getByRole("switch")).toBeChecked();
+    fireEvent.click(dialog.getByRole("radio", { name: "ステレオ" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "左チャンネル（L）" }));
+    submit(dialog);
+    await waitFor(() =>
+      expect(exported()).toEqual([
+        {
+          span_ids: [],
+          selection: "source",
+          before_ms: 0,
+          after_ms: 0,
+          gain_db: 12.98,
+          channel_output: "stereo",
+          channel_use: "left",
+        },
+      ]),
+    );
+    expect(downloadDriveItem).not.toHaveBeenCalled();
   });
 
   it("音量とチャンネルを指定して書き出し、次に開いたときは初期値に戻す", async () => {
@@ -590,6 +617,12 @@ describe("ダウンロードする範囲", () => {
     expect(dialog.getByRole("radio", { name: /元の音声/ })).toBeChecked();
     expect(dialog.getByRole("radio", { name: /すべての素材/ })).toBeDisabled();
     expect(dialog.getByRole("radio", { name: /選択した素材/ })).toBeDisabled();
+    expect(dialog.getByRole("switch")).toBeDisabled();
+    expect(dialog.getByRole("radio", { name: "モノラル" })).toBeDisabled();
+    expect(dialog.getByRole("radio", { name: "ステレオ" })).toBeDisabled();
+    submit(dialog);
+    await waitFor(() => expect(downloadDriveItem).toHaveBeenCalledWith(9, 1793));
+    expect(exported()).toEqual([]);
   });
 
   it("元の音声を取得できなければ、ダイアログを閉じずに理由を出す", async () => {
