@@ -167,7 +167,7 @@ export function AudioWaveformTrack({
           <span
             key={lane}
             className="audio-waveform-channel"
-            style={{ top: `${(100 * lane) / laneCount}%` }}
+            style={{ top: `${(100 * (lane + 1)) / laneCount}%` }}
           >
             {channelName(lane, laneCount)}
           </span>
