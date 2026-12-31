@@ -14,14 +14,19 @@ const type = (index: number, value: string) =>
   fireEvent.change(inputs()[index], { target: { value } });
 
 function setup(examples: string[]) {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient();
+  const settings = (current: string[]) => (
+    <QueryClientProvider client={client}>
       <ToastProvider>
-        <AudioNamingSettings organizationId={13} examples={examples} />
+        <AudioNamingSettings organizationId={13} examples={current} />
       </ToastProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(settings(examples));
+  // 設定を取り直して、内容が変わったとき。
+  return (next: string[]) => rerender(settings(next));
 }
+const values = () => inputs().map(({ value }) => value);
 
 beforeEach(() => {
   vi.mocked(apiRequest)
@@ -108,4 +113,40 @@ it("保存に失敗したら、入力を残して理由を出す", async () => {
 it("20行を超えて追加できない", () => {
   setup(Array.from({ length: 20 }, (_, index) => `形式${index}`));
   expect(button("追加")).toBeDisabled();
+});
+
+it("編集していなければ、取り直した設定を反映する", () => {
+  const refetched = setup(["駅名"]);
+  refetched(["駅名_放送種別", "東京駅_発車放送"]);
+  expect(values()).toEqual(["駅名_放送種別", "東京駅_発車放送"]);
+  expect(button("保存")).toBeDisabled();
+  fireEvent.click(button("追加"));
+  type(2, "新宿駅");
+  expect(values()).toEqual(["駅名_放送種別", "東京駅_発車放送", "新宿駅"]);
+});
+
+it("編集中は、取り直した設定が変わっても入力とフォーカスを残し、そのまま保存できる", async () => {
+  const refetched = setup(["駅名"]);
+  inputs()[0].focus();
+  type(0, "駅名_編集中");
+  refetched(["ほかの管理者の形式"]);
+  expect(values()).toEqual(["駅名_編集中"]);
+  expect(inputs()[0]).toHaveFocus();
+  fireEvent.click(button("保存"));
+  await waitFor(() =>
+    expect(vi.mocked(apiRequest).mock.lastCall?.[1]?.body).toEqual({
+      naming_examples: ["駅名_編集中"],
+    }),
+  );
+});
+
+it("保存した後は、取り直した設定をまた反映する", async () => {
+  const refetched = setup(["駅名"]);
+  type(0, "駅名_放送種別");
+  fireEvent.click(button("保存"));
+  await screen.findByText("素材の命名を保存しました。");
+  expect(button("保存")).toBeDisabled();
+  refetched(["駅名_放送種別"]);
+  refetched(["ほかの管理者の形式"]);
+  expect(values()).toEqual(["ほかの管理者の形式"]);
 });

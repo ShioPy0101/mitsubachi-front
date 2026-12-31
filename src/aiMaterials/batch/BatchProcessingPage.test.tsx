@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { StrictMode } from "react";
 import {
   BrowserRouter,
@@ -971,4 +978,31 @@ it("素材の命名は、組織の設定を変更できる利用者にだけ出�
   expect(screen.getByRole("textbox", { name: "希望する名前 1" })).toHaveValue(
     "駅名_放送種別",
   );
+});
+
+describe("素材の命名を編集中に、別のタブから戻って設定を取り直したとき", () => {
+  const input = () => screen.getByRole("textbox", { name: "希望する名前 1" });
+  const preferenceLoads = () =>
+    vi
+      .mocked(apiRequest)
+      .mock.calls.filter(([url]) => url.endsWith("/audio_preferences")).length;
+  async function editAndReturn(beforeReturn: () => void) {
+    naming = { naming_examples: ["駅名_放送種別"], can_manage: true };
+    renderPage();
+    await screen.findByRole("heading", { name: "素材の命名" });
+    fireEvent.change(input(), { target: { value: "編集中の形式" } });
+    beforeReturn();
+    const loads = preferenceLoads();
+    fireEvent(window, new Event("visibilitychange"));
+    await waitFor(() => expect(preferenceLoads()).toBe(loads + 1));
+    // 応答が画面に反映されるのを待つ。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  }
+
+  it("ほかの管理者が設定を変えていても、入力を残す", async () => {
+    await editAndReturn(() => {
+      naming.naming_examples = ["ほかの管理者の形式"];
+    });
+    expect(input()).toHaveValue("編集中の形式");
+  });
 });

@@ -173,11 +173,7 @@ function BatchWorkspace({
         </p>
       )}
       {naming && (
-        <AudioNamingSettings
-          key={JSON.stringify(naming)}
-          organizationId={organizationId}
-          examples={naming}
-        />
+        <AudioNamingSettings organizationId={organizationId} examples={naming} />
       )}
       <AudioOrganizingProgress
         organizationId={organizationId}

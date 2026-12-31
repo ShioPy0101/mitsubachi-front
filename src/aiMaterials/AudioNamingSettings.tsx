@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { errorMessage } from "../api/errors";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
@@ -16,6 +16,8 @@ type Row = { key: number; value: string };
 const toRows = (examples: string[]): Row[] =>
   (examples.length ? examples : [""]).map((value, key) => ({ key, value }));
 const filled = (rows: Row[]) => rows.map(({ value }) => value.trim()).filter(Boolean);
+const unusedKey = (rows: Row[]) => Math.max(...rows.map(({ key }) => key)) + 1;
+const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
 
 // AI が素材に付ける名前の、希望する形式や具体例。組織のすべての AI 素材整理で使う。
 export function AudioNamingSettings({
@@ -28,19 +30,31 @@ export function AudioNamingSettings({
   const client = useQueryClient();
   const toast = useToast();
   const [rows, setRows] = useState(() => toRows(examples));
-  const nextKey = useRef(rows.length);
+  // 編集したかどうかを比べる、最後に取得または保存した内容。
+  const [base, setBase] = useState(examples);
+  const [received, setReceived] = useState(examples);
   // 追加した行だけにフォーカスを移す。
   const [added, setAdded] = useState<number>();
+  const changed = !same(filled(rows), base);
+  const reset = (next: string[]) => {
+    setRows(toRows(next));
+    setBase(next);
+    setAdded(undefined);
+  };
+  // 設定はウィンドウに戻るたびに取り直す。ほかの管理者の変更は、編集していないときだけ欄に反映し、入力中の内容は消さない。
+  if (!same(received, examples)) {
+    setReceived(examples);
+    if (changed) setBase(examples);
+    else reset(examples);
+  }
   const save = useMutation({
     mutationFn: () => saveNamingExamples(organizationId, filled(rows)),
     onSuccess: (saved) => {
-      nextKey.current = Math.max(saved.length, 1);
-      setRows(toRows(saved));
+      reset(saved);
       toast.show({ tone: "success", message: "素材の命名を保存しました。" });
       return invalidateAudioPreferences(client, organizationId);
     },
   });
-  const changed = JSON.stringify(filled(rows)) !== JSON.stringify(examples);
   return (
     <section className="batch-naming" aria-labelledby="audio-naming-title">
       <h2 id="audio-naming-title">素材の命名</h2>
@@ -81,7 +95,9 @@ export function AudioNamingSettings({
                   setRows((current) => {
                     const rest = current.filter((row) => row.key !== key);
                     // 最後の1行は、入力欄を残して空にする。
-                    return rest.length ? rest : [{ key: nextKey.current++, value: "" }];
+                    return rest.length
+                      ? rest
+                      : [{ key: unusedKey(current), value: "" }];
                   })
                 }
               >
@@ -97,9 +113,9 @@ export function AudioNamingSettings({
             variant="ghost"
             disabled={save.isPending || rows.length >= maximumRows}
             onClick={() => {
-              const key = nextKey.current++;
+              const key = unusedKey(rows);
               setAdded(key);
-              setRows((current) => [...current, { key, value: "" }]);
+              setRows([...rows, { key, value: "" }]);
             }}
           >
             <Plus size={16} aria-hidden="true" />
