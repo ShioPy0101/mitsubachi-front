@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { OptionCard } from "../aiMaterials/OptionCard";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import { Button } from "../components/Button";
@@ -57,15 +57,43 @@ export function AudioDownloadDialog({
   );
 }
 
-const outputs: { value: ChannelOutput; label: string }[] = [
-  { value: "source", label: "元のチャンネル構成を維持" },
+// 狭いカードでは <wbr> の位置だけで折り返し、語の途中や括弧の前後で分かれないようにする。
+const outputs: { value: ChannelOutput; label: ReactNode }[] = [
+  {
+    value: "source",
+    label: (
+      <>
+        元のチャンネル
+        <wbr />
+        構成を維持
+      </>
+    ),
+  },
   { value: "mono", label: "モノラル" },
   { value: "stereo", label: "ステレオ" },
 ];
-const uses: { value: ChannelUse; label: string }[] = [
+const uses: { value: ChannelUse; label: ReactNode }[] = [
   { value: "both", label: "左右両方" },
-  { value: "left", label: "左チャンネル（L）" },
-  { value: "right", label: "右チャンネル（R）" },
+  {
+    value: "left",
+    label: (
+      <>
+        左チャンネル
+        <wbr />
+        （L）
+      </>
+    ),
+  },
+  {
+    value: "right",
+    label: (
+      <>
+        右チャンネル
+        <wbr />
+        （R）
+      </>
+    ),
+  },
 ];
 
 function materialsLabel({ count, totalMs }: DownloadMaterials) {

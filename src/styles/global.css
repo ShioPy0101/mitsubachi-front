@@ -5568,6 +5568,9 @@ tr.dragging-row .drive-item-info-action {
   padding: 0 var(--space-1) var(--space-2);
   font-size: var(--font-size-sm);
 }
+.audio-download-channels .option-card-label > span {
+  word-break: keep-all;
+}
 .audio-channel-figure {
   max-width: 8rem;
 }
