@@ -5062,15 +5062,8 @@ tr.dragging-row .drive-item-info-action {
   margin: 0;
   font-size: var(--font-size-md);
 }
-.audio-transcript-download {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2) var(--space-3);
-  margin-left: auto;
-}
 .audio-transcript-download-summary {
+  margin-left: auto;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
@@ -5484,6 +5477,12 @@ tr.dragging-row .drive-item-info-action {
 .audio-download-range:has(input:disabled) .audio-download-figure {
   opacity: 0.4;
   filter: grayscale(1);
+}
+.audio-file-preview .audio-download-sentence {
+  display: grid;
+  gap: 2px;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 .audio-download-padding {
   display: grid;

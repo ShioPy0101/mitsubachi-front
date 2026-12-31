@@ -40,6 +40,13 @@ function openPreview(startMs?: number, contentType?: string) {
               content_type: contentType,
             }}
             startMs={startMs}
+            renderActions={({ openDownload }) =>
+              openDownload && (
+                <button type="button" onClick={openDownload}>
+                  ダウンロード
+                </button>
+              )
+            }
           />
         </MemoryRouter>
       </QueryClientProvider>

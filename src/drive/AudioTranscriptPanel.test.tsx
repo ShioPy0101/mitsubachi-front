@@ -107,9 +107,13 @@ it("46分の全体結果と素材・文章の選択、ダウンロードを保�
     // 選んだ文章の時刻と本文は一覧の 1 か所だけ。
     expect(screen.getAllByText(/23:20\.1/)).toHaveLength(1);
     expect(screen.getAllByText("中間の発話。")).toHaveLength(1);
-    // 文章だけのダウンロードは、選んでいる文章の操作として行う。設定のダイアログは開かない。
+    // 文章だけのダウンロードも、選んでいる文章の操作から共通の設定を開いて行う。余白は付けないのが既定。
     fireEvent.click(screen.getByRole("button", { name: "この文章をダウンロード" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "ダウンロード" })).getByRole("button", {
+        name: "ダウンロード",
+      }),
+    );
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(
         expect.stringMatching(/\/exports$/),
@@ -199,7 +203,8 @@ it("素材境界を越える文章を全体表示から選択できる", async (
     fireEvent.click(button);
     expect(onSelect).toHaveBeenLastCalledWith(sentence);
     expect(button.closest("li")).toHaveAttribute("data-playing", "true");
-    expect(screen.getByRole("button", { name: "ダウンロード" })).toBeEnabled();
+    // ダウンロードの入口は、プレビューの上部だけに置く。
+    expect(screen.queryByRole("button", { name: "ダウンロード" })).toBeNull();
   } finally {
     client.clear();
   }
@@ -219,7 +224,9 @@ function runs(duration = 600_000) {
   };
 }
 
+// 「設定を開く」は、プレビューの上部にあるダウンロードのボタンの代わり。
 function SelectionPanel({ gainDb = 0 }: { gainDb?: number }) {
+  const [open, setOpen] = useState(false);
   const [run, setRun] = useState<{ id: number; source_verified: boolean }>();
   const selection = useMaterialSelection(
     "/api/v1/organizations/9/drive_items/1793/audio_transcripts",
@@ -227,15 +234,22 @@ function SelectionPanel({ gainDb = 0 }: { gainDb?: number }) {
     run,
   );
   return (
-    <AudioTranscriptPanel
-      organizationId={9}
-      itemId={1793}
-      timeMs={0}
-      onSelect={() => {}}
-      selection={selection}
-      gainDb={gainDb}
-      onRunChange={setRun}
-    />
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        設定を開く
+      </button>
+      <AudioTranscriptPanel
+        organizationId={9}
+        itemId={1793}
+        timeMs={0}
+        onSelect={() => {}}
+        selection={selection}
+        gainDb={gainDb}
+        downloadOpen={open}
+        onDownloadClose={() => setOpen(false)}
+        onRunChange={setRun}
+      />
+    </>
   );
 }
 
@@ -272,9 +286,9 @@ it("すべての素材を既定で選び、外した素材を除いて余白と�
         <SelectionPanel gainDb={12.4} />
       </QueryClientProvider>,
     );
-    const download = await screen.findByRole("button", { name: "ダウンロード" });
+    const download = screen.getByRole("button", { name: "設定を開く" });
     // 一覧をスクロールしたりチェックボックスを触ったりせずに、ダウンロードできる全素材が選ばれている。
-    // 選んだ数と合計時間（前後 1 秒の余白を含む）はボタンの横に出す。
+    // 選んだ数と合計時間（前後 1 秒の余白を含む）は見出しに出す。
     expect(await screen.findByText(/149\/150件・合計 7:26\.0/)).toBeVisible();
     const box = screen.getByRole("checkbox", {
       name: "0:03.0からの素材をダウンロードする",
@@ -375,7 +389,7 @@ describe("ダウンロードする範囲", () => {
     if (verified) await screen.findByText(/3\/3件/);
   }
   const openDialog = () => {
-    fireEvent.click(screen.getByRole("button", { name: "ダウンロード" }));
+    fireEvent.click(screen.getByRole("button", { name: "設定を開く" }));
     return within(screen.getByRole("dialog", { name: "ダウンロード" }));
   };
   const submit = (dialog: ReturnType<typeof openDialog>) =>
@@ -471,7 +485,7 @@ describe("ダウンロードする範囲", () => {
     );
   });
 
-  it("文章のダウンロードは選んだ文章だけに出し、失敗はその文章に出す", async () => {
+  it("文章のダウンロードは選んだ文章だけに出し、範囲の代わりに文章を示した共通の設定を開く", async () => {
     await openPanel({ gainDb: 6 });
     const name = "この文章をダウンロード";
     expect(screen.queryByRole("button", { name })).toBeNull();
@@ -479,23 +493,38 @@ describe("ダウンロードする範囲", () => {
     const button = screen.getByRole("button", { name });
     expect(button.closest("li")).toHaveTextContent("お忘れ物です。");
     fireEvent.click(button);
+    let dialog = within(screen.getByRole("dialog", { name: "ダウンロード" }));
+    expect(dialog.queryByRole("radio", { name: /素材|元の音声/ })).toBeNull();
+    expect(dialog.getByText("お忘れ物です。")).toBeVisible();
+    fireEvent.change(dialog.getByLabelText("前の余白（秒）"), {
+      target: { value: "0.5" },
+    });
+    submit(dialog);
     await waitFor(() =>
       expect(exported()).toEqual([
         {
           span_ids: [102],
           selection: "sentences",
-          before_ms: 0,
+          before_ms: 500,
           after_ms: 0,
           gain_db: 6,
         },
       ]),
     );
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
-    await waitFor(() => expect(button).toBeEnabled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // 文章の余白は開くたびに 0 に戻り、素材の余白には影響しない。失敗しても設定は閉じない。
     request.mockRejectedValue(new Error("切り出せません"));
     fireEvent.click(button);
-    expect(await screen.findByRole("alert")).toHaveTextContent("切り出せません");
-    expect(screen.getByRole("alert").closest("li")).toHaveTextContent("お忘れ物です。");
+    dialog = within(screen.getByRole("dialog", { name: "ダウンロード" }));
+    expect(dialog.getByLabelText("前の余白（秒）")).toHaveValue(0);
+    submit(dialog);
+    expect(await dialog.findByRole("alert")).toHaveTextContent("切り出せません");
+    fireEvent.click(dialog.getByRole("button", { name: "キャンセル" }));
+    dialog = openDialog();
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(dialog.getByLabelText("前の余白（秒）")).toHaveValue(1);
   });
 });
 

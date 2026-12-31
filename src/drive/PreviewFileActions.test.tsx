@@ -42,6 +42,7 @@ let files: StoredFile[];
 let renameError: Error | null;
 let moveError: Error | null;
 let shareError: Error | null;
+let transcripts: unknown[] = [];
 
 type Body = Record<string, unknown>;
 function respond(path: string, method = "GET", body: Body = {}): unknown {
@@ -85,7 +86,9 @@ function respond(path: string, method = "GET", body: Body = {}): unknown {
         next_page: null,
       },
     };
-  if (route.endsWith("/audio_transcripts")) return { data: [] };
+  if (route.endsWith("/audio_transcripts")) return { data: transcripts };
+  if (route.includes("/audio_transcripts/"))
+    return { data: { materials: [], next_page: null } };
   if (method === "PATCH" && target) {
     if (renameError) throw renameError;
     files = files.map((file) =>
@@ -157,6 +160,7 @@ beforeEach(() => {
   renameError = null;
   moveError = null;
   shareError = null;
+  transcripts = [];
   vi.mocked(downloadDriveItem).mockReset().mockResolvedValue(undefined);
   vi.mocked(apiRequest)
     .mockReset()
@@ -212,6 +216,9 @@ describe.each([
 
   it("ファイル全体をダウンロードする", async () => {
     const dialog = await openPreview();
+    await waitFor(() =>
+      expect(button(dialog, "ファイル全体をダウンロード")).toBeEnabled(),
+    );
     fireEvent.click(button(dialog, "ファイル全体をダウンロード"));
     await waitFor(() => expect(downloadDriveItem).toHaveBeenCalledWith(13, id));
   });
@@ -278,6 +285,30 @@ describe.each([
   });
 });
 
+it("解析結果のある音声では、上部のダウンロードから設定を開き、元の音声はそのまま受け取る", async () => {
+  transcripts = [
+    {
+      id: 7,
+      created_at: "2026-12-23",
+      duration_ms: 120_000,
+      source_verified: true,
+      needs_retranscription: false,
+    },
+  ];
+  openDrive("/organizations/13/drive?audioPreview=90");
+  const dialog = await screen.findByRole("dialog", { name: "元音声" });
+  // 解析結果の欄には、別のダウンロードを置かない。
+  await within(dialog).findByRole("region", { name: "解析結果" });
+  fireEvent.click(await within(dialog).findByRole("button", { name: "ダウンロード" }));
+  expect(downloadDriveItem).not.toHaveBeenCalled();
+  const settings = screen.getByRole("dialog", { name: "ダウンロード" });
+  expect(within(settings).getByRole("radio", { name: /元の音声/ })).toBeChecked();
+  fireEvent.click(button(settings, "ダウンロード"));
+  await waitFor(() => expect(downloadDriveItem).toHaveBeenCalledWith(13, 90));
+  await waitFor(() => expect(settings).not.toHaveAttribute("open"));
+  expect(dialog).toHaveAttribute("open");
+});
+
 it("名前が重複したら、入力した名前を残してダイアログの中で知らせる", async () => {
   renameError = new ApiError(409, "同じ名前のファイルがあります", [], "duplicate_name");
   openDrive("/organizations/13/drive?audioPreview=71");
@@ -303,6 +334,7 @@ it("ダウンロード中は重ねて始めず、失敗をプレビューの中�
   openDrive("/organizations/13/drive?audioPreview=71");
   const dialog = await screen.findByRole("dialog", { name: "分割素材" });
   const download = button(dialog, "ファイル全体をダウンロード");
+  await waitFor(() => expect(download).toBeEnabled());
   fireEvent.click(download);
   await waitFor(() => expect(download).toBeDisabled());
   reject(new ApiError(403, "ダウンロードする権限がありません"));

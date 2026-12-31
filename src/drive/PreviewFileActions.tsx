@@ -11,10 +11,16 @@ import type { DriveItemActions } from "./useDriveItemActions";
 export function PreviewFileActions({
   item,
   actions,
+  onDownload,
+  downloadPending = false,
   onSelectTag,
 }: {
   item: DriveItem;
   actions: DriveItemActions;
+  // ダウンロードの設定を開く。無ければ、ファイル全体をそのままダウンロードする。
+  onDownload?: () => void;
+  // 設定を開くファイルかどうかが、まだ分からない。
+  downloadPending?: boolean;
   onSelectTag: (tag: FileTag) => void;
 }) {
   const { resetFailure } = actions;
@@ -32,11 +38,10 @@ export function PreviewFileActions({
           type="button"
           variant="secondary"
           loading={downloading}
-          disabled={actions.downloadingItemId !== null}
-          // 解析結果にも、選んだ素材や区間だけを対象にする「ダウンロード」がある。
-          aria-label="ファイル全体をダウンロード"
-          title="ファイル全体をダウンロード"
-          onClick={() => void actions.download(item.id)}
+          disabled={downloadPending || actions.downloadingItemId !== null}
+          aria-label={onDownload ? undefined : "ファイル全体をダウンロード"}
+          title={onDownload ? undefined : "ファイル全体をダウンロード"}
+          onClick={onDownload ?? (() => void actions.download(item.id))}
         >
           {downloading ? null : <Download size={16} aria-hidden="true" />}
           ダウンロード

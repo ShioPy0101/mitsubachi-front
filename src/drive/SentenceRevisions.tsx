@@ -37,8 +37,8 @@ export function SentenceRow({
   selectable: boolean;
   // 編集と復元を出さず、本文と編集履歴の閲覧だけにする。
   readOnly?: boolean;
-  // この文章の音声だけをダウンロードする。切り出せない文章には渡さない。
-  onDownload?: () => Promise<void>;
+  // この文章の音声だけをダウンロードする設定を開く。切り出せない文章には渡さない。
+  onDownload?: () => void;
   onSelect: () => void;
   onSaved: () => void;
 }) {
@@ -51,7 +51,6 @@ export function SentenceRow({
   const [mode, setMode] = useState<"edit" | "history">();
   const [draft, setDraft] = useState(text);
   const [saving, setSaving] = useState(false);
-  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
   // 本文の量に合わせてテキスト欄の高さを変える。
@@ -84,19 +83,6 @@ export function SentenceRow({
       setError(err instanceof Error ? err.message : "本文を保存できませんでした。");
     } finally {
       setSaving(false);
-    }
-  };
-  const download = async () => {
-    setDownloading(true);
-    setError("");
-    try {
-      await onDownload?.();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "ダウンロードを準備できませんでした。",
-      );
-    } finally {
-      setDownloading(false);
     }
   };
   const time = `${formatAudioTime(entry.start_ms, 1)} – ${formatAudioTime(entry.end_ms, 1)}`;
@@ -161,11 +147,7 @@ export function SentenceRow({
         )}
         <div className="audio-transcript-sentence-tools">
           {selected && onDownload && (
-            <IconButton
-              label="この文章をダウンロード"
-              disabled={downloading}
-              onClick={() => void download()}
-            >
+            <IconButton label="この文章をダウンロード" onClick={onDownload}>
               <Download size={16} aria-hidden="true" />
             </IconButton>
           )}

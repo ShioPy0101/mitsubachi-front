@@ -1,5 +1,7 @@
 import type { DownloadRange } from "./AudioDownloadDialog";
 
+type FigureRange = Exclude<DownloadRange, "sentence">;
+
 // 波形の棒の高さ（実際の音声ではなく模式図）。
 const bars = [
   4, 6, 14, 20, 12, 18, 5, 3, 5, 16, 22, 18, 12, 4, 3, 6, 12, 20, 16, 22, 10, 5,
@@ -10,7 +12,7 @@ const materials = [
   [9, 12],
   [16, 20],
 ];
-const extracted: Record<DownloadRange, number[][]> = {
+const extracted: Record<FigureRange, number[][]> = {
   source: [[0, bars.length - 1]],
   all: materials,
   selected: [materials[0], materials[2]],
@@ -19,7 +21,7 @@ const step = 4;
 const height = 28;
 
 // ダウンロードに含まれる部分を、帯と色の濃さで示す模式図。範囲はカードの名称と説明でも伝える。
-export function DownloadRangeFigure({ range }: { range: DownloadRange }) {
+export function DownloadRangeFigure({ range }: { range: FigureRange }) {
   const parts = extracted[range];
   return (
     <svg
