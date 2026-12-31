@@ -2566,7 +2566,11 @@ tr.dragging-row .drive-item-info-action {
 
 .audio-file-preview-waveform {
   position: relative;
-  --audio-waveform-height: clamp(100px, 24vh, 180px);
+  /* 重ねる素材の枠やシークの当たり判定も、この高さでチャンネルをまとめて覆う */
+  --audio-waveform-height: max(
+    clamp(100px, 24vh, 180px),
+    calc(var(--audio-waveform-lanes, 1) * 56px)
+  );
 }
 
 .audio-file-preview-waveform .audio-waveform-plot {
@@ -5325,9 +5329,56 @@ tr.dragging-row .drive-item-info-action {
   gap: var(--space-2);
 }
 .audio-waveform-range {
+  white-space: nowrap;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
+}
+.audio-waveform-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.audio-waveform-display {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.audio-waveform-display .button {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 0;
+  font-size: var(--font-size-sm);
+}
+.audio-waveform-display .button + .button {
+  border-left: 1px solid var(--color-border);
+}
+.audio-waveform-display .button[aria-pressed="true"] {
+  color: var(--color-primary);
+  background: var(--color-surface-selected);
+}
+.audio-waveform-display .button:focus-visible {
+  outline-offset: -3px;
+}
+/* 1行に収まらない幅では、時刻と拡大・縮小を1行目に残し、表示の切り替えを2行目に置く */
+@media (max-width: 480px) {
+  .audio-waveform-header {
+    flex-wrap: wrap;
+  }
+  .audio-waveform-tools {
+    display: contents;
+  }
+  .audio-waveform-display {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .audio-waveform-display .button {
+    flex: 1;
+  }
 }
 .audio-waveform-zoom {
   display: inline-flex;

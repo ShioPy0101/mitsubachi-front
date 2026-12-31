@@ -26,6 +26,10 @@ function timeTicks(startMs: number, endMs: number, edges = true) {
   return edges ? ticks.concat(endMs) : ticks;
 }
 
+// ステレオは L・R、それ以外は番号。3 チャンネル以上の並びは形式によって違うので、位置の名前は付けない。
+const channelName = (index: number, count: number) =>
+  count === 2 ? ["L", "R"][index] : String(index + 1);
+
 const width = 1000;
 // 表示範囲を何本の縦線で描くか。全体表示では従来の 720 区間と同じ見た目になる。
 const columns = 720;
@@ -41,6 +45,7 @@ export function AudioWaveformTrack({
   viewStartMs = 0,
   viewEndMs = durationMs,
   edgeLabels = true,
+  byChannel = false,
 }: {
   waveform?: AudioWaveform;
   intervals: WaveformInterval[];
@@ -53,11 +58,16 @@ export function AudioWaveformTrack({
   viewEndMs?: number;
   // 目盛りに両端の時刻を出すか。拡大してスクロールする波形では出さない。
   edgeLabels?: boolean;
+  // チャンネルごとの波形を上下に並べる。時間軸・再生位置・区間の表示は、すべてのチャンネルで1つ。
+  byChannel?: boolean;
 }) {
   const id = useId();
   const span = Math.max(1, viewEndMs - viewStartMs);
   const x = (ms: number) =>
     Math.max(0, Math.min(width, ((ms - viewStartMs) / span) * width));
+  const lanes = (byChannel && waveform?.channels) || undefined;
+  const laneCount = lanes?.length ?? 1;
+  const height = middle * 2 * laneCount;
   const path = useMemo(() => {
     if (!waveform) return undefined;
     // 縦線の区切りを表示範囲の端ではなく決まった時刻の格子にそろえる。スクロールしても線の高さが揺れない。
@@ -67,17 +77,27 @@ export function AudioWaveformTrack({
     const end = Math.min(viewEndMs, waveform.durationMs);
     const count = Math.ceil((end - gridStart) / columnMs);
     if (count <= 0) return "";
-    return Array.from(
-      peakColumns(waveform, gridStart, gridStart + count * columnMs, count),
-      (peak, index) => {
-        const position =
-          ((gridStart + (index + 0.5) * columnMs - viewStartMs) * width) /
-          (viewEndMs - viewStartMs);
-        const amplitude = Math.min(peak * gain, 1) * (middle - 3);
-        return `M${position.toFixed(2)} ${(middle - amplitude).toFixed(2)}V${(middle + amplitude).toFixed(2)}`;
-      },
-    ).join(" ");
-  }, [gain, waveform, viewStartMs, viewEndMs]);
+    return (lanes ?? [waveform.peaks])
+      .flatMap((peaks, lane) => {
+        const center = middle * (lane * 2 + 1);
+        return Array.from(
+          peakColumns(
+            { bucketMs: waveform.bucketMs, peaks },
+            gridStart,
+            gridStart + count * columnMs,
+            count,
+          ),
+          (peak, index) => {
+            const position =
+              ((gridStart + (index + 0.5) * columnMs - viewStartMs) * width) /
+              (viewEndMs - viewStartMs);
+            const amplitude = Math.min(peak * gain, 1) * (middle - 3);
+            return `M${position.toFixed(2)} ${(center - amplitude).toFixed(2)}V${(center + amplitude).toFixed(2)}`;
+          },
+        );
+      })
+      .join(" ");
+  }, [gain, waveform, lanes, viewStartMs, viewEndMs]);
   const cursor =
     cursorMs === undefined || cursorMs < viewStartMs || cursorMs > viewEndMs
       ? undefined
@@ -87,7 +107,7 @@ export function AudioWaveformTrack({
   return (
     <div className="audio-waveform" aria-hidden="true">
       <div className="audio-waveform-plot">
-        <svg viewBox={`0 0 ${width} ${middle * 2}`} preserveAspectRatio="none">
+        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
           <defs>
             {path && <path id={`${id}-peaks`} d={path} strokeWidth={1.2} />}
             {states.map((state) => (
@@ -99,7 +119,7 @@ export function AudioWaveformTrack({
                       key={`${start}-${end}`}
                       x={x(start)}
                       width={x(end) - x(start)}
-                      height={middle * 2}
+                      height={height}
                     />
                   ))}
               </clipPath>
@@ -108,10 +128,16 @@ export function AudioWaveformTrack({
           <rect
             className="audio-waveform-active-fill"
             width={width}
-            height={middle * 2}
+            height={height}
             clipPath={`url(#${id}-running)`}
           />
-          <path className="audio-waveform-center" d={`M0 ${middle}H${width}`} />
+          {Array.from({ length: laneCount }, (_, lane) => (
+            <path
+              key={lane}
+              className="audio-waveform-center"
+              d={`M0 ${middle * (lane * 2 + 1)}H${width}`}
+            />
+          ))}
           {path ? (
             <>
               <use href={`#${id}-peaks`} className="audio-waveform-outside" />
@@ -137,6 +163,15 @@ export function AudioWaveformTrack({
             ))
           )}
         </svg>
+        {lanes?.map((_, lane) => (
+          <span
+            key={lane}
+            className="audio-waveform-channel"
+            style={{ top: `${(100 * (lane + 1)) / laneCount}%` }}
+          >
+            {channelName(lane, laneCount)}
+          </span>
+        ))}
         {cursor !== undefined && cursorMs !== undefined && (
           <>
             <span
