@@ -19,6 +19,7 @@ const folderModes: Record<string, string> = {
   none: "フォルダを作らない",
   original: "元ファイル名のフォルダを作る",
   ai: "内容に合わせた名前のフォルダを作る",
+  existing: "フォルダを作らない（既存のフォルダに振り分ける）",
 };
 const methods: Record<string, string> = {
   none: "行わない",
@@ -116,7 +117,9 @@ function rows(job: AiJobDetail): Row[] {
     },
     {
       label: "保存先の自動振り分け",
-      requested: given(settings?.routing ? "行う" : "行わない"),
+      requested: given(
+        settings?.routing || settings?.folder_mode === "existing" ? "行う" : "行わない",
+      ),
       system: "—",
       result: "—",
     },

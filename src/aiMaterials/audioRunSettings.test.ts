@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { folderModeFor, normalizeAudioRunSettings } from "./audioRunSettings";
+import {
+  audioRunDoesNothing,
+  canPlaceByContent,
+  folderModeFor,
+  normalizeAudioRunSettings,
+} from "./audioRunSettings";
 
 const options = { transcription: "cloud", gemini: true } as Parameters<
   typeof normalizeAudioRunSettings
@@ -140,4 +145,29 @@ it("旧設定を安全に移行する", () => {
       rename: false,
     }),
   ).toMatchObject({ folderMode: "original", rename: false });
+});
+
+it("内容に合う既存のフォルダへの保存は、保存形式によらず、内容を解析するときだけ指定する", () => {
+  const settings = {
+    ...normalizeAudioRunSettings(options, "available"),
+    placeByContent: true,
+  };
+  expect(folderModeFor(settings)).toBe("existing");
+  expect(folderModeFor({ ...settings, output: "split", rename: false })).toBe(
+    "existing",
+  );
+  expect(folderModeFor({ ...settings, scope: "split" })).toBe("none");
+  expect(audioRunDoesNothing(settings)).toBe(false);
+  // 保存先は開始のたびに選ぶので、保存した設定からは戻らない。
+  expect(normalizeAudioRunSettings(options, "available", settings)).not.toHaveProperty(
+    "placeByContent",
+  );
+});
+
+it("既存のフォルダへの振り分けは、組織の設定で使えると分かるときだけ選べる", () => {
+  expect(canPlaceByContent(options)).toBe(false);
+  expect(canPlaceByContent({ ...options, content_placement: true })).toBe(true);
+  expect(
+    canPlaceByContent({ ...options, content_placement: true, gemini: false }),
+  ).toBe(false);
 });
