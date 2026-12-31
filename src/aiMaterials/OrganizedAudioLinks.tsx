@@ -28,6 +28,9 @@ export function OrganizedAudioLinks({
       void navigate(parent_id ? `${drive}/folder/${parent_id}` : drive),
     onError: (error) => toast.show({ tone: "danger", message: errorMessage(error) }),
   });
+  const options = job.processing_options;
+  // 素材ごとに別のフォルダへ振り分けたときは、開くべき1つのフォルダが無い。
+  const scattered = options?.folder_mode === "existing" && !options.naming_only;
   return (
     <>
       <Link
@@ -37,7 +40,7 @@ export function OrganizedAudioLinks({
       </Link>
       {job.output_folder_id ? (
         <Link to={`${drive}/folder/${job.output_folder_id}`}>保存先フォルダを開く</Link>
-      ) : (
+      ) : scattered ? null : (
         <Button
           type="button"
           variant="ghost"
