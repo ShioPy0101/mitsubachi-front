@@ -20,9 +20,6 @@ const correctedResult: NonNullable<Awaited<ReturnType<typeof fetchDriveAudioDeta
     summary: {
       filename_title: "東京の案内",
       summary: "駅の案内",
-      category: "鉄道",
-      keywords: [],
-      entities: [],
     },
     error_code: null,
   };
