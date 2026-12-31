@@ -71,6 +71,7 @@ const settings = {
     compression_enabled: true,
     compression_threshold_db: 18,
     audio_speed: 1.0,
+    maximum_pause_ms: 1000,
   },
   ranges: {
     max_source_bytes: { minimum: 1024 * 1024, maximum: 500 * 1024 * 1024 },
@@ -79,6 +80,7 @@ const settings = {
     max_segments: { minimum: 1, maximum: 1000 },
     compression_threshold_db: { minimum: 0, maximum: 80 },
     audio_speed: { minimum: 1, maximum: 2 },
+    maximum_pause_ms: { minimum: 250, maximum: 1000 },
   },
 };
 
@@ -306,6 +308,11 @@ it("saves all common audio limits for every organization", async () => {
   const speed = screen.getByRole("spinbutton", { name: /AI送信時の音声速度/ });
   expect(speed).toHaveValue(1);
   fireEvent.change(speed, { target: { value: "1.25" } });
+  const pause = screen.getByRole("spinbutton", { name: /AI送信時の無音の上限/ });
+  expect(pause).toHaveValue(1000);
+  expect(pause).toHaveAttribute("min", "250");
+  expect(pause).toHaveAttribute("max", "1000");
+  fireEvent.change(pause, { target: { value: "600" } });
   fireEvent.change(compression, { target: { value: "disabled" } });
   fireEvent.change(threshold, { target: { value: "25" } });
   fireEvent.change(input, { target: { value: "200" } });
@@ -321,9 +328,32 @@ it("saves all common audio limits for every organization", async () => {
       compression_enabled: false,
       compression_threshold_db: 25,
       audio_speed: 1.25,
+      maximum_pause_ms: 600,
       lock_version: 2,
     },
   });
+});
+
+it("keeps the common settings usable with a Rails that has no pause limit", async () => {
+  const data = { ...settings.data, maximum_pause_ms: undefined };
+  const ranges = { ...settings.ranges, maximum_pause_ms: undefined };
+  const respond = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation((url, init) =>
+    url === settingsPath && (init?.method ?? "GET") === "GET"
+      ? Promise.resolve({ data, ranges })
+      : respond(url, init),
+  );
+  renderPage();
+  await screen.findByRole("spinbutton", { name: /AI送信時の音声速度/ });
+  expect(
+    screen.queryByRole("spinbutton", { name: /AI送信時の無音の上限/ }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "共通設定を保存" }));
+  await screen.findByText("保存しました。");
+  const saved = vi
+    .mocked(apiRequest)
+    .mock.calls.find(([url, init]) => url === settingsPath && init?.method === "PATCH");
+  expect(saved?.[1]?.body).not.toHaveProperty("maximum_pause_ms");
 });
 
 it("turns proper noun correction on only together with cloud correction", async () => {

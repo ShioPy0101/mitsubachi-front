@@ -20,6 +20,8 @@ const schema = z.object({
     compression_enabled: z.boolean(),
     compression_threshold_db: z.number().int(),
     audio_speed: z.number(),
+    // この設定を持たない Rails では返らない。ほかの設定は変えられるように、無いときは項目を出さない。
+    maximum_pause_ms: z.number().int().optional(),
   }),
   ranges: z.object({
     max_source_bytes: numericRange,
@@ -28,6 +30,7 @@ const schema = z.object({
     max_segments: numericRange,
     compression_threshold_db: numericRange,
     audio_speed: numericRange,
+    maximum_pause_ms: numericRange.optional(),
   }),
 });
 type SystemSettings = z.infer<typeof schema>;
@@ -53,6 +56,10 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
     String(settings.data.compression_threshold_db),
   );
   const [audioSpeed, setAudioSpeed] = useState(String(settings.data.audio_speed));
+  const [maximumPause, setMaximumPause] = useState(
+    String(settings.data.maximum_pause_ms ?? ""),
+  );
+  const pauseRange = settings.ranges.maximum_pause_ms;
   const range = settings.ranges.max_source_bytes;
   const save = useMutation({
     mutationFn: () =>
@@ -66,6 +73,7 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
           compression_enabled: compressionEnabled,
           compression_threshold_db: Number(compressionThreshold),
           audio_speed: Number(audioSpeed),
+          ...(pauseRange && { maximum_pause_ms: Number(maximumPause) }),
           lock_version: settings.data.lock_version,
         },
       }),
@@ -173,6 +181,24 @@ function SettingsForm({ settings }: { settings: SystemSettings }) {
           onChange={(event) => setAudioSpeed(event.target.value)}
         />
       </label>
+      {pauseRange && (
+        <label className="field">
+          <span>AI送信時の無音の上限（ミリ秒）</span>
+          <input
+            type="number"
+            required
+            step={1}
+            min={pauseRange.minimum}
+            max={pauseRange.maximum}
+            value={maximumPause}
+            onChange={(event) => setMaximumPause(event.target.value)}
+          />
+          <small>
+            まとめて送る文字起こしで、発話の間に残す無音の長さです。元の間隔がこれより短ければ、そのまま残します。
+            長くすると送る音声が増えます。変更は次に始める処理から使われます。
+          </small>
+        </label>
+      )}
       <div className="settings-actions">
         <Button type="submit" disabled={save.isPending}>
           共通設定を保存

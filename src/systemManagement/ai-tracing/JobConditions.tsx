@@ -288,6 +288,10 @@ export function JobConditions({ job }: { job: AiJobDetail }) {
               value: limit("audio_speed", (value) => `${value}倍`),
             },
             {
+              label: "送信音声の無音の上限",
+              value: limit("maximum_pause_ms", (value) => `${number(value)}ミリ秒`),
+            },
+            {
               label: "送信音声の圧縮",
               value:
                 typeof limits?.compression_enabled === "boolean"
