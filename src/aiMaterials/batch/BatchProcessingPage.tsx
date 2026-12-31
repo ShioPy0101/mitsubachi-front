@@ -73,7 +73,8 @@ export function BatchProcessingPage() {
       </div>
       {preferences.isPending ? (
         <LoadingIndicator label="設定を読み込んでいます" />
-      ) : preferences.isError ? (
+      ) : preferences.isLoadingError ? (
+        // 取り直しの失敗では、読み込み済みの設定で画面を保ち、入力中の内容を消さない。
         <ErrorState
           message={errorMessage(preferences.error)}
           onRetry={() => void preferences.refetch()}

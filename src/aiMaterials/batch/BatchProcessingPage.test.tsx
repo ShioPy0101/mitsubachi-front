@@ -1005,4 +1005,18 @@ describe("素材の命名を編集中に、別のタブから戻って設定を�
     });
     expect(input()).toHaveValue("編集中の形式");
   });
+
+  it("取り直しに失敗しても、画面と入力を残す", async () => {
+    const reply = vi.mocked(apiRequest).getMockImplementation()!;
+    await editAndReturn(() =>
+      vi
+        .mocked(apiRequest)
+        .mockImplementation((url, init) =>
+          url.endsWith("/audio_preferences")
+            ? Promise.reject(new Error("通信に失敗しました。"))
+            : reply(url, init),
+        ),
+    );
+    expect(input()).toHaveValue("編集中の形式");
+  });
 });
