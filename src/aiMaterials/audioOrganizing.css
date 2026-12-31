@@ -127,8 +127,9 @@
   position: absolute;
   left: 2px;
   z-index: 1;
-  margin-top: 2px;
   padding: 0 var(--space-1);
+  /* 再生位置の時刻が上端に出るので、各段の下端に置く */
+  transform: translateY(calc(-100% - 2px));
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
   background: var(--color-surface);
