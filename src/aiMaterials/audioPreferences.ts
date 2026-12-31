@@ -25,6 +25,10 @@ const schema = z.object({
     processing_modes: z.object({ drive: z.boolean(), batch: z.boolean() }).optional(),
     batch_max_sources: z.number().int().positive().nullish(),
     limits: limitsSchema.nullish(),
+    // 希望する素材名の形式や具体例。更新前の API は返さない。
+    naming_examples: z.array(z.string()).nullish(),
+    // 組織の設定を変更できるか。
+    can_manage: z.boolean().optional(),
   }),
 });
 
@@ -79,6 +83,16 @@ export function invalidateAudioPreferences(
       queryKey[2] === organizationId &&
       (userId === undefined || queryKey[1] === userId),
   });
+}
+
+export async function saveNamingExamples(organizationId: number, examples: string[]) {
+  const reply = schema.parse(
+    await apiRequest(`/api/v1/organizations/${organizationId}/audio_preferences`, {
+      method: "PATCH",
+      body: { naming_examples: examples },
+    }),
+  );
+  return reply.data.naming_examples ?? [];
 }
 
 export function useAudioPreferences(organizationId: number | null) {
