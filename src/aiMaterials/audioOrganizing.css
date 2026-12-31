@@ -123,6 +123,19 @@
   box-shadow: 0 0 0 1px var(--color-surface);
 }
 
+.audio-waveform-plot .audio-waveform-channel {
+  position: absolute;
+  left: 2px;
+  z-index: 1;
+  margin-top: 2px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  font-size: var(--font-size-xs);
+  pointer-events: none;
+}
+
 .audio-waveform-plot .audio-waveform-cursor-label {
   position: absolute;
   top: 2px;

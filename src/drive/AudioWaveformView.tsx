@@ -1,8 +1,9 @@
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { AudioWaveformTrack } from "../aiMaterials/AudioWaveformTrack";
 import { formatAudioTime } from "../aiMaterials/audioWaveform";
 import type { AudioWaveform } from "../aiMaterials/waveformPeaks";
+import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
 import {
   followLead,
@@ -55,6 +56,10 @@ export function AudioWaveformView({
 }) {
   const fullMs = durationMs;
   const [view, setView] = useState<View>();
+  // 表示だけの設定。再生する音声やダウンロードのチャンネル構成は変えない。
+  const [byChannel, setByChannel] = useState(false);
+  const channelCount = waveform?.channels?.length ?? 1;
+  const lanes = byChannel ? channelCount : 1;
   const [playing, setPlaying] = useState(false);
   const [frameMs, setFrameMs] = useState(timeMs);
   const cursorMs = playing ? frameMs : timeMs;
@@ -220,31 +225,60 @@ export function AudioWaveformView({
           {formatAudioTime(viewStart, 0)}–{formatAudioTime(viewEnd, 0)}
           {view ? " を表示中" : "（全体）"}
         </span>
-        <div className="audio-waveform-zoom" role="group" aria-label="波形の拡大・縮小">
-          <IconButton
-            label="縮小"
-            disabled={!view}
-            onClick={() => changeView(zoomView(view, fullMs, 2, anchor))}
+        <div className="audio-waveform-tools">
+          {channelCount > 1 && (
+            <div
+              className="audio-waveform-display"
+              role="group"
+              aria-label="波形の表示"
+            >
+              {[false, true].map((value) => (
+                <Button
+                  key={String(value)}
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={byChannel === value}
+                  onClick={() => setByChannel(value)}
+                >
+                  {value ? "チャンネル別" : "統合"}
+                </Button>
+              ))}
+            </div>
+          )}
+          <div
+            className="audio-waveform-zoom"
+            role="group"
+            aria-label="波形の拡大・縮小"
           >
-            <ZoomOut size={20} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            label="拡大"
-            disabled={viewEnd - viewStart <= Math.min(minimumViewMs, fullMs)}
-            onClick={() => changeView(zoomView(view, fullMs, 0.5, anchor))}
-          >
-            <ZoomIn size={20} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            label="全体を表示"
-            disabled={!view}
-            onClick={() => changeView(undefined)}
-          >
-            <Maximize2 size={18} aria-hidden="true" />
-          </IconButton>
+            <IconButton
+              label="縮小"
+              disabled={!view}
+              onClick={() => changeView(zoomView(view, fullMs, 2, anchor))}
+            >
+              <ZoomOut size={20} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              label="拡大"
+              disabled={viewEnd - viewStart <= Math.min(minimumViewMs, fullMs)}
+              onClick={() => changeView(zoomView(view, fullMs, 0.5, anchor))}
+            >
+              <ZoomIn size={20} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              label="全体を表示"
+              disabled={!view}
+              onClick={() => changeView(undefined)}
+            >
+              <Maximize2 size={18} aria-hidden="true" />
+            </IconButton>
+          </div>
         </div>
       </div>
-      <div className="audio-file-preview-waveform" ref={area}>
+      <div
+        className="audio-file-preview-waveform"
+        ref={area}
+        style={{ "--audio-waveform-lanes": lanes } as CSSProperties}
+      >
         <AudioWaveformTrack
           waveform={waveform}
           durationMs={fullMs}
@@ -253,6 +287,7 @@ export function AudioWaveformView({
           cursorMs={cursorMs}
           gain={displayGain}
           edgeLabels={!view}
+          byChannel={byChannel}
           intervals={[
             ...(cursorMs > 0
               ? [{ start: 0, end: cursorMs, state: "done" as const }]

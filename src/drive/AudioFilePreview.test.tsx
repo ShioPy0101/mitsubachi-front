@@ -294,6 +294,66 @@ it.each([
   },
 );
 
+it("チャンネル別の波形を、読み直さずに同じ時間軸で上下に並べる", async () => {
+  vi.mocked(loadAudioWaveform).mockResolvedValue({
+    durationMs: 120_000,
+    bucketMs: 60_000,
+    peaks: Float32Array.of(0.5, 0.25),
+    channels: [Float32Array.of(1, 0), Float32Array.of(0, 0.5)],
+  });
+  const audio = openPreview();
+  const display = within(await screen.findByRole("group", { name: "波形の表示" }));
+  const merged = display.getByRole("button", { name: "統合" });
+  const split = display.getByRole("button", { name: "チャンネル別" });
+  expect(merged).toHaveAttribute("aria-pressed", "true");
+  const original = peaksPath();
+  expect(original).toContain("M250.69 15.50V40.50");
+  expect(screen.queryByText("L")).toBeNull();
+  audio.currentTime = 30;
+  fireEvent.timeUpdate(audio);
+  const loads = vi.mocked(loadAudioWaveform).mock.calls.length;
+
+  fireEvent.click(split);
+  // 1つの図の中に、L（上段）と R（下段）を描く。
+  expect(peaksPath()).toContain("M250.69 3.00V53.00");
+  expect(peaksPath()).toContain("M250.69 84.00V84.00");
+  expect(peaksPath()).toContain("M750.69 28.00V28.00");
+  expect(peaksPath()).toContain("M750.69 71.50V96.50");
+  expect(screen.getByText("L")).toBeVisible();
+  expect(screen.getByText("R")).toBeVisible();
+  // 再生位置・シークは1つのまま。再生中の音声にも触れない。
+  expect(document.querySelectorAll(".audio-waveform-cursor")).toHaveLength(1);
+  expect(
+    screen.getAllByRole("slider", { name: "波形から再生位置を選択" }),
+  ).toHaveLength(1);
+  expect(document.querySelectorAll("audio")).toHaveLength(1);
+  expect(audio.currentTime).toBe(30);
+
+  // 拡大しても、全体のナビゲーションは統合した波形のまま。
+  fireEvent.click(screen.getByRole("button", { name: "拡大" }));
+  expect(
+    screen
+      .getByRole("slider", { name: "波形の表示範囲" })
+      .querySelector("defs path")
+      ?.getAttribute("d"),
+  ).toBe(original);
+  fireEvent.click(screen.getByRole("button", { name: "全体を表示" }));
+  fireEvent.click(merged);
+  expect(peaksPath()).toBe(original);
+  expect(loadAudioWaveform).toHaveBeenCalledTimes(loads);
+});
+
+it("モノラルの音声には、波形の表示の切り替えを出さない", async () => {
+  vi.mocked(loadAudioWaveform).mockResolvedValue({
+    durationMs: 120_000,
+    bucketMs: 60_000,
+    peaks: Float32Array.of(0.5, 0.25),
+  });
+  openPreview();
+  await waitFor(() => expect(peaksPath()).toBeTruthy());
+  expect(screen.queryByRole("group", { name: "波形の表示" })).toBeNull();
+});
+
 it("leaves silence at its own volume", async () => {
   FakeAudioContext.instances = [];
   vi.stubGlobal("AudioContext", FakeAudioContext);
