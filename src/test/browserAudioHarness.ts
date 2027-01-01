@@ -1,6 +1,7 @@
 // 実際のブラウザで、MP3 変換と端末での文字起こしに使う音声の読み取りを確かめる。
 // scripts/browser-audio/run.mjs が本番と同じ条件でビルドして開く。アプリには含まれない。
 import { transcribeInBrowser } from "../aiMaterials/browserTranscription";
+import { canDecodeFlac, FlacUnsupportedError } from "../drive/flacSupport";
 import { encodeUploadMp3 } from "../drive/mp3Encoding";
 
 type Check = {
@@ -79,12 +80,15 @@ function inspect(samples: Float32Array, sampleRate: number, seconds: number) {
 
 const signal = () => new AbortController().signal;
 
-async function convert(file: File, seconds: number, channels = 2) {
+async function convert(
+  file: File,
+  seconds: number,
+  channels = 2,
+  encode = encodeUploadMp3,
+) {
   const progress: number[] = [];
   const started = performance.now();
-  const mp3 = await encodeUploadMp3(file, signal(), (percent) =>
-    progress.push(percent),
-  );
+  const mp3 = await encode(file, signal(), (percent) => progress.push(percent));
   const elapsed = Math.round(performance.now() - started);
   assert(mp3.type === "audio/mpeg" && mp3.name.endsWith(".mp3"), "MP3 ではない");
   assert(progress.at(-1) === 100, "進捗が 100% にならない");
@@ -212,12 +216,36 @@ async function main() {
       (error) => error.name === "AbortError",
     );
   });
-  await check("FLAC 44.1kHz 16bit → MP3", "measured", async () =>
-    convert(await fixture("tone-44100-16bit.flac"), 2),
-  );
-  await check("FLAC 96kHz 24bit → MP3", "measured", async () =>
-    convert(await fixture("tone-96000-24bit.flac"), 2),
-  );
+  // 環境チェックに止められる前の、実際の変換の結果を計測する。
+  const { encodeMp3 } = await import("../drive/mp3Encoder");
+  const flacChecks: Check[] = [];
+  for (const [name, file] of [
+    ["FLAC 44.1kHz 16bit → MP3", "tone-44100-16bit.flac"],
+    ["FLAC 96kHz 24bit → MP3", "tone-96000-24bit.flac"],
+  ]) {
+    await check(name, "measured", async () =>
+      convert(await fixture(file), 2, 2, encodeMp3),
+    );
+    flacChecks.push(checks.at(-1)!);
+  }
+  await check("FLAC の環境チェックが実際の結果と一致", "required", async () => {
+    const supported = await canDecodeFlac();
+    for (const { name, outcome } of flacChecks)
+      assert(
+        (outcome === "passed") === supported,
+        `判定は ${supported} だが、${name} は ${outcome}`,
+      );
+    return supported ? "利用できる" : "利用できない";
+  });
+  await check("FLAC を選んだときの動作", "required", async () => {
+    const file = await fixture("tone-44100-16bit.flac");
+    return (await canDecodeFlac())
+      ? convert(file, 2)
+      : rejects(
+          () => encodeUploadMp3(file, signal()),
+          (error) => error instanceof FlacUnsupportedError,
+        );
+  });
 
   const source = wave(44100, 2, 3);
   await check("文字起こし: 素材ファイルの読み取り", "required", async () => {
