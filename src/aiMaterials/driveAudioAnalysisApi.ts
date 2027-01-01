@@ -10,9 +10,6 @@ const summary = z.object({
     .nullable()
     .optional(),
   summary: z.string(),
-  category: z.string(),
-  keywords: z.array(z.string()),
-  entities: z.array(z.string()),
 });
 const analysis = z.object({
   transcription_state: state,
