@@ -48,6 +48,7 @@ describe("browser MP3 encoding", () => {
       expect(mp3.type).toBe("audio/mpeg");
       expect(mp3.size).toBeLessThan(file.size);
       expect(progress.at(-1)).toBe(100);
+      expect(new Set(progress).size).toBe(progress.length);
       const input = new Input({ source: new BlobSource(mp3), formats: [MP3] });
       try {
         const track = await input.getPrimaryAudioTrack();

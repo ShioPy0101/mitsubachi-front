@@ -10,8 +10,12 @@ import {
   type StreamTargetChunk,
 } from "mediabunny";
 
+export function isMp3EncodingTarget(file: File) {
+  return /\.(wav|flac)$/i.test(file.name);
+}
+
 export function requiresMp3Encoding(file: File, enabled: boolean) {
-  return enabled && /\.(wav|flac)$/i.test(file.name);
+  return enabled && isMp3EncodingTarget(file);
 }
 
 // PCM 全体を展開せず、MP3 の出力だけを Blob の断片として保持する。
@@ -71,7 +75,14 @@ export async function encodeUploadMp3(
     });
     signal.throwIfAborted();
     if (!conversion.isValid) throw new Error("この音声をMP3に変換できませんでした。");
-    conversion.onProgress = (progress) => onProgress?.(Math.round(progress * 100));
+    // 音声のパケットごとに呼ばれるので、表示が変わるときだけ伝えて画面の再描画を抑える。
+    let reported = -1;
+    conversion.onProgress = (progress) => {
+      const percent = Math.round(progress * 100);
+      if (percent === reported) return;
+      reported = percent;
+      onProgress?.(percent);
+    };
     await conversion.execute();
     signal.throwIfAborted();
     if (!size) throw new Error("MP3変換結果が空です。");
