@@ -94,6 +94,8 @@ import {
   useForcedMp3Policy,
   useOrganizationUploadPolicy,
 } from "../organization/uploadPolicy";
+import { FlacSupportNotice } from "./FlacSupportNotice";
+import { FlacUnsupportedError } from "./flacSupport";
 import {
   encodeUploadMp3,
   isMp3EncodingTarget,
@@ -1152,7 +1154,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             ? "cancelled"
             : error instanceof ApiError
               ? error.code
-              : failureCode,
+              : error instanceof FlacUnsupportedError
+                ? "flac_unsupported"
+                : failureCode,
         );
         flushUploadProgress();
         if (error instanceof DOMException && error.name === "AbortError") {
@@ -2048,6 +2052,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           {...{ webkitdirectory: "" }}
         />
       </div>
+      <FlacSupportNotice forced={uploadPolicy.data?.force_mp3_uploads === true} />
       {selectedIds.length > 0 ? (
         <div
           className="toolbar selection-toolbar mobile-selection-bar"

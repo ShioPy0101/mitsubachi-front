@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/errors";
 import { ToastProvider } from "../components/ToastProvider";
+import { FlacUnsupportedError } from "./flacSupport";
 import { UploadObservation } from "./uploadObservation";
 import { DrivePage } from "./DrivePage";
 
@@ -314,6 +315,30 @@ describe("DrivePage drag and drop upload", () => {
     await waitFor(() =>
       expect(finish).toHaveBeenCalledWith(expect.anything(), 0, "mp3_encoding_failed"),
     );
+    finish.mockRestore();
+  });
+
+  it("explains that FLAC is unavailable and records why it was refused", async () => {
+    const finish = vi.spyOn(UploadObservation.prototype, "finish");
+    mocks.uploadPolicy.mockReturnValue({ data: { force_mp3_uploads: true } });
+    mocks.resolveForcedMp3.mockResolvedValue(true);
+    mocks.encodeMp3.mockRejectedValue(new FlacUnsupportedError());
+    const { container } = renderDrivePage("/drive/folder/42");
+    await screen.findByText("Reports");
+    // 選ぶ前から、画面に利用できない旨が出ている。
+    expect(await screen.findByText(/FLACはアップロードできません/)).toBeInTheDocument();
+    fireEvent.drop(driveDropTarget(container), {
+      dataTransfer: dataTransferWithFiles([new File(["fLaC"], "recording.flac")]),
+    });
+    await waitFor(() =>
+      expect(finish).toHaveBeenCalledWith(expect.anything(), 0, "flac_unsupported"),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/FLACはアップロードできません/).length,
+      ).toBeGreaterThan(1),
+    );
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
     finish.mockRestore();
   });
 
