@@ -544,12 +544,18 @@ it.each([
 );
 
 it("edits the forced MP3 conversion policy independently of AI", async () => {
-  vi.mocked(apiRequest).mockImplementation(async (url, init) => {
-    if (init?.method === "PATCH") return { data: {} };
-    return url === path
-      ? { ...list, data: [{ ...unused, ai_enabled: false, force_mp3_uploads: false }] }
-      : settings;
-  });
+  vi.mocked(apiRequest).mockImplementation((url, init) =>
+    Promise.resolve(
+      init?.method === "PATCH"
+        ? { data: {} }
+        : url === path
+          ? {
+              ...list,
+              data: [{ ...unused, ai_enabled: false, force_mp3_uploads: false }],
+            }
+          : settings,
+    ),
+  );
   renderPage();
   await screen.findByRole("rowheader", { name: "Gemini" });
   fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
