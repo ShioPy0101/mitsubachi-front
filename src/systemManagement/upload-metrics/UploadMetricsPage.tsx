@@ -126,10 +126,19 @@ export function UploadMetricsPage() {
               value={formatRateBytes(data.p50_throughput_bytes_per_second)}
             />
             <MetricCard
+              label="p50通信速度"
+              value={formatMeasuredRate(data.p50_transfer_throughput_bytes_per_second)}
+            />
+            <MetricCard
               label="p95所要時間"
               value={formatDuration(data.p95_elapsed_ms)}
             />
             <MetricCard label="最大容量" value={formatBytes(data.max_upload_bytes)} />
+            <p className="field-hint" style={{ gridColumn: "1 / -1" }}>
+              実効速度は待ち時間も含む従来の値で、MP3変換を行ったセッション（
+              {formatNumber(data.encoded_sessions ?? 0)}
+              件）を除いて集計します。通信速度は送信していた時間だけで計算し、計測を始めた後のセッションが対象です。この2つは直接比べられません。所要時間にはMP3変換の時間を含みます。
+            </p>
           </section>
         )}
       </QueryState>
@@ -190,6 +199,7 @@ export function UploadMetricsPage() {
                   <th>再試行</th>
                   <th>所要時間</th>
                   <th>実効速度</th>
+                  <th>通信速度</th>
                   <th>最終更新</th>
                   <th>詳細</th>
                 </tr>
@@ -274,6 +284,7 @@ function MetricRow({ metric }: { metric: UploadMetric }) {
       <td>{metric.retry_count}</td>
       <td>{formatDuration(metric.elapsed_ms)}</td>
       <td>{formatRateBytes(metric.effective_throughput_bytes_per_second)}</td>
+      <td>{formatMeasuredRate(metric.transfer_throughput_bytes_per_second)}</td>
       <td>{formatCompactDateTime(metric.last_observed_at)}</td>
       <td>
         <Link to={`/system-admin/upload-metrics/${metric.upload_session_id}`}>
@@ -299,13 +310,17 @@ export function formatBytes(value: number) {
 function formatRateBytes(value: number) {
   return `${formatBytes(value)}/s`;
 }
+// 計測していない値を、速度 0 と区別する。
+export function formatMeasuredRate(value: number | null | undefined) {
+  return value == null ? "—" : formatRateBytes(value);
+}
 function formatNumber(value: number) {
   return new Intl.NumberFormat("ja-JP").format(value);
 }
 function formatRate(value: number) {
   return `${(value * 100).toFixed(1)}%`;
 }
-function formatDuration(value: number) {
+export function formatDuration(value: number) {
   return value >= 60_000
     ? `${(value / 60_000).toFixed(1)}分`
     : `${(value / 1000).toFixed(1)}秒`;

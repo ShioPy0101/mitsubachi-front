@@ -542,3 +542,35 @@ it.each([
     });
   },
 );
+
+it("edits the forced MP3 conversion policy independently of AI", async () => {
+  vi.mocked(apiRequest).mockImplementation((url, init) =>
+    Promise.resolve(
+      init?.method === "PATCH"
+        ? { data: {} }
+        : url === path
+          ? {
+              ...list,
+              data: [{ ...unused, ai_enabled: false, force_mp3_uploads: false }],
+            }
+          : settings,
+    ),
+  );
+  renderPage();
+  await screen.findByRole("rowheader", { name: "Gemini" });
+  fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
+  const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
+  fireEvent.click(
+    within(dialog).getByRole("checkbox", { name: "WAVをMP3に自動変換する" }),
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを保存" }));
+  await vi.waitFor(() =>
+    expect(
+      vi
+        .mocked(apiRequest)
+        .mock.calls.find(
+          ([url, init]) => url === `${path}/3` && init?.method === "PATCH",
+        )?.[1]?.body,
+    ).toMatchObject({ force_mp3_uploads: true, ai_enabled: false }),
+  );
+});

@@ -1,9 +1,9 @@
 import { BlobSource, FLAC, Input, MP3, WAVE } from "mediabunny";
 import { apiFetch } from "../api/client";
+import { browserSampleRate } from "./browserSampleRate";
 
 const maxBytes = 32 * 1024 * 1024;
 const maxSeconds = 300;
-export const browserSampleRate = 16000;
 const limitMessage = "ブラウザで解析できる音声は32 MBかつ5分までです。";
 
 async function loadAudio(organizationId: number, itemId: number, signal: AbortSignal) {

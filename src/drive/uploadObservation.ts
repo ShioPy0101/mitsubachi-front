@@ -10,6 +10,7 @@ type FileState = {
   relativeDepth: number;
   startedAt?: number;
   finishedAt?: number;
+  encodingStartedAt?: number;
   lastProgressAt: number;
   status?: number;
   errorCode?: string;
@@ -17,10 +18,16 @@ type FileState = {
   completed: boolean;
 };
 
+type Interval = readonly [start: number, end: number];
+
 export class UploadObservation {
   readonly uploadSessionId = crypto.randomUUID();
   private readonly startedAt = Date.now();
   private readonly files = new Map<File, FileState>();
+  private resized = false;
+  // 保存できた送信と、変換を行っていた区間。並行した分を二重に数えないよう、合計ではなく重なりを除いて使う。
+  private readonly transfers: Interval[] = [];
+  private readonly encodings: Interval[] = [];
   private retryCount = 0;
   private retriedFiles = new Set<string>();
   private requestIds = new Set<string>();
@@ -92,6 +99,26 @@ export class UploadObservation {
     }
   }
 
+  beginEncoding(file: File) {
+    const state = this.files.get(file);
+    if (state) state.encodingStartedAt = Date.now();
+  }
+
+  finishEncoding(file: File) {
+    const state = this.files.get(file);
+    if (state?.encodingStartedAt === undefined) return;
+    this.encodings.push([state.encodingStartedAt, Date.now()]);
+    state.encodingStartedAt = undefined;
+  }
+
+  // 送信前に変換したファイルは、選んだときではなく実際に送る大きさで集計する。
+  resize(file: File, sizeBytes: number) {
+    const state = this.files.get(file);
+    if (!state) return;
+    state.sizeBytes = sizeBytes;
+    this.resized = true;
+  }
+
   progress(file: File) {
     const state = this.files.get(file);
     if (state) state.lastProgressAt = Date.now();
@@ -110,6 +137,9 @@ export class UploadObservation {
     increment(this.httpStatusCounts, String(status));
     if (errorCode) increment(this.errorCodeCounts, errorCode);
     state.completed = status >= 200 && status < 300;
+    // completed_bytes と対応させるため、保存できた送信の時間だけを数える。
+    if (state.completed && state.startedAt !== undefined)
+      this.transfers.push([state.startedAt, state.finishedAt]);
     if (errorCode === "cancelled") this.cancelledFiles += 1;
   }
 
@@ -135,6 +165,8 @@ export class UploadObservation {
       (file) => file.finishedAt !== undefined && !file.completed,
     );
     await this.bestEffort(this.metricPath(this.uploadSessionId), "PATCH", {
+      // 開始時に送った総容量などを、変換後の大きさに合わせて直す。
+      ...(this.resized && this.staticMetrics()),
       status,
       completed_at: final ? new Date().toISOString() : undefined,
       last_observed_at: new Date().toISOString(),
@@ -146,6 +178,8 @@ export class UploadObservation {
       cancelled_files: this.cancelledFiles,
       max_concurrency: this.concurrency,
       elapsed_ms: elapsedMs,
+      transfer_ms: coveredMs(this.transfers),
+      encoding_ms: coveredMs(this.encodings),
       effective_throughput_bytes_per_second: elapsedMs
         ? Math.round(
             (completed.reduce((sum, file) => sum + file.sizeBytes, 0) * 1000) /
@@ -260,6 +294,17 @@ export class UploadObservation {
     document.removeEventListener("visibilitychange", this.visibilityListener);
     this.files.clear();
   }
+}
+
+// 区間の和集合の長さ。並行する送信では、いずれかが進んでいた時間になる。
+function coveredMs(intervals: readonly Interval[]) {
+  let total = 0;
+  let coveredUntil = -Infinity;
+  for (const [start, end] of [...intervals].sort(([a], [b]) => a - b)) {
+    total += Math.max(0, end - Math.max(start, coveredUntil));
+    coveredUntil = Math.max(coveredUntil, end);
+  }
+  return total;
 }
 
 function sizeBuckets(values: number[]) {

@@ -50,6 +50,7 @@ type Draft = {
   limits: Record<keyof Limits, string>;
   storage_unlimited: boolean;
   storage_gigabytes: string;
+  force_mp3_uploads: boolean;
   audio_split_settings: {
     detection: AudioSplitSettings["detection"];
     bitrate_kbps: string;
@@ -100,6 +101,7 @@ function draftFrom(policy?: Policy, defaults?: BatchSettings): Draft {
       limits: emptyLimits,
       storage_unlimited: true,
       storage_gigabytes: "",
+      force_mp3_uploads: false,
       audio_split_settings: splitDraft(defaultAudioSplitSettings),
     };
   }
@@ -114,6 +116,7 @@ function draftFrom(policy?: Policy, defaults?: BatchSettings): Draft {
     proper_noun_correction: policy.proper_noun_correction,
     auto_tagging: policy.auto_tagging ?? false,
     usage_limits_enabled: policy.usage_limits_enabled,
+    force_mp3_uploads: policy.force_mp3_uploads ?? false,
     storage_unlimited: policy.storage_limit_bytes == null,
     storage_gigabytes:
       policy.storage_limit_bytes == null
@@ -146,6 +149,9 @@ function PolicyForm({
   const batchSettings = draft.batch_settings;
   const maximumStorage = maximums.storage_limit_bytes;
   // 項目を返さない（更新前の）API には、表示も送信もしない。標準のポリシーが必ず1つあるので、一覧から分かる。
+  const supportsMp3Policy = list.data.some(
+    ({ force_mp3_uploads }) => force_mp3_uploads !== undefined,
+  );
   const taggable = list.data.some(({ auto_tagging }) => auto_tagging !== undefined);
   const [confirming, setConfirming] = useState(false);
   const shownLimits = limitNames.filter(
@@ -173,6 +179,7 @@ function PolicyForm({
             ? null
             : gigabytesToBytes(Number(draft.storage_gigabytes)),
         }),
+        ...(supportsMp3Policy && { force_mp3_uploads: draft.force_mp3_uploads }),
         transcription_method: draft.transcription_method,
         cloud_correction: correction,
         proper_noun_correction: correction && draft.proper_noun_correction,
@@ -211,6 +218,7 @@ function PolicyForm({
       await client.invalidateQueries({
         queryKey: ["system-management", "organizations"],
       });
+      await client.invalidateQueries({ queryKey: ["organization-upload-policy"] });
       await invalidateAllAudioPreferences(client);
       onDone();
     },
@@ -276,6 +284,24 @@ function PolicyForm({
             所属する組織それぞれに適用します。1 GB
             は10億バイトで、ゴミ箱のファイルも含みます。0
             は保存できません。AI素材整理の許可や利用量制限とは関係なく効きます。使用量が上限を超えている組織のファイルは削除されず、新しい保存だけができなくなります。
+          </p>
+        </fieldset>
+      )}
+      {supportsMp3Policy && (
+        <fieldset className="form-group">
+          <legend>アップロード時の音声変換</legend>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={draft.force_mp3_uploads}
+              onChange={(event) =>
+                setDraft({ ...draft, force_mp3_uploads: event.target.checked })
+              }
+            />
+            <span>WAVをMP3に自動変換する</span>
+          </label>
+          <p className="field-hint">
+            WAVファイルをアップロードする際に、ブラウザ上でMP3（最大192kbps）に変換します。既存のファイルやWAV以外の形式には影響しません。3チャンネル以上のWAVはアップロードできなくなります。
           </p>
         </fieldset>
       )}
@@ -635,6 +661,7 @@ function PolicyTable({
                       保存容量: {formatStorageLimit(policy.storage_limit_bytes)}
                     </div>
                   )}
+                  {policy.force_mp3_uploads && <div>WAVのMP3自動変換</div>}
                   {policy.usage_limits_enabled
                     ? limitNames.map((name) => (
                         <div key={name}>

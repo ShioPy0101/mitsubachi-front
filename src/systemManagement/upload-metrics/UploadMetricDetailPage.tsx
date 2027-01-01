@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { adminKeys, fetchUploadMetric } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
 import { formatCompactDateTime } from "../components/logFormat";
-import { formatBytes } from "./UploadMetricsPage";
+import { formatBytes, formatDuration, formatMeasuredRate } from "./UploadMetricsPage";
 
 export function UploadMetricDetailPage() {
   const id = useParams().uploadSessionId ?? "";
@@ -42,6 +42,27 @@ export function UploadMetricDetailPage() {
                 {
                   label: "サイズ分布",
                   value: `<1MB ${metric.under_1mb_count}、1〜100MB ${metric.between_1mb_and_100mb_count}、100MB〜1GB ${metric.between_100mb_and_1gb_count}、1GB以上 ${metric.over_1gb_count}`,
+                },
+                { label: "所要時間", value: formatDuration(metric.elapsed_ms) },
+                {
+                  label: "通信時間",
+                  value:
+                    metric.transfer_ms == null
+                      ? "—"
+                      : formatDuration(metric.transfer_ms),
+                },
+                {
+                  label: "MP3変換時間",
+                  value:
+                    metric.encoding_ms == null
+                      ? "—"
+                      : formatDuration(metric.encoding_ms),
+                },
+                {
+                  label: "通信速度",
+                  value: formatMeasuredRate(
+                    metric.transfer_throughput_bytes_per_second,
+                  ),
                 },
                 { label: "進捗停止", value: metric.progress_stall_count },
                 {

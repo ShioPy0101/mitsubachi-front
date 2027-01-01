@@ -40,7 +40,7 @@ import {
 } from "./browserTranscription";
 import { audioWaveformKey } from "./audioWaveform";
 import { fallbackAudioLimits, formatAudioBytes } from "./audioLimits";
-import { fileSha256 } from "./sourceRange";
+import { fileSha256 } from "./fileSha256";
 import { stageDriveItem, type StagedFile } from "./sourceStaging";
 import { detectBrowserSpeech, type VadLimits } from "./browserVad";
 import { audioJobFailure, canRetryAudioError } from "./audioJobFailure";

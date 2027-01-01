@@ -116,6 +116,7 @@ export const policySchema = z.object({
   batch_settings: batchSettingsSchema.optional(),
   // null は無制限。項目が無い（更新前の）API では編集も表示もしない。
   storage_limit_bytes: z.number().nullable().optional(),
+  force_mp3_uploads: z.boolean().optional(),
   audio_split_settings: audioSplitSettingsSchema,
   default_policy: z.boolean(),
   lock_version: z.number(),

@@ -179,6 +179,10 @@ export const uploadMetricSchema = z.object({
   max_concurrency: z.number(),
   elapsed_ms: z.number(),
   effective_throughput_bytes_per_second: z.number(),
+  // null は計測していないセッション。項目を返さない（更新前の）API にも対応する。
+  transfer_ms: z.number().nullish(),
+  encoding_ms: z.number().nullish(),
+  transfer_throughput_bytes_per_second: z.number().nullish(),
   min_file_size_bytes: z.number(),
   max_file_size_bytes: z.number(),
   average_file_size_bytes: z.number(),
@@ -232,6 +236,8 @@ export const uploadMetricSummarySchema = z.object({
   p50_throughput_bytes_per_second: z.number(),
   p95_elapsed_ms: z.number(),
   max_upload_bytes: z.number(),
+  p50_transfer_throughput_bytes_per_second: z.number().nullish(),
+  encoded_sessions: z.number().optional(),
 });
 
 export const uploadMetricTimeseriesSchema = z.object({

@@ -38,6 +38,62 @@ describe("UploadObservation", () => {
     );
   });
 
+  it("通信時間と変換時間を分け、並行した分と失敗した送信を数えない", async () => {
+    const [a, b] = [new File(["aa"], "a.wav"), new File(["bb"], "b.wav")];
+    const observation = new UploadObservation([a, b], 2, "multiple");
+    await observation.start();
+    const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    observation.beginEncoding(a);
+    await wait(1_000);
+    observation.beginEncoding(b);
+    await wait(1_000);
+    observation.finishEncoding(a); // 0〜2秒
+    await wait(1_000);
+    observation.finishEncoding(b); // 1〜3秒
+    observation.begin(a);
+    await wait(500);
+    observation.finish(a, 503, "storage_unavailable"); // 失敗した送信
+    await wait(5_000); // 利用者が再試行するまでの待ち時間
+    observation.begin(a);
+    await wait(1_000);
+    observation.begin(b);
+    await wait(1_000);
+    observation.finish(a, 201);
+    await wait(1_000);
+    observation.finish(b, 201);
+    await observation.complete("completed");
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        body: expect.objectContaining({
+          encoding_ms: 3_000,
+          transfer_ms: 3_000,
+          elapsed_ms: 11_500,
+          effective_throughput_bytes_per_second: 0,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it("変換したファイルは変換後の大きさで総容量と転送量を集計する", async () => {
+    const wav = new File(["0123456789"], "録音.wav");
+    const observation = new UploadObservation([wav], 1, "single");
+    await observation.start();
+    observation.resize(wav, 2);
+    observation.begin(wav);
+    observation.finish(wav, 201);
+    await observation.complete("completed");
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        body: expect.objectContaining({
+          total_bytes: 2,
+          completed_bytes: 2,
+        }) as unknown,
+      }),
+    );
+  });
+
   it("観測API失敗でも開始と完了を拒否しない", async () => {
     vi.mocked(apiRequest).mockRejectedValue(new Error("down"));
     const file = new File(["ok"], "name.txt");

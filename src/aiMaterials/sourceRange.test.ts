@@ -2,7 +2,8 @@
 
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
-import { decodeSourceRange, fileSha256 } from "./sourceRange";
+import { fileSha256 } from "./fileSha256";
+import { decodeSourceRange } from "./sourceRange";
 
 // 1 秒ごとに振幅が 0.1, 0.2, 0.3 と変わる 48 kHz ステレオの WAV。
 function steps() {

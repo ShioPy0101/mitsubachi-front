@@ -1,7 +1,6 @@
 import type { AudioMode, AudioModel } from "./audioRunSettings";
-import { browserSampleRate, decodeBrowserAudio } from "./browserAudio";
+import { browserSampleRate } from "./browserSampleRate";
 import { prepareRecognitionAudio } from "./recognitionAudio";
-import { decodeSourceRange } from "./sourceRange";
 
 // 素材ファイルの上限（5分）と同じ長さまでを端末で文字起こしする。
 const maxRangeMs = 300_000;
@@ -109,15 +108,13 @@ export async function transcribeInBrowser(
   };
   const decoded = settings?.range
     ? readRange(settings.range, signal)
-    : decodeBrowserAudio(organizationId, { itemId: driveItemId }, signal).then(
-        ({ audio, checksum }) => ({
-          samples: mixDown(audio),
-          durationMs: Math.round(audio.duration * 1000),
-          sha256: Array.from(new Uint8Array(checksum), (byte) =>
-            byte.toString(16).padStart(2, "0"),
-          ).join(""),
-        }),
-      );
+    : readItem(organizationId, driveItemId, signal).then(({ audio, checksum }) => ({
+        samples: mixDown(audio),
+        durationMs: Math.round(audio.duration * 1000),
+        sha256: Array.from(new Uint8Array(checksum), (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join(""),
+      }));
   const { samples, durationMs, sha256 } = await decoded.catch((error: unknown) => {
     signal.throwIfAborted();
     const failure = { stage: "audio", code: "audio_error" } as const;
@@ -153,12 +150,21 @@ export type SourceRange = {
   endMs: number;
 };
 
+// 音声の読み取りは mediabunny を使い容量が大きいため、文字起こしを始めるときに読み込む。
+async function readItem(organizationId: number, itemId: number, signal: AbortSignal) {
+  const { decodeBrowserAudio } = await import("./browserAudio");
+  signal.throwIfAborted();
+  return decodeBrowserAudio(organizationId, { itemId }, signal);
+}
+
 async function readRange(
   { file, sha256, startMs, endMs }: SourceRange,
   signal: AbortSignal,
 ) {
   if (endMs - startMs > maxRangeMs)
     throw new Error("ブラウザで文字起こしできる区間は5分までです。");
+  const { decodeSourceRange } = await import("./sourceRange");
+  signal.throwIfAborted();
   const samples = await decodeSourceRange(file, startMs, endMs, signal);
   return { samples, durationMs: endMs - startMs, sha256 };
 }
