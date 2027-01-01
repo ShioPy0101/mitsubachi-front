@@ -289,7 +289,7 @@ function PolicyForm({
       )}
       {supportsMp3Policy && (
         <fieldset className="form-group">
-          <legend>アップロード時の音声形式</legend>
+          <legend>アップロード時の音声変換</legend>
           <label className="checkbox-field">
             <input
               type="checkbox"
@@ -298,10 +298,10 @@ function PolicyForm({
                 setDraft({ ...draft, force_mp3_uploads: event.target.checked })
               }
             />
-            <span>WAVのMP3変換を強制する</span>
+            <span>WAVをMP3に自動変換する</span>
           </label>
           <p className="field-hint">
-            WAVをブラウザでMP3（最大192kbps）へ変換してから保存します。音質が変わります。FLACなど、WAV以外のファイルと既存のファイルは変換しません。3チャンネル以上のWAVはアップロードできません。
+            WAVファイルをアップロードする際に、ブラウザ上でMP3（最大192kbps）に変換します。既存のファイルやWAV以外の形式には影響しません。3チャンネル以上のWAVはアップロードできなくなります。
           </p>
         </fieldset>
       )}
@@ -661,7 +661,7 @@ function PolicyTable({
                       保存容量: {formatStorageLimit(policy.storage_limit_bytes)}
                     </div>
                   )}
-                  {policy.force_mp3_uploads && <div>音声: MP3変換を強制</div>}
+                  {policy.force_mp3_uploads && <div>WAVのMP3自動変換</div>}
                   {policy.usage_limits_enabled
                     ? limitNames.map((name) => (
                         <div key={name}>

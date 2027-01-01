@@ -50,10 +50,7 @@ export function useForcedMp3Policy(organizationId: number | null) {
       });
       return policy.force_mp3_uploads;
     } catch (error) {
-      throw new Error(
-        "アップロードの設定を確認できませんでした。通信状況を確認して再試行してください。",
-        { cause: error },
-      );
+      throw new Error("アップロードの設定を確認できませんでした。", { cause: error });
     }
   }, [client, organizationId, userId]);
   // 画面を開いた後に強制へ変わっていたら、再試行で変換されるように取り直す。

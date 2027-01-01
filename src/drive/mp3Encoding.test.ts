@@ -68,12 +68,21 @@ describe("browser MP3 encoding", () => {
       name: "AbortError",
     });
   });
-  it("rejects invalid audio rather than uploading the original", async () => {
-    await expect(
-      encodeUploadMp3(
-        new File(["not audio"], "invalid.wav"),
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow();
+  it("explains rejected files in Japanese and keeps the original error as the cause", async () => {
+    const encode = (file: File) => encodeUploadMp3(file, new AbortController().signal);
+    const unreadable = "このWAVファイルはMP3に変換できませんでした。";
+    const adpcm = new Uint8Array(await wave().arrayBuffer());
+    adpcm[20] = 2;
+    for (const file of [
+      new File(["not audio"], "invalid.wav"),
+      new File([adpcm], "adpcm.wav"),
+    ]) {
+      const error: unknown = await encode(file).catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ message: unreadable });
+      expect((error as Error).cause).toBeInstanceOf(Error);
+    }
+    await expect(encode(wave(6))).rejects.toThrow(
+      "3チャンネル以上のWAVはMP3に変換できません。",
+    );
   });
 });

@@ -196,7 +196,7 @@ async function main() {
   await check("6ch の WAV を拒否", "required", () =>
     rejects(
       () => encodeUploadMp3(wave(48000, 6, 1), signal()),
-      (error) => error.message.includes("モノラル・ステレオ"),
+      (error) => error.message.includes("3チャンネル以上"),
     ),
   );
   await check("変換の中止", "required", () => {
