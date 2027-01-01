@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,6 +55,23 @@ describe("UploadMetricsPage", () => {
     expect(screen.getByRole("option", { name: "30日" })).toBeInTheDocument();
     expect(screen.getByLabelText("Organization ID")).toBeInTheDocument();
     expect(screen.getByLabelText("状態")).toBeInTheDocument();
+  });
+
+  it("計測していない通信速度を 0 と区別し、除いた変換セッションの件数を示す", async () => {
+    const base = (await mocks.summary()) as object;
+    renderPage();
+    const value = async () =>
+      (await screen.findByText("p50通信速度")).parentElement?.textContent;
+    expect(await value()).toBe("p50通信速度—");
+    cleanup();
+    mocks.summary.mockResolvedValue({
+      ...base,
+      p50_transfer_throughput_bytes_per_second: 2048,
+      encoded_sessions: 3,
+    });
+    renderPage();
+    expect(await value()).toBe("p50通信速度2,048 B/s");
+    expect(screen.getByText(/MP3変換を行ったセッション（3件）/)).toBeInTheDocument();
   });
 
   it("条件適用時に同じ条件で概要・グラフ・一覧を再取得する", async () => {

@@ -1086,9 +1086,15 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         if (encodes) {
           updateUploadTask(taskId, { message: "MP3に変換中", percent: 0 });
           failureCode = "mp3_encoding_failed";
-          file = await encodeUploadMp3(file, abortController.signal, (percent) =>
-            updateUploadTask(taskId, { percent }),
-          );
+          const observation = uploadObservationRef.current;
+          observation?.beginEncoding(sourceFile);
+          try {
+            file = await encodeUploadMp3(file, abortController.signal, (percent) =>
+              updateUploadTask(taskId, { percent }),
+            );
+          } finally {
+            observation?.finishEncoding(sourceFile);
+          }
           failureCode = "network_error";
           uploadObservationRef.current?.resize(sourceFile, file.size);
           updateUploadTask(taskId, {
