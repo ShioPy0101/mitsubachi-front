@@ -21,6 +21,7 @@ import {
   type DownloadPadding,
   type DownloadProcessing,
 } from "./audioDownload";
+import { joinSentences } from "./joinSentences";
 import { SentenceRow } from "./SentenceRevisions";
 import { useInvalidateTranscripts } from "./transcriptSearch";
 import { revisionsPath } from "./transcriptRevisions";
@@ -59,7 +60,7 @@ type MaterialPage = {
 // 素材の本文は AI の補正結果のままなので、人が直した文章があれば文章区間の本文を見出しに使う。
 const currentText = ({ sentences, text }: Material) =>
   sentences.some(({ revision }) => !!revision)
-    ? sentences.map((sentence) => sentence.text).join("")
+    ? joinSentences(sentences.map((sentence) => sentence.text))
     : text;
 
 // 素材の一覧の 1 ページの件数（サーバーの TranscriptQuery::PAGE_SIZE と同じ）。
