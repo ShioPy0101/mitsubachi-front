@@ -38,6 +38,25 @@ describe("UploadObservation", () => {
     );
   });
 
+  it("変換したファイルは変換後の大きさで総容量と転送量を集計する", async () => {
+    const wav = new File(["0123456789"], "録音.wav");
+    const observation = new UploadObservation([wav], 1, "single");
+    await observation.start();
+    observation.resize(wav, 2);
+    observation.begin(wav);
+    observation.finish(wav, 201);
+    await observation.complete("completed");
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        body: expect.objectContaining({
+          total_bytes: 2,
+          completed_bytes: 2,
+        }) as unknown,
+      }),
+    );
+  });
+
   it("観測API失敗でも開始と完了を拒否しない", async () => {
     vi.mocked(apiRequest).mockRejectedValue(new Error("down"));
     const file = new File(["ok"], "name.txt");

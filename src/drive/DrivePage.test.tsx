@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/errors";
 import { ToastProvider } from "../components/ToastProvider";
+import { UploadObservation } from "./uploadObservation";
 import { DrivePage } from "./DrivePage";
 
 type UploadFileInput = {
@@ -274,6 +275,46 @@ describe("DrivePage drag and drop upload", () => {
       expect.objectContaining({ extension: "mp3" }),
     );
     expect(mocks.encodeMp3).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a name conflict before converting", async () => {
+    mocks.uploadPolicy.mockReturnValue({ data: { force_mp3_uploads: true } });
+    mocks.resolveForcedMp3.mockResolvedValue(true);
+    mocks.checkDriveItemName.mockResolvedValueOnce({
+      available: false,
+      filename: "recording.mp3",
+      conflict: {
+        suggested_name: "recording（1）",
+        suggested_filename: "recording（1）.mp3",
+      },
+    });
+    const { container } = renderDrivePage("/drive/folder/42");
+    await screen.findByText("Reports");
+    fireEvent.drop(driveDropTarget(container), {
+      dataTransfer: dataTransferWithFiles([new File(["wav"], "recording.wav")]),
+    });
+    await screen.findAllByDisplayValue("recording（1）");
+    expect(mocks.checkDriveItemName).toHaveBeenCalledWith(
+      expect.objectContaining({ extension: "mp3" }),
+    );
+    expect(mocks.encodeMp3).not.toHaveBeenCalled();
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it("records a failed conversion separately from a network failure", async () => {
+    const finish = vi.spyOn(UploadObservation.prototype, "finish");
+    mocks.uploadPolicy.mockReturnValue({ data: { force_mp3_uploads: true } });
+    mocks.resolveForcedMp3.mockResolvedValue(true);
+    mocks.encodeMp3.mockRejectedValue(new Error("MP3変換失敗"));
+    const { container } = renderDrivePage("/drive/folder/42");
+    await screen.findByText("Reports");
+    fireEvent.drop(driveDropTarget(container), {
+      dataTransfer: dataTransferWithFiles([new File(["wav"], "recording.wav")]),
+    });
+    await waitFor(() =>
+      expect(finish).toHaveBeenCalledWith(expect.anything(), 0, "mp3_encoding_failed"),
+    );
+    finish.mockRestore();
   });
 
   it("does not upload a WAV while the policy cannot be confirmed", async () => {

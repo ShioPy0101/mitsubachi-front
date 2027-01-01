@@ -981,6 +981,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       } = {},
     ) => {
       const sourceFile = file;
+      let failureCode = "network_error";
       const taskId = options.taskId ?? `${Date.now()}-${Math.random()}`;
       const abortController = new AbortController();
       const uploadName = nameOverride ?? file.name.replace(/\.[^.]+$/, "");
@@ -1042,29 +1043,21 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             "unsupported_audio",
           );
         }
-        if (isMp3EncodingTarget(file) && (await resolveForcedMp3())) {
-          abortController.signal.throwIfAborted();
-          updateUploadTask(taskId, { message: "MP3に変換中", percent: 0 });
-          file = await encodeUploadMp3(file, abortController.signal, (percent) =>
-            updateUploadTask(taskId, { percent }),
-          );
-          updateUploadTask(taskId, {
-            file,
-            fileName: file.name,
-            loaded: 0,
-            total: file.size,
-            percent: 0,
-            message: undefined,
-          });
-        }
-        if (options.organizeAfterUpload && file.size > audioLimits.max_source_bytes) {
-          throw new Error(
-            `AI素材整理に使える音声は1ファイル${formatAudioBytes(audioLimits.max_source_bytes)}までです。`,
-          );
-        }
-        const extension = file.name.includes(".")
-          ? file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase()
-          : undefined;
+        const encodes = isMp3EncodingTarget(file) && (await resolveForcedMp3());
+        abortController.signal.throwIfAborted();
+        const checkAudioSize = () => {
+          if (options.organizeAfterUpload && file.size > audioLimits.max_source_bytes)
+            throw new Error(
+              `AI素材整理に使える音声は1ファイル${formatAudioBytes(audioLimits.max_source_bytes)}までです。`,
+            );
+        };
+        if (!encodes) checkAudioSize();
+        // 長い変換を終えてから重複に気づくことのないよう、変換後の拡張子で先に確かめる。
+        const extension = encodes
+          ? "mp3"
+          : file.name.includes(".")
+            ? file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase()
+            : undefined;
         const nameCheck = await checkDriveItemName({
           organizationId,
           name: uploadName,
@@ -1090,6 +1083,24 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           );
         }
         abortController.signal.throwIfAborted();
+        if (encodes) {
+          updateUploadTask(taskId, { message: "MP3に変換中", percent: 0 });
+          failureCode = "mp3_encoding_failed";
+          file = await encodeUploadMp3(file, abortController.signal, (percent) =>
+            updateUploadTask(taskId, { percent }),
+          );
+          failureCode = "network_error";
+          uploadObservationRef.current?.resize(sourceFile, file.size);
+          updateUploadTask(taskId, {
+            file,
+            fileName: file.name,
+            loaded: 0,
+            total: file.size,
+            percent: 0,
+            message: undefined,
+          });
+          checkAudioSize();
+        }
         uploadObservationRef.current?.begin(sourceFile, Boolean(options.sourceTaskId));
         const uploaded = await uploadFile({
           organizationId,
@@ -1135,7 +1146,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             ? "cancelled"
             : error instanceof ApiError
               ? error.code
-              : "network_error",
+              : failureCode,
         );
         flushUploadProgress();
         if (error instanceof DOMException && error.name === "AbortError") {

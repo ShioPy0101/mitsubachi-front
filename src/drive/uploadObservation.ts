@@ -21,6 +21,7 @@ export class UploadObservation {
   readonly uploadSessionId = crypto.randomUUID();
   private readonly startedAt = Date.now();
   private readonly files = new Map<File, FileState>();
+  private resized = false;
   private retryCount = 0;
   private retriedFiles = new Set<string>();
   private requestIds = new Set<string>();
@@ -92,6 +93,14 @@ export class UploadObservation {
     }
   }
 
+  // 送信前に変換したファイルは、選んだときではなく実際に送る大きさで集計する。
+  resize(file: File, sizeBytes: number) {
+    const state = this.files.get(file);
+    if (!state) return;
+    state.sizeBytes = sizeBytes;
+    this.resized = true;
+  }
+
   progress(file: File) {
     const state = this.files.get(file);
     if (state) state.lastProgressAt = Date.now();
@@ -135,6 +144,8 @@ export class UploadObservation {
       (file) => file.finishedAt !== undefined && !file.completed,
     );
     await this.bestEffort(this.metricPath(this.uploadSessionId), "PATCH", {
+      // 開始時に送った総容量などを、変換後の大きさに合わせて直す。
+      ...(this.resized && this.staticMetrics()),
       status,
       completed_at: final ? new Date().toISOString() : undefined,
       last_observed_at: new Date().toISOString(),
