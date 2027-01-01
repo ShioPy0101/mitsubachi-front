@@ -5,8 +5,15 @@ import { z } from "zod";
 import { driveItemSchema, type DriveItem } from "../../api/schemas";
 import { useToast } from "../../components/ToastProvider";
 import { driveKeys, uploadFile } from "../../drive/api";
-import { encodeUploadMp3, requiresMp3Encoding } from "../../drive/mp3Encoding";
-import { useOrganizationUploadPolicy } from "../../organization/uploadPolicy";
+import {
+  encodeUploadMp3,
+  isMp3EncodingTarget,
+  requiresMp3Encoding,
+} from "../../drive/mp3Encoding";
+import {
+  useForcedMp3Policy,
+  useOrganizationUploadPolicy,
+} from "../../organization/uploadPolicy";
 import {
   UPLOAD_PARALLEL_LIMIT,
   runWithConcurrency,
@@ -59,7 +66,10 @@ export function useBatchSources(
   const client = useQueryClient();
   const toast = useToast();
   const policy = useOrganizationUploadPolicy(org);
-  const forceMp3Uploads = policy.data?.force_mp3_uploads === true;
+  // 未取得の間は変換される可能性があるとみなし、元のサイズでは除外しない。変換後に改めて確かめる。
+  const mayForceMp3Uploads = policy.data?.force_mp3_uploads ?? true;
+  const { resolve: resolveForcedMp3, handleRejection: handleMp3Rejection } =
+    useForcedMp3Policy(org);
   const [sources, setSources] = useState(() => readSources(org, actor));
   const uploads = useRef(new Map<string, AbortController>());
 
@@ -112,7 +122,8 @@ export function useBatchSources(
           if (!abort || abort.signal.aborted) return;
           update(key, { status: "uploading", percent: 0, message: undefined });
           try {
-            if (requiresMp3Encoding(file, forceMp3Uploads)) {
+            if (isMp3EncodingTarget(file) && (await resolveForcedMp3())) {
+              abort.signal.throwIfAborted();
               update(key, { message: "MP3に変換中" });
               file = await encodeUploadMp3(file, abort.signal, (percent) =>
                 update(key, { percent }),
@@ -143,6 +154,7 @@ export function useBatchSources(
             );
           } catch (error) {
             if (abort.signal.aborted) return;
+            handleMp3Rejection(error);
             update(key, {
               status: "failed",
               message:
@@ -155,7 +167,7 @@ export function useBatchSources(
       );
       if (stored) void client.invalidateQueries({ queryKey: driveKeys.all(org) });
     },
-    [client, org, update, forceMp3Uploads, limits.maxBytes],
+    [client, org, update, resolveForcedMp3, handleMp3Rejection, limits.maxBytes],
   );
 
   const accept = (count: number) => {
@@ -171,7 +183,7 @@ export function useBatchSources(
     const usable = files.filter(
       (file) =>
         isSupportedAudioFile(file) &&
-        (requiresMp3Encoding(file, forceMp3Uploads) || file.size <= limits.maxBytes),
+        (requiresMp3Encoding(file, mayForceMp3Uploads) || file.size <= limits.maxBytes),
     );
     if (usable.length < files.length)
       toast.show({

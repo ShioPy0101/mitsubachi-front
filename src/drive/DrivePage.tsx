@@ -90,8 +90,15 @@ import {
   type AudioLimits,
 } from "../aiMaterials/audioLimits";
 import { selectedOrganizationIdFor } from "./organizationSelection";
-import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
-import { encodeUploadMp3, requiresMp3Encoding } from "./mp3Encoding";
+import {
+  useForcedMp3Policy,
+  useOrganizationUploadPolicy,
+} from "../organization/uploadPolicy";
+import {
+  encodeUploadMp3,
+  isMp3EncodingTarget,
+  requiresMp3Encoding,
+} from "./mp3Encoding";
 import {
   bulkDelete,
   bulkDownload,
@@ -262,7 +269,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aiFileInputRef = useRef<HTMLInputElement>(null);
   const audioOnlyUploads = uploadPolicy.data?.audio_only_uploads === true;
-  const forceMp3Uploads = uploadPolicy.data?.force_mp3_uploads === true;
+  // 未取得の間は変換される可能性があるとみなし、元のサイズでは除外しない。変換後に改めて確かめる。
+  const mayForceMp3Uploads = uploadPolicy.data?.force_mp3_uploads ?? true;
+  const { resolve: resolveForcedMp3, handleRejection: handleMp3Rejection } =
+    useForcedMp3Policy(driveOrganizationId);
   const startOrganizing = organizing.start;
   const organizeSelection = useCallback(
     (items: DriveItem[]) => {
@@ -1032,7 +1042,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             "unsupported_audio",
           );
         }
-        if (requiresMp3Encoding(file, forceMp3Uploads)) {
+        if (isMp3EncodingTarget(file) && (await resolveForcedMp3())) {
+          abortController.signal.throwIfAborted();
           updateUploadTask(taskId, { message: "MP3に変換中", percent: 0 });
           file = await encodeUploadMp3(file, abortController.signal, (percent) =>
             updateUploadTask(taskId, { percent }),
@@ -1116,6 +1127,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           );
         return "done";
       } catch (error) {
+        handleMp3Rejection(error);
         uploadObservationRef.current?.finish(
           sourceFile,
           error instanceof ApiError ? error.status : 0,
@@ -1177,7 +1189,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     },
     [
       audioOnlyUploads,
-      forceMp3Uploads,
+      resolveForcedMp3,
+      handleMp3Rejection,
       audioLimits.max_source_bytes,
       startOrganizing,
       flushUploadProgress,
@@ -1205,7 +1218,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         organizeAfterUpload &&
         files.some(
           (file) =>
-            !requiresMp3Encoding(file, forceMp3Uploads) &&
+            !requiresMp3Encoding(file, mayForceMp3Uploads) &&
             file.size > audioLimits.max_source_bytes,
         )
       ) {
@@ -1317,7 +1330,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     },
     [
       audioLimits,
-      forceMp3Uploads,
+      mayForceMp3Uploads,
       audioSettings,
       buildUploadTask,
       folderId,

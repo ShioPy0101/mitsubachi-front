@@ -54,6 +54,8 @@ const mocks = vi.hoisted(() => ({
   fetchTrash: vi.fn(),
   uploadFile: vi.fn<(input: UploadFileInput) => Promise<unknown>>(),
   uploadPolicy: vi.fn(),
+  resolveForcedMp3: vi.fn(),
+  handleMp3Rejection: vi.fn(),
   encodeMp3: vi.fn(),
   checkDriveItemName: vi.fn(),
   searchDriveItems: vi.fn(),
@@ -74,6 +76,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../organization/uploadPolicy", () => ({
   useOrganizationUploadPolicy: mocks.uploadPolicy,
+  useForcedMp3Policy: () => ({
+    resolve: mocks.resolveForcedMp3,
+    handleRejection: mocks.handleMp3Rejection,
+  }),
 }));
 vi.mock("./mp3Encoding", async (original) => ({
   ...(await original<typeof import("./mp3Encoding")>()),
@@ -153,6 +159,7 @@ describe("DrivePage drag and drop upload", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.uploadPolicy.mockReturnValue({ data: { force_mp3_uploads: false } });
+    mocks.resolveForcedMp3.mockReset().mockResolvedValue(false);
     mocks.encodeMp3.mockReset();
     localStorage.removeItem("drive-audio-settings:13:undefined");
     for (const key of Object.keys(localStorage))
@@ -249,6 +256,7 @@ describe("DrivePage drag and drop upload", () => {
 
   it("checks the converted filename and uploads only MP3 when required", async () => {
     mocks.uploadPolicy.mockReturnValue({ data: { force_mp3_uploads: true } });
+    mocks.resolveForcedMp3.mockResolvedValue(true);
     const wav = new File(["wav"], "recording.WAV", { type: "audio/wav" });
     const mp3 = new File(["mp3"], "recording.mp3", { type: "audio/mpeg" });
     mocks.encodeMp3.mockResolvedValue(mp3);
@@ -268,8 +276,24 @@ describe("DrivePage drag and drop upload", () => {
     expect(mocks.encodeMp3).toHaveBeenCalledTimes(1);
   });
 
+  it("does not upload a WAV while the policy cannot be confirmed", async () => {
+    mocks.uploadPolicy.mockReturnValue({ data: undefined });
+    mocks.resolveForcedMp3.mockRejectedValue(new Error("設定を確認できません"));
+    const { container } = renderDrivePage("/drive/folder/42");
+    await screen.findByText("Reports");
+    fireEvent.drop(driveDropTarget(container), {
+      dataTransfer: dataTransferWithFiles([new File(["wav"], "recording.wav")]),
+    });
+    await waitFor(() =>
+      expect(screen.getAllByText(/設定を確認できません/).length).toBeGreaterThan(0),
+    );
+    expect(mocks.encodeMp3).not.toHaveBeenCalled();
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+  });
+
   it("does not upload a WAV if required encoding fails", async () => {
     mocks.uploadPolicy.mockReturnValue({ data: { force_mp3_uploads: true } });
+    mocks.resolveForcedMp3.mockResolvedValue(true);
     mocks.encodeMp3.mockRejectedValue(new Error("MP3変換失敗"));
     const { container } = renderDrivePage("/drive/folder/42");
     await screen.findByText("Reports");
