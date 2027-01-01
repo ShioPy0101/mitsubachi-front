@@ -53,7 +53,6 @@ import {
   SubmissionUsageText,
   useSubmissions,
 } from "./SubmissionHistory";
-import { FlacSupportNotice } from "../../drive/FlacSupportNotice";
 import { useBatchSources, type BatchSource } from "./useBatchSources";
 import { useFileDrop } from "./useFileDrop";
 import "./batchProcessing.css";
@@ -381,7 +380,6 @@ function BatchForm({
             />
           </div>
         </div>
-        <FlacSupportNotice forced={batch.forcesMp3} />
         <p className="field-hint">
           MP3・WAV・FLACを {maxSources} 件まで選べます。端末の音声は追加した時点で「
           {folder?.name ?? "ドライブ"}」に保存されます。

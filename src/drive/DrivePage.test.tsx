@@ -18,7 +18,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/errors";
 import { ToastProvider } from "../components/ToastProvider";
-import { FlacUnsupportedError } from "./flacSupport";
 import { UploadObservation } from "./uploadObservation";
 import { DrivePage } from "./DrivePage";
 
@@ -318,28 +317,21 @@ describe("DrivePage drag and drop upload", () => {
     finish.mockRestore();
   });
 
-  it("explains that FLAC is unavailable and records why it was refused", async () => {
-    const finish = vi.spyOn(UploadObservation.prototype, "finish");
+  it("uploads FLAC unchanged while MP3 is forced", async () => {
     mocks.uploadPolicy.mockReturnValue({ data: { force_mp3_uploads: true } });
     mocks.resolveForcedMp3.mockResolvedValue(true);
-    mocks.encodeMp3.mockRejectedValue(new FlacUnsupportedError());
+    const flac = new File(["fLaC"], "recording.flac", { type: "audio/flac" });
     const { container } = renderDrivePage("/drive/folder/42");
     await screen.findByText("Reports");
-    // 選ぶ前から、画面に利用できない旨が出ている。
-    expect(await screen.findByText(/FLACはアップロードできません/)).toBeInTheDocument();
     fireEvent.drop(driveDropTarget(container), {
-      dataTransfer: dataTransferWithFiles([new File(["fLaC"], "recording.flac")]),
+      dataTransfer: dataTransferWithFiles([flac]),
     });
-    await waitFor(() =>
-      expect(finish).toHaveBeenCalledWith(expect.anything(), 0, "flac_unsupported"),
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
+    expect(mocks.uploadFile.mock.lastCall?.[0].file).toBe(flac);
+    expect(mocks.checkDriveItemName).toHaveBeenCalledWith(
+      expect.objectContaining({ extension: "flac" }),
     );
-    await waitFor(() =>
-      expect(
-        screen.getAllByText(/FLACはアップロードできません/).length,
-      ).toBeGreaterThan(1),
-    );
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
-    finish.mockRestore();
+    expect(mocks.encodeMp3).not.toHaveBeenCalled();
   });
 
   it("does not upload a WAV while the policy cannot be confirmed", async () => {

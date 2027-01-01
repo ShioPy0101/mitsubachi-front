@@ -32,7 +32,7 @@ describe("browser MP3 encoding", () => {
   it("only converts supported lossless files when enabled", () => {
     expect(requiresMp3Encoding(wave(), false)).toBe(false);
     expect(requiresMp3Encoding(wave(), true)).toBe(true);
-    expect(requiresMp3Encoding(new File([], "recording.flac"), true)).toBe(true);
+    expect(requiresMp3Encoding(new File([], "recording.flac"), true)).toBe(false);
     expect(requiresMp3Encoding(new File([], "recording.mp3"), true)).toBe(false);
     expect(requiresMp3Encoding(new File([], "notes.txt"), true)).toBe(false);
   });

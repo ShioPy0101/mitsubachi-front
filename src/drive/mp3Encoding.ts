@@ -1,7 +1,6 @@
-import { canDecodeFlac, FlacUnsupportedError } from "./flacSupport";
-
+// FLAC は圧縮済みで、変換できないブラウザもあるため、そのまま保存する。
 export function isMp3EncodingTarget(file: File) {
-  return /\.(wav|flac)$/i.test(file.name);
+  return /\.wav$/i.test(file.name);
 }
 
 export function requiresMp3Encoding(file: File, enabled: boolean) {
@@ -14,9 +13,6 @@ export async function encodeUploadMp3(
   signal: AbortSignal,
   onProgress?: (percent: number) => void,
 ): Promise<File> {
-  signal.throwIfAborted();
-  if (/\.flac$/i.test(file.name) && !(await canDecodeFlac()))
-    throw new FlacUnsupportedError();
   signal.throwIfAborted();
   const { encodeMp3 } = await import("./mp3Encoder");
   return encodeMp3(file, signal, onProgress);

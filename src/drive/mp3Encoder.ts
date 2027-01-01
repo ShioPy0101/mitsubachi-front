@@ -2,7 +2,6 @@ import { registerMp3Encoder } from "@mediabunny/mp3-encoder";
 import {
   BlobSource,
   Conversion,
-  FLAC,
   Input,
   Mp3OutputFormat,
   Output,
@@ -20,7 +19,7 @@ export async function encodeMp3(
 ): Promise<File> {
   signal.throwIfAborted();
   registerMp3Encoder();
-  const input = new Input({ source: new BlobSource(file), formats: [WAVE, FLAC] });
+  const input = new Input({ source: new BlobSource(file), formats: [WAVE] });
   let parts: Blob[] = [];
   let size = 0;
   const target = new StreamTarget(
@@ -77,7 +76,7 @@ export async function encodeMp3(
     await conversion.execute();
     signal.throwIfAborted();
     if (!size) throw new Error("MP3変換結果が空です。");
-    return new File(parts, file.name.replace(/\.(wav|flac)$/i, ".mp3"), {
+    return new File(parts, file.name.replace(/\.wav$/i, ".mp3"), {
       type: "audio/mpeg",
       lastModified: file.lastModified,
     });

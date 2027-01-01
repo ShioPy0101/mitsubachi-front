@@ -137,7 +137,7 @@ try {
   const lines = [
     `### 音声のブラウザテスト: ${report.version}`,
     "",
-    `AudioDecoder: ${report.audioDecoder ? "あり" : "なし"}（FLAC: ${report.flacDecoder}）`,
+    `AudioDecoder: ${report.audioDecoder ? "あり" : "なし"}`,
     "",
     "| 項目 | 区分 | 結果 | 詳細 |",
     "|---|---|---|---|",

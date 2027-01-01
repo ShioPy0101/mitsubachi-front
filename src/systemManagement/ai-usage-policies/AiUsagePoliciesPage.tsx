@@ -298,10 +298,10 @@ function PolicyForm({
                 setDraft({ ...draft, force_mp3_uploads: event.target.checked })
               }
             />
-            <span>MP3への変換を強制する</span>
+            <span>WAVのMP3変換を強制する</span>
           </label>
           <p className="field-hint">
-            WAV・FLACをブラウザでMP3（最大192kbps）へ変換してから保存します。音質が変わります。既存のファイル・MP3・音声以外は変換しません。3チャンネル以上の音声はアップロードできません。Safariなど、FLACを変換できないブラウザからはFLACをアップロードできません。
+            WAVをブラウザでMP3（最大192kbps）へ変換してから保存します。音質が変わります。FLACなど、WAV以外のファイルと既存のファイルは変換しません。3チャンネル以上のWAVはアップロードできません。
           </p>
         </fieldset>
       )}

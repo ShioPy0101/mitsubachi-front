@@ -561,7 +561,7 @@ it("edits the forced MP3 conversion policy independently of AI", async () => {
   fireEvent.click(within(policyRow("Gemini")).getByRole("button", { name: "編集" }));
   const dialog = await screen.findByRole("dialog", { name: "ポリシーを編集" });
   fireEvent.click(
-    within(dialog).getByRole("checkbox", { name: "MP3への変換を強制する" }),
+    within(dialog).getByRole("checkbox", { name: "WAVのMP3変換を強制する" }),
   );
   fireEvent.click(within(dialog).getByRole("button", { name: "ポリシーを保存" }));
   await vi.waitFor(() =>

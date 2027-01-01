@@ -241,7 +241,6 @@ export function useBatchSources(
 
   return {
     sources,
-    forcesMp3: policy.data?.force_mp3_uploads === true,
     uploading,
     addFiles,
     addItems,

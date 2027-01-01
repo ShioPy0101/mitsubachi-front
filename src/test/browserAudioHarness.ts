@@ -1,7 +1,6 @@
 // 実際のブラウザで、MP3 変換と端末での文字起こしに使う音声の読み取りを確かめる。
 // scripts/browser-audio/run.mjs が本番と同じ条件でビルドして開く。アプリには含まれない。
 import { transcribeInBrowser } from "../aiMaterials/browserTranscription";
-import { canDecodeFlac, FlacUnsupportedError } from "../drive/flacSupport";
 import { encodeUploadMp3 } from "../drive/mp3Encoding";
 
 type Check = {
@@ -15,7 +14,6 @@ type Check = {
 type Report = {
   userAgent: string;
   audioDecoder: boolean;
-  flacDecoder: string;
   checks: Check[];
 };
 
@@ -80,15 +78,12 @@ function inspect(samples: Float32Array, sampleRate: number, seconds: number) {
 
 const signal = () => new AbortController().signal;
 
-async function convert(
-  file: File,
-  seconds: number,
-  channels = 2,
-  encode = encodeUploadMp3,
-) {
+async function convert(file: File, seconds: number, channels = 2) {
   const progress: number[] = [];
   const started = performance.now();
-  const mp3 = await encode(file, signal(), (percent) => progress.push(percent));
+  const mp3 = await encodeUploadMp3(file, signal(), (percent) =>
+    progress.push(percent),
+  );
   const elapsed = Math.round(performance.now() - started);
   assert(mp3.type === "audio/mpeg" && mp3.name.endsWith(".mp3"), "MP3 ではない");
   assert(progress.at(-1) === 100, "進捗が 100% にならない");
@@ -155,8 +150,6 @@ async function transcribe(range?: {
 }
 
 async function main() {
-  const fixture = async (name: string) =>
-    new File([await (await fetch(`/fixtures/${name}`)).blob()], name);
   const checks: Check[] = [];
   const check = async (
     name: string,
@@ -216,37 +209,6 @@ async function main() {
       (error) => error.name === "AbortError",
     );
   });
-  // 環境チェックに止められる前の、実際の変換の結果を計測する。
-  const { encodeMp3 } = await import("../drive/mp3Encoder");
-  const flacChecks: Check[] = [];
-  for (const [name, file] of [
-    ["FLAC 44.1kHz 16bit → MP3", "tone-44100-16bit.flac"],
-    ["FLAC 96kHz 24bit → MP3", "tone-96000-24bit.flac"],
-  ]) {
-    await check(name, "measured", async () =>
-      convert(await fixture(file), 2, 2, encodeMp3),
-    );
-    flacChecks.push(checks.at(-1)!);
-  }
-  await check("FLAC の環境チェックが実際の結果と一致", "required", async () => {
-    const supported = await canDecodeFlac();
-    for (const { name, outcome } of flacChecks)
-      assert(
-        (outcome === "passed") === supported,
-        `判定は ${supported} だが、${name} は ${outcome}`,
-      );
-    return supported ? "利用できる" : "利用できない";
-  });
-  await check("FLAC を選んだときの動作", "required", async () => {
-    const file = await fixture("tone-44100-16bit.flac");
-    return (await canDecodeFlac())
-      ? convert(file, 2)
-      : rejects(
-          () => encodeUploadMp3(file, signal()),
-          (error) => error instanceof FlacUnsupportedError,
-        );
-  });
-
   const source = wave(44100, 2, 3);
   await check("文字起こし: 素材ファイルの読み取り", "required", async () => {
     const { result, samples } = await transcribe();
@@ -254,38 +216,30 @@ async function main() {
     assert(/^[0-9a-f]{64}$/.test(result.source_sha256), "SHA-256 が無い");
     return inspect(samples, 16000, 2);
   });
-  const range = (file: Blob) => async () => {
-    const { samples } = await transcribe({
-      file,
-      sha256: "0".repeat(64),
-      startMs: 500,
-      endMs: 2500,
-    });
-    return inspect(samples, 16000, 2);
-  };
+  const range =
+    (file: Blob, startMs = 500) =>
+    async () => {
+      const { samples } = await transcribe({
+        file,
+        sha256: "0".repeat(64),
+        startMs,
+        endMs: startMs + 2000,
+      });
+      return inspect(samples, 16000, 2);
+    };
   await check("文字起こし: WAV の区間の読み取り", "required", range(source));
   await check("文字起こし: MP3 の区間の読み取り", "measured", async () =>
     range(await encodeUploadMp3(source, signal()))(),
   );
 
-  const hasDecoder = typeof AudioDecoder !== "undefined";
-  let flacDecoder = "AudioDecoder なし";
-  if (hasDecoder)
-    try {
-      // STREAMINFO を渡さないと判定できないブラウザがあるので、参考値として扱う。
-      const { supported } = await AudioDecoder.isConfigSupported({
-        codec: "flac",
-        sampleRate: 44100,
-        numberOfChannels: 2,
-      });
-      flacDecoder = `isConfigSupported=${supported}`;
-    } catch (error) {
-      flacDecoder = String(error);
-    }
+  await check("文字起こし: FLAC の区間の読み取り", "measured", async () => {
+    const response = await fetch("/fixtures/tone-44100-16bit.flac");
+    return range(await response.blob(), 0)();
+  });
+
   window.browserAudioReport = {
     userAgent: navigator.userAgent,
-    audioDecoder: hasDecoder,
-    flacDecoder,
+    audioDecoder: typeof AudioDecoder !== "undefined",
     checks,
   };
 }
@@ -294,7 +248,6 @@ void main().catch((error: unknown) => {
   window.browserAudioReport = {
     userAgent: navigator.userAgent,
     audioDecoder: typeof AudioDecoder !== "undefined",
-    flacDecoder: "",
     checks: [
       { name: "準備", kind: "required", outcome: "failed", detail: String(error) },
     ],
