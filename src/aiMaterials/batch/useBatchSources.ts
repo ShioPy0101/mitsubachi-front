@@ -128,7 +128,8 @@ export function useBatchSources(
               file = await encodeUploadMp3(file, abort.signal, (percent) =>
                 update(key, { percent }),
               );
-              update(key, { percent: 0, message: undefined });
+              // 通信の失敗から再試行するとき、変換をやり直さない。
+              update(key, { file, percent: 0, message: undefined });
             }
             if (file.size > limits.maxBytes)
               throw new Error(

@@ -693,6 +693,28 @@ it("waits for the upload policy and converts a WAV dropped before it arrives", a
   expect(uploadFile).toHaveBeenCalledTimes(1);
 });
 
+it("does not convert again when only the transfer is retried", async () => {
+  const original = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation((url, init) =>
+    url.endsWith("/upload_policy")
+      ? Promise.resolve({
+          data: { audio_only_uploads: false, force_mp3_uploads: true },
+        })
+      : original(url, init),
+  );
+  const mp3 = new File(["mp3"], "録音.mp3", { type: "audio/mpeg" });
+  vi.mocked(encodeUploadMp3).mockResolvedValue(mp3);
+  vi.mocked(uploadFile)
+    .mockRejectedValueOnce(new Error("通信に失敗しました"))
+    .mockResolvedValueOnce(audio(50, "録音"));
+  renderPage();
+  fireEvent.drop(await dropZone(), dragged([new File(["wav"], "録音.wav")]));
+  fireEvent.click(await screen.findByRole("button", { name: /再試行/ }));
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(uploadFile).mock.lastCall?.[0].file).toBe(mp3);
+  expect(encodeUploadMp3).toHaveBeenCalledTimes(1);
+});
+
 it("refetches the policy after a rejection so that a retry converts the WAV", async () => {
   const original = vi.mocked(apiRequest).getMockImplementation()!;
   let forced = false;
