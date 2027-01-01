@@ -13,6 +13,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser-audio": "node scripts/browser-audio/run.mjs",
     "test:admin-layout": "node scripts/admin-layout-smoke.mjs",
     "smoke:production": "node scripts/production-smoke.mjs"
   },
