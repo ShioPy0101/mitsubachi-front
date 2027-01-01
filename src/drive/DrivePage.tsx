@@ -91,6 +91,7 @@ import {
 } from "../aiMaterials/audioLimits";
 import { selectedOrganizationIdFor } from "./organizationSelection";
 import { useOrganizationUploadPolicy } from "../organization/uploadPolicy";
+import { encodeUploadMp3, requiresMp3Encoding } from "./mp3Encoding";
 import {
   bulkDelete,
   bulkDownload,
@@ -261,6 +262,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aiFileInputRef = useRef<HTMLInputElement>(null);
   const audioOnlyUploads = uploadPolicy.data?.audio_only_uploads === true;
+  const forceMp3Uploads = uploadPolicy.data?.force_mp3_uploads === true;
   const startOrganizing = organizing.start;
   const organizeSelection = useCallback(
     (items: DriveItem[]) => {
@@ -968,6 +970,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         audioRun?: AudioUploadRun;
       } = {},
     ) => {
+      const sourceFile = file;
       const taskId = options.taskId ?? `${Date.now()}-${Math.random()}`;
       const abortController = new AbortController();
       const uploadName = nameOverride ?? file.name.replace(/\.[^.]+$/, "");
@@ -1029,6 +1032,25 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             "unsupported_audio",
           );
         }
+        if (requiresMp3Encoding(file, forceMp3Uploads)) {
+          updateUploadTask(taskId, { message: "MP3に変換中", percent: 0 });
+          file = await encodeUploadMp3(file, abortController.signal, (percent) =>
+            updateUploadTask(taskId, { percent }),
+          );
+          updateUploadTask(taskId, {
+            file,
+            fileName: file.name,
+            loaded: 0,
+            total: file.size,
+            percent: 0,
+            message: undefined,
+          });
+        }
+        if (options.organizeAfterUpload && file.size > audioLimits.max_source_bytes) {
+          throw new Error(
+            `AI素材整理に使える音声は1ファイル${formatAudioBytes(audioLimits.max_source_bytes)}までです。`,
+          );
+        }
         const extension = file.name.includes(".")
           ? file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase()
           : undefined;
@@ -1056,7 +1078,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             },
           );
         }
-        uploadObservationRef.current?.begin(file, Boolean(options.sourceTaskId));
+        abortController.signal.throwIfAborted();
+        uploadObservationRef.current?.begin(sourceFile, Boolean(options.sourceTaskId));
         const uploaded = await uploadFile({
           organizationId,
           organizeAfterUpload: options.organizeAfterUpload,
@@ -1072,11 +1095,11 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           onRequestId: (requestId) =>
             uploadObservationRef.current?.recordRequestId(requestId),
           onProgress: (progress) => {
-            uploadObservationRef.current?.progress(file);
+            uploadObservationRef.current?.progress(sourceFile);
             scheduleUploadProgress(taskId, progress);
           },
         });
-        uploadObservationRef.current?.finish(file, 201);
+        uploadObservationRef.current?.finish(sourceFile, 201);
         flushUploadProgress();
         updateUploadTask(taskId, { status: "processing", percent: 100 });
         updateUploadTask(taskId, {
@@ -1094,7 +1117,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         return "done";
       } catch (error) {
         uploadObservationRef.current?.finish(
-          file,
+          sourceFile,
           error instanceof ApiError ? error.status : 0,
           error instanceof DOMException && error.name === "AbortError"
             ? "cancelled"
@@ -1154,6 +1177,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     },
     [
       audioOnlyUploads,
+      forceMp3Uploads,
+      audioLimits.max_source_bytes,
       startOrganizing,
       flushUploadProgress,
       items,
@@ -1178,7 +1203,11 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       }
       if (
         organizeAfterUpload &&
-        files.some((file) => file.size > audioLimits.max_source_bytes)
+        files.some(
+          (file) =>
+            !requiresMp3Encoding(file, forceMp3Uploads) &&
+            file.size > audioLimits.max_source_bytes,
+        )
       ) {
         toast.show({
           tone: "info",
@@ -1288,6 +1317,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     },
     [
       audioLimits,
+      forceMp3Uploads,
       audioSettings,
       buildUploadTask,
       folderId,
@@ -3856,7 +3886,7 @@ function uploadStatusText(task: UploadTask) {
   if (task.status === "conflict") return task.message ?? "確認が必要です";
   if (task.status === "failed") return task.message ?? "失敗";
   if (task.status === "canceled") return task.message ?? "キャンセルしました";
-  return "アップロード中";
+  return task.message ?? "アップロード中";
 }
 
 function isUploadBatchCompleted(batch: UploadBatch, tasks: UploadTask[]) {
