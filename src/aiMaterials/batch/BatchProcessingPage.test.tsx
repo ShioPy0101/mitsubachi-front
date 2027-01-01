@@ -22,10 +22,15 @@ import type { DriveItem } from "../../api/schemas";
 import { AuthContext, type AuthContextValue } from "../../auth/AuthContext";
 import { ToastProvider } from "../../components/ToastProvider";
 import { uploadFile } from "../../drive/api";
+import { encodeUploadMp3 } from "../../drive/mp3Encoding";
 import { batchHandoffState } from "./batchHandoff";
 import { BatchProcessingPage } from "./BatchProcessingPage";
 
 vi.mock("../../api/client");
+vi.mock("../../drive/mp3Encoding", async (original) => ({
+  ...(await original<typeof import("../../drive/mp3Encoding")>()),
+  encodeUploadMp3: vi.fn(),
+}));
 vi.mock("../../drive/api", async (original) => ({
   ...(await original<typeof import("../../drive/api")>()),
   uploadFile: vi.fn(),
@@ -130,6 +135,7 @@ beforeEach(() => {
     this.dispatchEvent(new Event("close"));
   };
   vi.mocked(uploadFile).mockReset();
+  vi.mocked(encodeUploadMp3).mockReset();
   vi.mocked(apiRequest)
     .mockReset()
     .mockImplementation(async (url, init) => {
@@ -137,6 +143,8 @@ beforeEach(() => {
       if (init?.method === "POST" && url === submissionsPath)
         return onStart(init.body as never);
       if (init?.method === "POST") return {};
+      if (url.endsWith("/upload_policy"))
+        return { data: { audio_only_uploads: false, force_mp3_uploads: false } };
       if (url.endsWith("/audio_preferences"))
         return {
           data: {
@@ -637,6 +645,31 @@ it("blocks the start on a failed upload until it is retried", async () => {
 
 const dropZone = () => screen.findByRole("group", { name: "音声の追加" });
 const dragged = (files: File[]) => ({ dataTransfer: { types: ["Files"], files } });
+
+it("converts WAV before uploading into the batch when required", async () => {
+  const original = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation((url, init) =>
+    url.endsWith("/upload_policy")
+      ? Promise.resolve({
+          data: { audio_only_uploads: false, force_mp3_uploads: true },
+        })
+      : original(url, init),
+  );
+  const mp3 = new File(["mp3"], "録音.mp3", { type: "audio/mpeg" });
+  vi.mocked(encodeUploadMp3).mockResolvedValue(mp3);
+  vi.mocked(uploadFile).mockResolvedValue(audio(50, "録音"));
+  renderPage();
+  const zone = await dropZone();
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(`${org}/upload_policy`, expect.anything()),
+  );
+  fireEvent.drop(zone, dragged([new File(["wav"], "録音.wav")]));
+  await waitFor(() =>
+    expect(uploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({ file: mp3, name: "録音" }),
+    ),
+  );
+});
 
 it("uploads every dropped file through the same checks as the file chooser", async () => {
   vi.mocked(uploadFile)

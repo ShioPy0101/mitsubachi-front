@@ -547,7 +547,7 @@ function SourceRow({
         ) : upload?.status === "waiting" ? (
           "アップロード待ち"
         ) : upload ? (
-          `アップロード中 ${upload.percent}%`
+          `${upload.message ?? "アップロード中"} ${upload.percent}%`
         ) : source.size != null ? (
           formatStorage(source.size)
         ) : null}

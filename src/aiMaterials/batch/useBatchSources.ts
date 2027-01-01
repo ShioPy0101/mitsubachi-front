@@ -5,6 +5,8 @@ import { z } from "zod";
 import { driveItemSchema, type DriveItem } from "../../api/schemas";
 import { useToast } from "../../components/ToastProvider";
 import { driveKeys, uploadFile } from "../../drive/api";
+import { encodeUploadMp3, requiresMp3Encoding } from "../../drive/mp3Encoding";
+import { useOrganizationUploadPolicy } from "../../organization/uploadPolicy";
 import {
   UPLOAD_PARALLEL_LIMIT,
   runWithConcurrency,
@@ -56,6 +58,8 @@ export function useBatchSources(
 ) {
   const client = useQueryClient();
   const toast = useToast();
+  const policy = useOrganizationUploadPolicy(org);
+  const forceMp3Uploads = policy.data?.force_mp3_uploads === true;
   const [sources, setSources] = useState(() => readSources(org, actor));
   const uploads = useRef(new Map<string, AbortController>());
 
@@ -108,6 +112,18 @@ export function useBatchSources(
           if (!abort || abort.signal.aborted) return;
           update(key, { status: "uploading", percent: 0, message: undefined });
           try {
+            if (requiresMp3Encoding(file, forceMp3Uploads)) {
+              update(key, { message: "MP3に変換中" });
+              file = await encodeUploadMp3(file, abort.signal, (percent) =>
+                update(key, { percent }),
+              );
+              update(key, { percent: 0, message: undefined });
+            }
+            if (file.size > limits.maxBytes)
+              throw new Error(
+                `音声は1ファイル${formatAudioBytes(limits.maxBytes)}までです。`,
+              );
+            abort.signal.throwIfAborted();
             const item = await uploadFile({
               organizationId: org,
               file,
@@ -139,7 +155,7 @@ export function useBatchSources(
       );
       if (stored) void client.invalidateQueries({ queryKey: driveKeys.all(org) });
     },
-    [client, org, update],
+    [client, org, update, forceMp3Uploads, limits.maxBytes],
   );
 
   const accept = (count: number) => {
@@ -153,7 +169,9 @@ export function useBatchSources(
 
   const addFiles = (files: File[], parentId: number | null) => {
     const usable = files.filter(
-      (file) => isSupportedAudioFile(file) && file.size <= limits.maxBytes,
+      (file) =>
+        isSupportedAudioFile(file) &&
+        (requiresMp3Encoding(file, forceMp3Uploads) || file.size <= limits.maxBytes),
     );
     if (usable.length < files.length)
       toast.show({
