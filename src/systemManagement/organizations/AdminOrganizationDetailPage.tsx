@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { AudioOrganizationSettings } from "../../aiMaterials/AudioOrganizationSettings";
 import { organizationManagementPath } from "../../organizationManagement/paths";
 import { storageDetails } from "../../storage/storageUnits";
+import { OrganizationOfflinePolicy } from "./OrganizationOfflinePolicy";
 import { OrganizationUploadPolicy } from "./OrganizationUploadPolicy";
 import { adminKeys, fetchOrganization } from "../api";
 import { AdminFrame, DetailList, QueryState } from "../components/AdminScaffold";
@@ -122,6 +123,7 @@ export function AdminOrganizationDetailPage() {
               </section>
             </div>
             <OrganizationUploadPolicy organizationId={organization.id} />
+            <OrganizationOfflinePolicy organizationId={organization.id} />
             <AudioOrganizationSettings organizationId={organization.id} />
           </AdminFrame>
         );
