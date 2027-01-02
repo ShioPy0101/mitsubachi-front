@@ -33,6 +33,9 @@ const actionLabels: Record<string, string> = {
   "drive_item.bulk_restored": "ファイルを一括復元",
   "drive_item.bulk_purged": "ファイルを一括で完全削除",
   "drive_item.replaced_from_trash": "ゴミ箱からファイルを復元して置換",
+  "drive_item.tags_updated": "ファイルのタグを変更",
+  "tag.updated": "タグ名を変更",
+  "tag.deleted": "タグを削除",
   "external_share.created": "外部共有を作成",
   "external_share.updated": "外部共有を更新",
   "external_share.revoked": "外部共有を取り消し",
@@ -78,6 +81,7 @@ const targetLabels: Record<string, string> = {
   User: "ユーザー",
   Organization: "組織",
   DriveItem: "ファイル",
+  Tag: "タグ",
   OrganizationInvite: "招待コード",
   OrganizationSignupLink: "セルフサービス招待リンク",
 };
