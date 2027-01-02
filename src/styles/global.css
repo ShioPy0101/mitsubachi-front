@@ -1254,6 +1254,40 @@ tr.dragging-row .drive-item-info-action {
   margin: 0;
 }
 
+.offline-transcripts {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  width: min(720px, 100%);
+  color: var(--color-text-primary);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.offline-transcripts :is(h2, h3, p, ul) {
+  margin: 0;
+}
+
+.offline-transcripts > section > ul {
+  padding: 0;
+  list-style: none;
+}
+
+.offline-transcripts li .button {
+  height: auto;
+  min-height: 2.75rem;
+  text-align: start;
+  white-space: normal;
+}
+
+.offline-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+
 .session-expired-state {
   width: min(440px, 100%);
   min-height: auto;

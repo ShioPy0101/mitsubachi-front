@@ -1,10 +1,14 @@
+import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { API_BASE_URL } from "../api/client";
+import { enableOfflineTranscripts } from "../offline/offlineTranscripts";
+import { clearAll, putEntry, putOrganization } from "../offline/store";
 import { AuthProvider } from "./AuthProvider";
 import { RequireAuth } from "./RequireAuth";
 
@@ -36,6 +40,49 @@ describe("RequireAuth", () => {
     mockMe(jsonResponse({ data: currentUser() }));
     act(() => void window.dispatchEvent(new Event("online")));
     expect(await screen.findByText("Protected content")).toBeInTheDocument();
+  });
+
+  it("通信できないときは、保存済みの文字起こしを読め、操作は出さない", async () => {
+    enableOfflineTranscripts(1);
+    await putOrganization({
+      userId: 1,
+      organizationId: 1,
+      name: "制作部",
+      checkedAt: Date.now(),
+    });
+    await putEntry(
+      {
+        userId: 1,
+        organizationId: 1,
+        itemId: 5,
+        name: "取材.mp3",
+        version: "a",
+        bytes: 1,
+        viewedAt: 1,
+      },
+      {
+        drive_item_id: 5,
+        version: "a",
+        name: "取材.mp3",
+        summary: "駅の取材",
+        materials: [],
+        sentences: [{ start_ms: 1000, end_ms: 2000, text: "到着です。" }],
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("offline"))),
+    );
+    renderProtectedRoute();
+    expect(await screen.findByRole("heading", { name: "制作部" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "取材.mp3" }));
+    expect(await screen.findByText("到着です。")).toBeVisible();
+    expect(screen.getByText("駅の取材")).toBeVisible();
+    expect(screen.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(
+      ["再試行", "一覧へ戻る"],
+    );
+    await clearAll();
+    localStorage.clear();
   });
 
   it("shows a session expired state when /api/v1/me returns 401", async () => {

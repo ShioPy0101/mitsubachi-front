@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { formatAudioTime } from "./audioWaveform";
 import { fetchDriveAudioDetails } from "./driveAudioAnalysisApi";
+import { TranscriptSentences } from "./TranscriptSentences";
 
 export function AudioAnalysisDetails({
   organizationId,
@@ -75,18 +75,7 @@ export function AudioAnalysisDetails({
       <h4>{!corrected && original && !edited ? "文字起こし（原文）" : "文字起こし"}</h4>
       {sentences.length > 0 ? (
         // 補正結果の本文は人の編集を含まない。元音声のプレビューや検索と同じ文章区間を表示する。
-        <ul className="audio-transcript-sentences" aria-label="文字起こし">
-          {sentences.map((sentence, index) => (
-            <li key={index} className="audio-analysis-sentence">
-              <span className="audio-transcript-time">
-                {formatAudioTime(sentence.start_ms, 1)} –{" "}
-                {formatAudioTime(sentence.end_ms, 1)}
-                {sentence.revision > 0 && "・編集済み"}
-              </span>
-              <span>{sentence.text}</span>
-            </li>
-          ))}
-        </ul>
+        <TranscriptSentences sentences={sentences} />
       ) : (
         <p>{corrected || original || "表示できる文字起こしはありません。"}</p>
       )}

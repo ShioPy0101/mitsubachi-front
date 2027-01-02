@@ -4,6 +4,8 @@ import { Link, Navigate, Outlet } from "react-router-dom";
 import { API_BASE_URL } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingIndicator } from "../components/LoadingIndicator";
+import { OfflineTranscripts } from "../offline/OfflineTranscripts";
+import { lockOfflineTranscripts } from "../offline/offlineTranscripts";
 import { canUseSystemAdmin } from "./permissions";
 import { useAuth } from "./useAuth";
 
@@ -11,6 +13,11 @@ export function RequireAuth({ system = false }: { system?: boolean }) {
   const auth = useAuth();
   const { retryAuthCheck } = auth;
   const unreachable = auth.status === "error" && auth.error?.kind === "network";
+
+  const expired = auth.status === "unauthenticated";
+  useEffect(() => {
+    if (expired) lockOfflineTranscripts();
+  }, [expired]);
 
   // 通信できない状態で開くと、TanStack Query は復帰に気づかず取り直さない。
   useEffect(() => {
@@ -39,6 +46,7 @@ export function RequireAuth({ system = false }: { system?: boolean }) {
           }
           onRetry={auth.retryAuthCheck}
         />
+        {unreachable ? <OfflineTranscripts /> : null}
         {import.meta.env.DEV ? (
           <dl className="debug-details" aria-label="開発用APIエラー詳細">
             <div>
