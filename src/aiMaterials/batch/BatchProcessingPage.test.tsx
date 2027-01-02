@@ -754,6 +754,106 @@ it("枠が空くまで待つ再試行は、重ねて始められない", async (
   expect(uploadFile).toHaveBeenCalledTimes(5);
 });
 
+// 送った統計を、追加・再試行ごとの開始と最後の更新の組にする。
+const uploadMetrics = () => {
+  const calls = vi
+    .mocked(apiRequest)
+    .mock.calls.filter(([url]) => url.startsWith(`${org}/upload_metrics`))
+    .map(([url, init]) => ({
+      url,
+      method: init?.method,
+      body: init!.body as Record<string, unknown>,
+    }));
+  return calls
+    .filter(({ method }) => method === "POST")
+    .map(({ body }) => ({
+      start: body,
+      end: calls
+        .filter(
+          ({ url, method }) =>
+            method === "PATCH" && url.endsWith(`/${String(body.upload_session_id)}`),
+        )
+        .at(-1)?.body,
+    }));
+};
+
+it("アップロードの統計を、変換後の容量・失敗・再試行も含めて記録する", async () => {
+  const original = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation((url, init) =>
+    url.endsWith("/upload_policy")
+      ? Promise.resolve({
+          data: { audio_only_uploads: false, force_mp3_uploads: true },
+        })
+      : original(url, init),
+  );
+  vi.mocked(encodeUploadMp3).mockResolvedValue(new File(["mp3"], "録音.mp3"));
+  vi.mocked(uploadFile)
+    .mockResolvedValueOnce(audio(50, "朝"))
+    .mockRejectedValueOnce(new ApiError(503, "保存できません", [], "storage_error"))
+    .mockResolvedValueOnce(audio(51, "録音"));
+  renderPage();
+  fireEvent.change(await screen.findByLabelText("一括処理する音声ファイル"), {
+    target: {
+      files: [new File(["a"], "朝.mp3"), new File(["wavwav"], "録音.wav")],
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "再試行" }));
+  await waitFor(() => expect(uploadMetrics()[1]?.end).toBeDefined());
+
+  const [added, retried] = uploadMetrics();
+  expect(added.start).toMatchObject({
+    upload_kind: "multiple",
+    total_files: 2,
+    total_bytes: 7,
+  });
+  expect(added.end).toMatchObject({
+    status: "completed_with_errors",
+    total_bytes: 4,
+    completed_files: 1,
+    completed_bytes: 1,
+    failed_files: 1,
+    retry_count: 0,
+    error_code_counts: { storage_error: 1 },
+  });
+  expect(retried.end).toMatchObject({
+    status: "completed",
+    completed_files: 1,
+    completed_bytes: 3,
+    retry_count: 1,
+  });
+  // サーバー側の処理時間も、同じ統計に結び付ける。
+  expect(
+    vi.mocked(uploadFile).mock.calls.map(([input]) => input.uploadSessionId),
+  ).toEqual([
+    added.start.upload_session_id,
+    added.start.upload_session_id,
+    retried.start.upload_session_id,
+  ]);
+});
+
+it("送信中に一覧から外した音声は、失敗ではなく中止として記録する", async () => {
+  vi.mocked(uploadFile).mockImplementation(
+    ({ signal }) =>
+      new Promise((_, reject) =>
+        signal!.addEventListener("abort", () =>
+          reject(new DOMException("中止", "AbortError")),
+        ),
+      ),
+  );
+  renderPage();
+  fireEvent.change(await screen.findByLabelText("一括処理する音声ファイル"), {
+    target: { files: [new File(["a"], "朝.mp3")] },
+  });
+  await waitFor(() => expect(uploadFile).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "朝.mp3を一覧から外す" }));
+  await waitFor(() =>
+    expect(uploadMetrics()[0]?.end).toMatchObject({
+      status: "cancelled",
+      cancelled_files: 1,
+    }),
+  );
+});
+
 const dropZone = () => screen.findByRole("group", { name: "音声の追加" });
 const dragged = (files: File[]) => ({ dataTransfer: { types: ["Files"], files } });
 
