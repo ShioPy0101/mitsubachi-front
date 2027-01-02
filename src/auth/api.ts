@@ -60,6 +60,16 @@ export async function verifyEmailToken(token: string) {
   );
 }
 
+/** ログインのメールに載っている確認コードで、メールを申し込んだこのブラウザにログインする。 */
+export async function verifyLoginCode(code: string) {
+  return verificationSchema.parse(
+    await apiRequest<unknown>("/api/v1/auth/login/code", {
+      method: "POST",
+      body: { code },
+    }),
+  );
+}
+
 export async function updateCurrentUser(input: {
   displayName: string;
 }): Promise<CurrentUser> {
