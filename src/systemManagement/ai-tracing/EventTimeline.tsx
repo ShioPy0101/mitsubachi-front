@@ -1,3 +1,5 @@
+import { readComputation } from "./computation";
+import { ComputationRecord } from "./ComputationRecord";
 import { dateTime } from "./format";
 import {
   events as eventLabels,
@@ -41,20 +43,24 @@ export function EventTimeline({ events }: { events: Event[] }) {
   if (events.length === 0) return <p className="board-muted">記録がありません。</p>;
   return (
     <ol className="ai-trace-events">
-      {events.map((event) => (
-        <li key={event.id}>
-          <time dateTime={event.created_at}>{dateTime(event.created_at)}</time>
-          <div>
-            <strong>{eventLabels[event.event] ?? event.event}</strong>{" "}
-            <span className="board-muted">
-              {operations[event.operation] ?? event.operation}
-            </span>
-            {facts(event.details).length > 0 && (
-              <div className="board-muted">{facts(event.details).join("・")}</div>
-            )}
-          </div>
-        </li>
-      ))}
+      {events.map((event) => {
+        const computation = readComputation(event.details);
+        return (
+          <li key={event.id}>
+            <time dateTime={event.created_at}>{dateTime(event.created_at)}</time>
+            <div>
+              <strong>{eventLabels[event.event] ?? event.event}</strong>{" "}
+              <span className="board-muted">
+                {operations[event.operation] ?? event.operation}
+              </span>
+              {computation && <ComputationRecord value={computation} />}
+              {facts(event.details).length > 0 && (
+                <div className="board-muted">{facts(event.details).join("・")}</div>
+              )}
+            </div>
+          </li>
+        );
+      })}
     </ol>
   );
 }

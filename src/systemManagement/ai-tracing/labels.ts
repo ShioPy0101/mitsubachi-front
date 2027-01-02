@@ -5,6 +5,7 @@ export const events: Record<string, string> = {
   claimed: "実行開始",
   saved: "端末の結果を保存",
   provider_post: "外部API送信",
+  computation: "Gateway内の計算",
   stage_saved: "補正結果を保存",
   dispatched: "まとめて送信",
   completed: "完了",
@@ -144,6 +145,30 @@ export const failureReasons: Record<string, string> = {
   provider_quota_exhausted: "提供元の利用枠が上限に達しました（回復後に自動再開）",
   provider_quota_disabled:
     "提供元でこのモデルの利用枠が0です（プロジェクトの設定を確認してください）",
+  object_overloaded: "Gatewayの計算が混み合い、受け付けられませんでした",
+  object_cpu_exceeded: "Gatewayの計算がCPU時間の上限を超えました",
+  object_memory_exceeded: "Gatewayの計算がメモリーの上限を超えました",
+  object_reset: "Gatewayの計算の実行環境が途中でリセットされました",
+  object_unreachable: "Gatewayの計算の実行環境に接続できませんでした",
+  object_error: "Gatewayの計算中にエラーが発生しました",
+  station_search_failed: "Gatewayで駅・停留所を検索できませんでした",
+  aborted: "待ち時間の上限に達したか、リクエストが中断されました",
+};
+
+// 外部AIを使わずにGatewayが行った計算。
+export const computationNames: Record<string, string> = {
+  station_correction: "駅・停留所の補正（候補検索・経路探索）",
+  route_hints: "経路の参考情報の検索",
+};
+// stopped は計算の失敗ではない。外部AI側の記録と見比べられるよう、失敗と分ける。
+export const computationOutcomes: Record<string, string> = {
+  succeeded: "成功",
+  stopped: "外部AIの回答がなく中断",
+  rejected: "入力を読み取れず中止",
+  failed: "失敗",
+};
+export const computationRuntimes: Record<string, string> = {
+  durable_object: "Durable Object",
 };
 
 export const outcomes: Record<string, string> = {
@@ -184,6 +209,8 @@ const stageReasons: Record<string, string> = {
   no_segments: "対象の素材がありませんでした",
   no_station_names: "対象になる固有名詞がありませんでした",
   no_candidates: "補正の候補がありませんでした",
+  computation_failed:
+    "外部AIの回答を受け取った後にGatewayの計算が失敗したため、固有名詞を補正していません",
   no_change: "実行しましたが、変更はありませんでした",
   answer_unusable: "応答を使えなかったため、文章補正の結果を確定しました",
   request_refused: "要求が受け付けられず、文章補正の結果を確定しました",

@@ -226,3 +226,50 @@ it("loads the transcripts only on request", async () => {
   ).toBeVisible();
   expect(screen.queryByText("発話なし（空の結果）")).toBeNull();
 });
+
+it("shows what the Gateway worked out itself apart from the requests to external AI", async () => {
+  const event = (id: number, computation: object) => ({
+    id,
+    event: "computation",
+    operation: "collection_review",
+    created_at: "2027-01-02T01:00:00Z",
+    details: { stage: "station_names", computation },
+  });
+  const events = [
+    event(1, {
+      name: "station_correction",
+      runtime: "durable_object",
+      outcome: "succeeded",
+      elapsed_ms: 340,
+      model_wait_ms: 2100,
+      attempts: 2,
+      request_bytes: 2048,
+      result: { names: 40, replaced: 5 },
+      failures: [{ at: "2027-01-02T01:00:00Z", code: "object_reset", message: "" }],
+    }),
+    event(2, { name: "route_hints", outcome: "stopped" }),
+  ];
+  vi.mocked(apiRequest).mockResolvedValue({ data: { ...job, events, event_count: 2 } });
+  renderPage();
+
+  const section = await screen.findByRole("region", { name: "Gateway内の計算" });
+  expect(section).toHaveTextContent("外部AIへのリクエストには含みません");
+  const [correction, hints] = within(section).getAllByRole("listitem");
+  expect(correction).toHaveTextContent("駅・停留所の補正（候補検索・経路探索） 成功");
+  expect(correction).toHaveTextContent(
+    "処理時間 0.3秒・ほかに外部AIの回答待ち 2.1秒・調べた固有名詞 40・置き換え 5・入力 2.0 KB・Durable Object",
+  );
+  expect(correction).toHaveTextContent("1回目の失敗");
+  expect(correction).toHaveTextContent("2回目で完了しました");
+  expect(hints).toHaveTextContent("外部AIの回答がなく中断");
+  expect(
+    screen.getByRole("region", { name: "関連するAIリクエスト" }),
+  ).toHaveTextContent("外部AIへのリクエストの記録はありません");
+});
+
+it("has no section for computations where none are recorded", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({ data: job });
+  renderPage();
+  await screen.findByRole("region", { name: "関連するAIリクエスト" });
+  expect(screen.queryByRole("region", { name: "Gateway内の計算" })).toBeNull();
+});

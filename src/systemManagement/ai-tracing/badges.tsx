@@ -1,4 +1,10 @@
-import { adoptions, outcomes, stageStatuses, verdicts } from "./labels";
+import {
+  adoptions,
+  computationOutcomes,
+  outcomes,
+  stageStatuses,
+  verdicts,
+} from "./labels";
 
 type Tone = "success" | "danger" | "warning" | "active" | "plain";
 
@@ -27,6 +33,7 @@ const tones: Record<string, Tone> = {
   partly_saved: "warning",
   interrupted: "warning",
   cancelled: "warning",
+  stopped: "warning",
   preparing: "active",
   processing: "active",
   running: "active",
@@ -45,6 +52,7 @@ export const OutcomeBadge = labelled(outcomes);
 export const StageBadge = labelled(stageStatuses);
 export const VerdictBadge = labelled(verdicts);
 export const AdoptionBadge = labelled(adoptions);
+export const ComputationBadge = labelled(computationOutcomes);
 
 // HTTP ステータス。200 台でも応答を使えたとは限らないので、「成功」とは書かない。
 export function HttpStatus({ value }: { value?: number | null }) {
