@@ -9,3 +9,11 @@ export function useLeaveConfirmation(active: boolean) {
     return () => window.removeEventListener("beforeunload", confirmLeave);
   }, [active]);
 }
+
+/**
+ * 画面を離れると止まる処理があるか。利用者が画面を移す操作をしていないのに移す前に確かめる。
+ * 閉じるときの確認と同じ問い合わせを送り、処理ごとの判断を二重に持たない。ブラウザの確認は出ない。
+ */
+export function hasUnfinishedWork() {
+  return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+}

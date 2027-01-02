@@ -15,6 +15,15 @@ type FetchEventLike = {
 
 let handlers: Record<string, Handler>;
 let store: Map<string, Response>;
+let windows: {
+  url: string;
+  focus: () => Promise<void>;
+  postMessage: (message: unknown) => void;
+}[];
+let openWindow: ReturnType<typeof vi.fn<(path: string) => Promise<void>>>;
+let showNotification: ReturnType<
+  typeof vi.fn<(title: string, options: NotificationOptions) => Promise<void>>
+>;
 let network: ReturnType<typeof vi.fn<(path: string) => Promise<Response>>>;
 
 const pathOf = (input: string | { url: string }) =>
@@ -23,6 +32,9 @@ const pathOf = (input: string | { url: string }) =>
 beforeEach(() => {
   handlers = {};
   store = new Map();
+  windows = [];
+  openWindow = vi.fn(() => Promise.resolve());
+  showNotification = vi.fn(() => Promise.resolve());
   network = vi.fn((path) => Promise.resolve(reply(`body of ${path}`)));
   const cache = {
     match: (key: string) => Promise.resolve(store.get(pathOf(key))?.clone()),
@@ -42,6 +54,8 @@ beforeEach(() => {
   const scope = {
     location: { origin: ORIGIN },
     skipWaiting: vi.fn(),
+    registration: { showNotification },
+    clients: { matchAll: () => Promise.resolve(windows), openWindow },
     addEventListener: (name: string, handler: Handler) =>
       void (handlers[name] = handler),
   };
@@ -122,6 +136,69 @@ describe("Service Worker", () => {
     expect(store.has("/assets/chunk-0.js")).toBe(false);
     expect(store.has("/assets/chunk-69.js")).toBe(true);
     expect(store.size).toBe(61);
+  });
+});
+
+describe("完了の通知", () => {
+  const emit = async (name: string, event: object) => {
+    let work: Promise<unknown> | undefined;
+    const emitted = {
+      ...event,
+      waitUntil: (value: Promise<unknown>) => (work = value),
+    };
+    handlers[name](emitted as unknown as FetchEventLike);
+    await work;
+  };
+  const click = (path?: unknown) =>
+    emit("notificationclick", { notification: { close: vi.fn(), data: { path } } });
+
+  it("結果の種類だけを伝え、中身を読めなくても必ず通知を出す", async () => {
+    await emit("push", {
+      data: {
+        json: () => ({
+          outcome: "completed",
+          tag: "ai-1",
+          path: "/organizations/1/drive",
+        }),
+      },
+    });
+    expect(showNotification).toHaveBeenLastCalledWith(
+      "AI素材整理",
+      expect.objectContaining({ body: "完了しました。", tag: "ai-1" }),
+    );
+    await emit("push", { data: null });
+    expect(showNotification).toHaveBeenLastCalledWith(
+      "AI素材整理",
+      expect.objectContaining({ body: "処理が終わりました。" }),
+    );
+  });
+
+  it("開いている画面があればその中で移動し、無ければ新しく開く", async () => {
+    const path = "/organizations/1/ai-batch?submission=5";
+    const share = { url: `${ORIGIN}/share/abc`, focus: vi.fn(), postMessage: vi.fn() };
+    windows = [share];
+    await click(path);
+    expect(openWindow).toHaveBeenLastCalledWith(path);
+    expect(share.postMessage).not.toHaveBeenCalled();
+
+    const page = {
+      url: `${ORIGIN}/settings/user`,
+      focus: vi.fn(),
+      postMessage: vi.fn(),
+    };
+    windows = [share, page];
+    openWindow.mockClear();
+    await click(path);
+    expect(page.focus).toHaveBeenCalledOnce();
+    expect(page.postMessage).toHaveBeenCalledWith({ type: "open-result", path });
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  it("組織の画面以外の行き先は開かない", async () => {
+    for (const path of ["https://evil.example/", "//evil.example", undefined, 1]) {
+      await click(path);
+      expect(openWindow).toHaveBeenLastCalledWith("/");
+    }
   });
 });
 

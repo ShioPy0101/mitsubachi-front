@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   Navigate,
   RouterProvider,
@@ -18,7 +19,7 @@ import { useAuth } from "../auth/useAuth";
 import { DiscordCallbackPage } from "../auth/DiscordCallbackPage";
 import { DiscordLinkPage } from "../auth/DiscordLinkPage";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { ToastProvider } from "../components/ToastProvider";
+import { ToastProvider, useToast } from "../components/ToastProvider";
 import { selectedOrganizationIdFor } from "../drive/organizationSelection";
 import { organizationManagementRoute } from "../organizationManagement/routes";
 import { DrivePage } from "../drive/DrivePage";
@@ -31,6 +32,8 @@ import {
   OrganizationInvitationPage,
 } from "../organizationInvitations/OrganizationInvitationPage";
 import { PrivacyPolicyPage } from "../PrivacyPolicyPage";
+import { hasUnfinishedWork } from "../hooks/useLeaveConfirmation";
+import { onNotificationOpened } from "../pwa/pushNotifications";
 import { UserSettingsPage } from "../UserSettingsPage";
 import { ServiceStatusNotice } from "../serviceStatus/ServiceStatusNotice";
 import { systemManagementRoute } from "../systemManagement/routes";
@@ -111,6 +114,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider pinned={<ServiceStatusNotice />}>
+        <NotificationNavigation />
         <AuthProvider>
           <ErrorBoundary>
             <RouterProvider router={router} />
@@ -119,6 +123,27 @@ export function App() {
       </ToastProvider>
     </QueryClientProvider>
   );
+}
+
+function NotificationNavigation() {
+  const toast = useToast();
+  useEffect(
+    () =>
+      onNotificationOpened((path) => {
+        if (!hasUnfinishedWork()) {
+          void router.navigate(path);
+          return;
+        }
+        // 画面を移ると、進行中のアップロードやブラウザでの処理が止まる。
+        toast.show({
+          tone: "info",
+          message:
+            "アップロードなどが進行中のため、画面を移動しませんでした。終わってから結果を確認してください。",
+        });
+      }),
+    [toast],
+  );
+  return null;
 }
 
 function NavigateToDrive() {
