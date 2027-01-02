@@ -7,6 +7,7 @@ import { formatAudioTime, loadAudioWaveform } from "../aiMaterials/audioWaveform
 import type { AudioWaveform } from "../aiMaterials/waveformPeaks";
 import type { DriveItem } from "../api/schemas";
 import { Button } from "../components/Button";
+import { useSaveViewedTranscript } from "../offline/useOfflineTranscripts";
 import {
   driveKeys,
   fetchAudioSplitRelations,
@@ -50,6 +51,7 @@ export function AudioFilePreview({
   }) => ReactNode;
 }) {
   const location = useLocation();
+  useSaveViewedTranscript(organizationId, item.id);
   const player = useRef<HTMLAudioElement>(null);
   const source = usePlaybackSource(
     item.content_type,

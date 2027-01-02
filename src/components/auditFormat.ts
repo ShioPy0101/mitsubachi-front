@@ -11,6 +11,7 @@ const actionLabels: Record<string, string> = {
   "organization.signup_link_revoked": "セルフサービス招待リンクを無効化",
   "organization.settings_updated": "組織設定を更新",
   "organization.upload_policy_updated": "アップロードポリシーを更新",
+  "organization.offline_policy_updated": "オフライン保存ポリシーを更新",
   "organization.naming_examples_updated": "素材の命名の設定を更新",
   "organization.membership_created": "メンバーが参加",
   "organization.membership_updated": "所属設定を更新",

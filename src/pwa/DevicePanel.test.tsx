@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiRequest } from "../api/client";
+import { AuthContext, type AuthContextValue } from "../auth/AuthContext";
 import { DevicePanel } from "./DevicePanel";
 import { watchInstallPrompt } from "./install";
 import { pausePushNotifications, syncPushNotifications } from "./pushNotifications";
@@ -173,4 +174,34 @@ describe("完了の通知", () => {
     expect(old.unsubscribe).toHaveBeenCalledOnce();
     expect(subscription).not.toBe(old);
   });
+});
+
+it("保存を許可している組織があるときだけ、オフラインの設定を出す", async () => {
+  vi.stubGlobal("indexedDB", {});
+  const auth = {
+    status: "authenticated",
+    user: { id: 1, memberships: [{ status: "active", organization: { id: 1 } }] },
+  } as unknown as AuthContextValue;
+  const renderPanel = (allowed: boolean) => {
+    vi.mocked(apiRequest).mockResolvedValue({
+      data: { enabled: true, audio_organizing: null, offline_transcripts: allowed },
+    });
+    return renderElement(
+      <QueryClientProvider client={new QueryClient()}>
+        <AuthContext.Provider value={auth}>
+          <DevicePanel userId={1} />
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+  };
+  const forbidden = renderPanel(false);
+  await vi.waitFor(() => expect(apiRequest).toHaveBeenCalled());
+  expect(forbidden.container).toBeEmptyDOMElement();
+  forbidden.unmount();
+
+  renderPanel(true);
+  const toggle = await screen.findByRole("checkbox", { name: /オフラインで読める/ });
+  expect(toggle).not.toBeChecked();
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(toggle).toBeChecked());
 });

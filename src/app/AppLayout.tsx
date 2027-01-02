@@ -26,12 +26,20 @@ import { authKeys, logout } from "../auth/api";
 import { canManageOrganization, canUseSystemAdmin } from "../auth/permissions";
 import { useAuth } from "../auth/useAuth";
 import { BrandMark } from "../components/BrandMark";
+import { Button } from "../components/Button";
 import { IconButton } from "../components/IconButton";
+import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastProvider";
 import {
   rememberOrganization,
   selectedOrganizationIdFor,
 } from "../drive/organizationSelection";
+import { discardOfflineTranscripts } from "../offline/offlineTranscripts";
+import {
+  OfflineTranscripts,
+  useReadableTranscripts,
+} from "../offline/OfflineTranscripts";
+import { useOfflineSync, useOnline } from "../offline/useOfflineTranscripts";
 import { useSelectedOrganization } from "../organization/useSelectedOrganization";
 import { organizationManagementPath } from "../organizationManagement/paths";
 import {
@@ -82,6 +90,7 @@ export function AppLayout() {
     mutationFn: async () => {
       // ログアウトした端末に、前の利用者への通知を届けない。同じ利用者がログインすると戻す。
       await pausePushNotifications();
+      await discardOfflineTranscripts();
       return logout();
     },
     onSettled: async () => {
@@ -99,6 +108,8 @@ export function AppLayout() {
   useEffect(() => {
     if (userId !== undefined) void syncPushNotifications(userId);
   }, [userId]);
+
+  useOfflineSync(auth.user);
 
   useEffect(() => {
     applyColorMode(colorMode);
@@ -194,6 +205,7 @@ export function AppLayout() {
       <div className="app-body">
         <Sidebar />
         <main className="app-main">
+          <OfflineNotice />
           {isSwitchingOrganization ? (
             <div className="content-loading" role="status">
               組織を切り替えています
@@ -240,6 +252,27 @@ export function AppLayout() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** 使っている途中で通信が切れたとき。再読み込みで入力中の内容を失わずに、保存済みの内容を読めるようにする。 */
+function OfflineNotice() {
+  const offline = !useOnline();
+  const [open, setOpen] = useState(false);
+  const saved = useReadableTranscripts(offline);
+  if (!offline || !saved?.length) return null;
+  return (
+    <>
+      <div className="offline-notice" role="status">
+        <span>インターネットに接続されていません。</span>
+        <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
+          保存済みの文字起こしを読む
+        </Button>
+      </div>
+      <Modal open={open} title="オフライン" onClose={() => setOpen(false)}>
+        {open && <OfflineTranscripts />}
+      </Modal>
+    </>
   );
 }
 

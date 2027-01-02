@@ -1,8 +1,13 @@
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useQueries,
+  useQuery,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useContext } from "react";
 import { z } from "zod";
 import { apiRequest } from "../api/client";
-import { AuthContext } from "../auth/AuthContext";
+import { AuthContext, type AuthContextValue } from "../auth/AuthContext";
 import { limitsSchema } from "./audioLimits";
 
 const schema = z.object({
@@ -29,6 +34,8 @@ const schema = z.object({
     naming_examples: z.array(z.string()).nullish(),
     // 組織の設定を変更できるか。
     can_manage: z.boolean().optional(),
+    // 文字起こしを端末に保存してよいか。更新前の API は返さない。
+    offline_transcripts: z.boolean().optional(),
   }),
 });
 
@@ -95,9 +102,11 @@ export async function saveNamingExamples(organizationId: number, examples: strin
   return reply.data.naming_examples ?? [];
 }
 
-export function useAudioPreferences(organizationId: number | null) {
-  const auth = useContext(AuthContext);
-  return useQuery({
+function audioPreferencesOptions(
+  organizationId: number | null,
+  auth: AuthContextValue | null,
+) {
+  return queryOptions({
     queryKey: [audioPreferencesKey, auth?.user?.id, organizationId],
     enabled: organizationId !== null && auth?.status === "authenticated",
     retry: false,
@@ -109,4 +118,18 @@ export function useAudioPreferences(organizationId: number | null) {
         }),
       ).data,
   });
+}
+
+export function useAudioPreferences(organizationId: number | null) {
+  return useQuery(audioPreferencesOptions(organizationId, useContext(AuthContext)));
+}
+
+/** 所属する組織のどれかが、文字起こしの端末への保存を許しているか。 */
+export function useOfflineTranscriptsAllowed() {
+  const auth = useContext(AuthContext);
+  return useQueries({
+    queries: (auth?.user?.memberships ?? [])
+      .filter(({ status }) => status === "active")
+      .map(({ organization }) => audioPreferencesOptions(organization.id, auth)),
+  }).some(({ data }) => data?.offline_transcripts === true);
 }
