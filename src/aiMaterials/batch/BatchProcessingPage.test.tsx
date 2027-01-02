@@ -644,6 +644,32 @@ it("blocks the start on a failed upload until it is retried", async () => {
   expect(starts()).toHaveLength(0);
 });
 
+it("再試行では同じアップロードIDを、別の音声には別のIDを送る", async () => {
+  vi.mocked(uploadFile)
+    .mockRejectedValueOnce(new Error("アップロードに失敗しました。"))
+    .mockResolvedValueOnce(audio(51, "二"))
+    .mockResolvedValueOnce(audio(50, "一"));
+  renderPage();
+  fireEvent.change(await screen.findByLabelText("一括処理する音声ファイル"), {
+    target: { files: [new File(["a"], "一.mp3"), new File(["b"], "二.mp3")] },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "再試行" }));
+  await waitFor(async () => expect(await startButton()).toBeEnabled());
+  const sent = vi
+    .mocked(uploadFile)
+    .mock.calls.map(([input]) => [input.name, input.clientUploadId]);
+  const [[, first], [, second]] = sent;
+  expect(sent).toEqual([
+    ["一", first],
+    ["二", second],
+    ["一", first],
+  ]);
+  expect(second).not.toBe(first);
+  // サーバーは、この形でないIDを無視する。
+  for (const id of [first, second])
+    expect(id).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+});
+
 const dropZone = () => screen.findByRole("group", { name: "音声の追加" });
 const dragged = (files: File[]) => ({ dataTransfer: { types: ["Files"], files } });
 
