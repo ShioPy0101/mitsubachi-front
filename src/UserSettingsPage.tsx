@@ -232,7 +232,7 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
         </section>
 
         <DiscordAccountPanel user={user} />
-        <DevicePanel />
+        <DevicePanel userId={user.id} />
       </div>
     </section>
   );
