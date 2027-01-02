@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { driveItemSchema, type DriveItem } from "../../api/schemas";
 import { useToast } from "../../components/ToastProvider";
-import { driveKeys, uploadFile } from "../../drive/api";
+import { driveKeys } from "../../drive/api";
 import {
   encodeUploadMp3,
   isMp3EncodingTarget,
@@ -18,6 +18,7 @@ import {
   UPLOAD_PARALLEL_LIMIT,
   runWithConcurrency,
 } from "../../drive/runWithConcurrency";
+import { uploadWithAutoRename } from "../../drive/uploadWithAutoRename";
 import { isSupportedAudioFile } from "../audioJobs";
 import { formatAudioBytes } from "../audioLimits";
 
@@ -146,13 +147,11 @@ export function useBatchSources(
                 `音声は1ファイル${formatAudioBytes(limits.maxBytes)}までです。`,
               );
             abort.signal.throwIfAborted();
-            const item = await uploadFile({
+            const item = await uploadWithAutoRename({
               organizationId: org,
               file,
               name: file.name.replace(/\.[^.]+$/, ""),
               parentId,
-              // 同名のファイルを上書きせず、番号を付けて保存する。
-              nameConflictAction: "auto_rename",
               organizeAfterUpload: true,
               clientUploadId,
               signal: abort.signal,

@@ -91,6 +91,21 @@ const submission = (id: string, extra = {}) => ({
   ...extra,
 });
 
+// takenNames は、ドライブに既にある端末の音声の名前。
+let takenNames: string[];
+const nameCheck = (url: string) => {
+  const name = new URLSearchParams(url.split("?")[1]).get("name")!;
+  const taken = takenNames.includes(name);
+  return {
+    available: !taken,
+    name,
+    filename: `${name}.mp3`,
+    parent_id: null,
+    extension: "mp3",
+    conflict: taken ? { suggested_name: `${name}（1）` } : null,
+  };
+};
+
 let modes: { drive: boolean; batch: boolean };
 let contentPlacement: boolean | undefined;
 let naming: { naming_examples?: string[]; can_manage?: boolean };
@@ -116,6 +131,7 @@ const starts = () =>
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  takenNames = [];
   modes = { drive: false, batch: true };
   contentPlacement = true;
   naming = {};
@@ -175,6 +191,7 @@ beforeEach(() => {
         return { data: driveJobs, meta: { next_before: null } };
       if (url.includes("/ai_audio_jobs")) return { data: jobs };
       if (url === `${org}/drive_items?parent_id=7`) return [];
+      if (url.startsWith(`${org}/drive_items/check_name`)) return nameCheck(url);
       if (url.startsWith(`${org}/drive_items`))
         return [
           { id: 7, name: "整理先", item_type: "directory" },
@@ -668,6 +685,20 @@ it("再試行では同じアップロードIDを、別の音声には別のIDを
   // サーバーは、この形でないIDを無視する。
   for (const id of [first, second])
     expect(id).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+});
+
+it("同名の音声があれば番号を付けて保存し、その名前で処理できる", async () => {
+  takenNames = ["朝"];
+  vi.mocked(uploadFile).mockResolvedValue(audio(50, "朝（1）"));
+  renderPage();
+  fireEvent.change(await screen.findByLabelText("一括処理する音声ファイル"), {
+    target: { files: [new File(["a"], "朝.mp3")] },
+  });
+  expect(await screen.findByText("朝（1）.mp3")).toBeVisible();
+  expect(uploadFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: "朝（1）" }),
+  );
+  expect(await startButton()).toBeEnabled();
 });
 
 const dropZone = () => screen.findByRole("group", { name: "音声の追加" });
