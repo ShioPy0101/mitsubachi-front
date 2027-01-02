@@ -1764,6 +1764,11 @@ tr.dragging-row .drive-item-info-action {
   color: var(--color-text-secondary);
 }
 
+.shared-files-settings {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
 /* 3つの操作が狭い画面で1行に収まらなければ折り返す。 */
 .shared-files ~ .modal-actions {
   flex-wrap: wrap;

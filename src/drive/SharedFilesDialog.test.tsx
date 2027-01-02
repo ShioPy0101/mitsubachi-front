@@ -25,7 +25,9 @@ function share(files: unknown[]) {
   );
 }
 
-const renderDialog = (organizing?: { hint: string; maxSources: number }) =>
+const renderDialog = (
+  organizing?: React.ComponentProps<typeof SharedFilesDialog>["organizing"],
+) =>
   render(
     <SharedFilesDialog
       destination="制作部 / ドライブ"
@@ -81,4 +83,44 @@ it("AIを使えない組織ではアップロードだけを、受け取りに�
   share([]);
   expect(screen.getByText(/受け取れませんでした/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "アップロード" })).toBeNull();
+});
+
+it("次の画面で確かめられない組織では、設定を確かめるまでAIの処理を始めない", async () => {
+  renderDialog({
+    hint: "次に設定を確かめます。",
+    maxSources: 3,
+    confirm: { settings: <p>素材ごとに分割する</p> },
+  });
+  share([mp3]);
+  expect(screen.queryByText("素材ごとに分割する")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "AIで素材整理" }));
+  expect(screen.getByText("素材ごとに分割する")).toBeVisible();
+  expect(screen.getByText("保存先：制作部 / ドライブ")).toBeVisible();
+  expect(screen.getByText("素材ごとに分割する").parentElement).toHaveFocus();
+  expect(onOrganize).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "戻る" }));
+  expect(screen.getByText("録音.mp3")).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "AIで素材整理" }));
+  await userEvent.click(screen.getByRole("button", { name: "アップロードして開始" }));
+  expect(onOrganize).toHaveBeenCalledExactlyOnceWith([mp3]);
+  expect(onUpload).not.toHaveBeenCalled();
+});
+
+it("何も処理しない設定では始められず、確認中に別の共有を受けたら選び直す", async () => {
+  renderDialog({
+    hint: "次に設定を確かめます。",
+    maxSources: 3,
+    confirm: { settings: <p>設定</p>, blocked: "処理内容を選んでください。" },
+  });
+  share([mp3]);
+  await userEvent.click(screen.getByRole("button", { name: "AIで素材整理" }));
+  const start = screen.getByRole("button", { name: "アップロードして開始" });
+  expect(start).toBeDisabled();
+  expect(start).toHaveAccessibleDescription("処理内容を選んでください。");
+
+  share([m4a]);
+  expect(screen.queryByRole("button", { name: "アップロードして開始" })).toBeNull();
+  expect(screen.getByText("ボイスメモ.m4a")).toBeVisible();
 });

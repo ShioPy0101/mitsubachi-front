@@ -257,6 +257,10 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         : undefined,
     [audioOptions, capability, savedAudioSettings],
   );
+  const changeAudioSettings = (settings: AudioRunSettings) => {
+    if (audioOptions)
+      saveAudioSettings(normalizeAudioRunSettings(audioOptions, capability, settings));
+  };
   const organizing = useAudioOrganizing(
     organizationId,
     auth?.user?.id,
@@ -1967,11 +1971,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   <AudioRunSettingsPanel
                     options={audioOptions}
                     settings={audioSettings}
-                    onChange={(settings) =>
-                      saveAudioSettings(
-                        normalizeAudioRunSettings(audioOptions, capability, settings),
-                      )
-                    }
+                    onChange={changeAudioSettings}
                   />
                 </Dropdown>
               )}
@@ -2174,10 +2174,22 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                   maxSources:
                     audioPreferences?.batch_max_sources ?? audioLimits.max_sources,
                 }
-              : canOrganize && audioSettings && !audioRunDoesNothing(audioSettings)
+              : canOrganize && audioOptions && audioSettings
                 ? {
-                    hint: "「AIで素材整理」を選ぶと、アップロードの後に処理を開始します。",
+                    hint: "「AIで素材整理」では、次に設定を確かめてから開始します。",
                     maxSources: audioLimits.max_sources,
+                    confirm: {
+                      settings: (
+                        <AudioRunSettingsPanel
+                          options={audioOptions}
+                          settings={audioSettings}
+                          onChange={changeAudioSettings}
+                        />
+                      ),
+                      blocked: audioRunDoesNothing(audioSettings)
+                        ? "処理内容で、素材の分割か内容の解析を選んでください。"
+                        : undefined,
+                    },
                   }
                 : undefined
           }
