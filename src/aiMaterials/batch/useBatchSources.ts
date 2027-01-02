@@ -30,6 +30,9 @@ export type BatchSource = {
   upload?: {
     file: File;
     parentId: number | null;
+    // 再試行でも同じ値を送る。保存の直後に応答を失っても、サーバーが保存済みのファイルを返せる。
+    // サーバーは UUID 以外を無視するので、接頭辞を付けない。
+    clientUploadId: string;
     status: "waiting" | "uploading" | "failed";
     percent: number;
     message?: string;
@@ -57,6 +60,13 @@ function readSources(org: number, actor?: number) {
     return [];
   }
 }
+
+type UploadTarget = {
+  key: string;
+  file: File;
+  parentId: number | null;
+  clientUploadId: string;
+};
 
 export function useBatchSources(
   org: number,
@@ -110,13 +120,13 @@ export function useBatchSources(
   );
 
   const runUploads = useCallback(
-    async (targets: { key: string; file: File; parentId: number | null }[]) => {
+    async (targets: UploadTarget[]) => {
       for (const { key } of targets) uploads.current.set(key, new AbortController());
       let stored = false;
       await runWithConcurrency(
         targets,
         UPLOAD_PARALLEL_LIMIT,
-        async ({ key, file, parentId }) => {
+        async ({ key, file, parentId, clientUploadId }) => {
           const abort = uploads.current.get(key);
           // 順番を待つ間に一覧から外された。
           if (!abort || abort.signal.aborted) return;
@@ -144,6 +154,7 @@ export function useBatchSources(
               // 同名のファイルを上書きせず、番号を付けて保存する。
               nameConflictAction: "auto_rename",
               organizeAfterUpload: true,
+              clientUploadId,
               signal: abort.signal,
               onProgress: ({ percent }) => update(key, { percent: percent ?? 0 }),
             });
@@ -196,10 +207,16 @@ export function useBatchSources(
       key: `upload-${crypto.randomUUID()}`,
       name: file.name,
       size: file.size,
-      upload: { file, parentId, status: "waiting" as const, percent: 0 },
+      upload: {
+        file,
+        parentId,
+        clientUploadId: crypto.randomUUID(),
+        status: "waiting" as const,
+        percent: 0,
+      },
     }));
     setSources((current) => [...current, ...added]);
-    void runUploads(added.map(({ key }, i) => ({ key, file: usable[i], parentId })));
+    void runUploads(added.map(({ key, upload }) => ({ key, ...upload })));
   };
 
   // keepOverLimit は、選び直す画面が残っていない呼び出し元のためのもの。上限を超えても捨てずに一覧に入れ、
@@ -221,8 +238,7 @@ export function useBatchSources(
 
   const retry = (key: string) => {
     const upload = sources.find((source) => source.key === key)?.upload;
-    if (upload)
-      void runUploads([{ key, file: upload.file, parentId: upload.parentId }]);
+    if (upload) void runUploads([{ key, ...upload }]);
   };
 
   // 始めた音声・移した音声だけを反映する。通信の間に足された音声は触らない。
