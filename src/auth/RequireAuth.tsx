@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link, Navigate, Outlet } from "react-router-dom";
 
 import { API_BASE_URL } from "../api/client";
@@ -8,17 +9,34 @@ import { useAuth } from "./useAuth";
 
 export function RequireAuth({ system = false }: { system?: boolean }) {
   const auth = useAuth();
+  const { retryAuthCheck } = auth;
+  const unreachable = auth.status === "error" && auth.error?.kind === "network";
+
+  // 通信できない状態で開くと、TanStack Query は復帰に気づかず取り直さない。
+  useEffect(() => {
+    if (!unreachable) return;
+    window.addEventListener("online", retryAuthCheck);
+    return () => window.removeEventListener("online", retryAuthCheck);
+  }, [unreachable, retryAuthCheck]);
 
   if (auth.status === "checking") {
     return <LoadingIndicator label="認証状態を確認しています" />;
   }
 
   if (auth.status === "error") {
+    // 通信できない端末に「API接続」と伝えても、何を直せばよいか分からない。
+    const offline = unreachable && !navigator.onLine;
     return (
       <main className="state-page" aria-live="polite">
         <ErrorState
-          title="API接続を確認できません"
-          message={auth.error?.message ?? "認証状態の確認に失敗しました。"}
+          title={
+            offline ? "インターネットに接続されていません" : "API接続を確認できません"
+          }
+          message={
+            offline
+              ? "接続を確認して、もう一度お試しください。"
+              : (auth.error?.message ?? "認証状態の確認に失敗しました。")
+          }
           onRetry={auth.retryAuthCheck}
         />
         {import.meta.env.DEV ? (

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -19,6 +19,23 @@ describe("RequireAuth", () => {
     expect(vi.mocked(fetch).mock.calls[0][1]).toMatchObject({
       credentials: "include",
     });
+  });
+
+  it("通信できないと接続の確認を案内し、つながったら自動で続きを表示する", async () => {
+    const fetchMock = vi.fn(() => Promise.reject(new TypeError("offline")));
+    vi.stubGlobal("fetch", fetchMock);
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    renderProtectedRoute();
+    expect(
+      await screen.findByRole("heading", {
+        name: "インターネットに接続されていません",
+      }),
+    ).toBeInTheDocument();
+
+    onLine.mockReturnValue(true);
+    mockMe(jsonResponse({ data: currentUser() }));
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(await screen.findByText("Protected content")).toBeInTheDocument();
   });
 
   it("shows a session expired state when /api/v1/me returns 401", async () => {
