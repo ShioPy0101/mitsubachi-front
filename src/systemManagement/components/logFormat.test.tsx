@@ -21,6 +21,9 @@ describe("log format helpers", () => {
     );
     expect(formatAuditAction("organization.update")).toBe("Organization設定を変更");
     expect(formatAuditAction("audit_log.index")).toBe("操作履歴を閲覧");
+    expect(formatAuditAction("tag.updated")).toBe("タグ名を変更");
+    expect(formatAuditAction("tag.deleted")).toBe("タグを削除");
+    expect(formatAuditAction("drive_item.tags_updated")).toBe("ファイルのタグを変更");
     expect(formatAuditAction("custom.unknown")).toBe("custom.unknown");
   });
 
