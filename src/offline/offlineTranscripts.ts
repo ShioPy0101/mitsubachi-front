@@ -96,7 +96,7 @@ export async function readableTranscripts() {
     .filter((organization) => organization.entries.length > 0);
 }
 
-// 端末の時計を戻して期限を延ばせないよう、未来の時刻も期限切れとして扱う。
+// 確認した時刻より前に時計を戻した端末では、経過した日数が分からないので、期限切れとして扱う。
 function isFresh(checkedAt: number) {
   const elapsed = Date.now() - checkedAt;
   return elapsed >= -60_000 && elapsed <= OFFLINE_DAYS * 86_400_000;

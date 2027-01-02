@@ -73,7 +73,7 @@ export function DevicePanel({ userId }: { userId: number }) {
       {offline ? (
         <DeviceSwitch
           label="閲覧した文字起こしを保存し、オフラインで読めるようにする"
-          hint="対象は、保存を許可している組織の音声です。端末の空き容量に合わせて、閲覧したのが古いものから消します。無効にするか、ログアウトすると、すべて消えます。"
+          hint="対象は、保存を許可している組織の音声です。端末の空き容量に合わせて、閲覧したのが古いものから消します。無効にするか、ログアウトすると、すべて消えます。暗号化はしないので、画面ロックを設定した端末で使ってください。"
           isEnabled={() => offlineTranscriptsEnabled(userId)}
           onChange={async (enabled) => {
             if (enabled) enableOfflineTranscripts(userId);

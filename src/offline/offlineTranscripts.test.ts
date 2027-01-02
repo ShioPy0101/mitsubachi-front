@@ -130,7 +130,7 @@ it("通信できない間は残し、最後の確認から14日で見せなく�
   expect(await savedIds()).toEqual([]);
 });
 
-it("権限を確かめると期限が延び、端末の時計を戻しても延びない", async () => {
+it("権限を確かめると期限が延び、確認より前に時計を戻した端末では見せない", async () => {
   await save(1);
   vi.setSystemTime(Date.now() + 10 * DAY);
   await syncTranscripts(user(1));
