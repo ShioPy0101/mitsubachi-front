@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { errorMessage } from "../../api/errors";
 import { useAuth } from "../../auth/useAuth";
@@ -80,7 +81,25 @@ export function SubmissionHistory({
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<{ id: number; name: string } | null>(null);
   const titleId = useId();
-  const submissions = query.data?.pages.flatMap(({ data }) => data) ?? [];
+  const loaded = query.data?.pages.flatMap(({ data }) => data) ?? [];
+  // 完了の通知から開いた処理。古くて一覧にまだ無ければ、その1件だけを読んで先頭に出す。
+  const requested = useSearchParams()[0].get("submission");
+  const listed = loaded.some((submission) => submissionRef(submission) === requested);
+  const { user } = useAuth();
+  const linked = useQuery({
+    queryKey: audioSubmissionKeys.detail(organizationId, user?.id, requested ?? ""),
+    queryFn: ({ signal }) =>
+      fetchAudioSubmission(organizationId, requested ?? "", signal),
+    enabled: requested !== null && query.isSuccess && !listed,
+  });
+  const submissions = linked.data && !listed ? [linked.data, ...loaded] : loaded;
+  const found = submissions.some(
+    (submission) => submissionRef(submission) === requested,
+  );
+  const requestedRow = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (found) requestedRow.current?.scrollIntoView({ block: "start" });
+  }, [found, requested]);
   return (
     <>
       <section className="batch-history" aria-labelledby={titleId}>
@@ -98,9 +117,9 @@ export function SubmissionHistory({
           <ul>
             {submissions.map((submission, index) => {
               const ref = submissionRef(submission);
-              const open = toggled[ref] ?? index === 0;
+              const open = toggled[ref] ?? (found ? ref === requested : index === 0);
               return (
-                <li key={ref}>
+                <li key={ref} ref={ref === requested ? requestedRow : undefined}>
                   <Disclosure
                     open={open}
                     onToggle={() =>

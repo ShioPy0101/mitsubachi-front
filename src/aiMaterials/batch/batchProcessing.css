@@ -110,6 +110,11 @@
   list-style: none;
 }
 
+/* 通知から開いた処理の見出しを、固定したヘッダーの下に隠さない。 */
+.batch-history li {
+  scroll-margin-top: calc(60px + var(--space-3));
+}
+
 /* 長いファイル名で列が広がり、狭い画面で横にはみ出すのを防ぐ。 */
 .batch-page,
 .batch-history ul {

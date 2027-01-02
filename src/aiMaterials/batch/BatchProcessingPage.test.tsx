@@ -190,7 +190,7 @@ function LocationProbe() {
   return <p>移動先 {useLocation().pathname}</p>;
 }
 
-function renderPage(user: object = {}) {
+function renderPage(user: object = {}, search = "") {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -204,7 +204,7 @@ function renderPage(user: object = {}) {
             } as unknown as AuthContextValue
           }
         >
-          <MemoryRouter initialEntries={["/organizations/13/ai-batch"]}>
+          <MemoryRouter initialEntries={[`/organizations/13/ai-batch${search}`]}>
             <Routes>
               <Route
                 path="/organizations/:organizationId/ai-batch"
@@ -600,6 +600,27 @@ it("opens batches independently, and a single recording's materials with its bat
   expect(
     screen.getByRole("button", { name: /完了.*素材 1 件/, expanded: true }),
   ).not.toBe(second);
+});
+
+it("完了の通知から開くと、一覧にまだ無い古い処理でも、その結果を開いて見せる", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  history = [submission("new", { id: 9, state: "completed", material_count: 0 })];
+  const old = submission("old", { id: 5, state: "failed", material_count: 3 });
+  const respond = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation((url, init) =>
+    url === `${submissionsPath}/5`
+      ? Promise.resolve({ data: { ...old, jobs: [] } })
+      : respond(url, init),
+  );
+  renderPage({}, "?submission=5");
+  const linked = await screen.findByRole("button", { name: /失敗.*素材 3 件/ });
+  expect(linked).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: /完了.*素材 0 件/ })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(scroll).toHaveBeenCalledOnce();
 });
 
 it("restores running work and the unsent selection after a reload", async () => {

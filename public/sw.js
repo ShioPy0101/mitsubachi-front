@@ -32,6 +32,55 @@ self.addEventListener("fetch", (event) => {
   // それ以外は素通しする。更新の確認（recovery.ts の hasNewVersion）に古い画面を返さないため。
 });
 
+// 素材・組織・利用者の名前はロック画面にも出てしまうので、サーバーからも届かない。
+const AI_OUTCOMES = {
+  completed: "完了しました。",
+  completed_with_errors: "一部の音声を処理できませんでした。",
+  failed: "処理に失敗しました。",
+};
+
+self.addEventListener("push", (event) => {
+  const message = readMessage(event.data);
+  event.waitUntil(
+    self.registration.showNotification("AI素材整理", {
+      body: AI_OUTCOMES[message.outcome] ?? "処理が終わりました。",
+      icon: "/icons/app-192.png",
+      // やり直した処理の知らせは、前の知らせを置き換えて、もう一度鳴らす。
+      ...(message.tag ? { tag: message.tag, renotify: true } : {}),
+      data: { path: message.path },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(openResult(event.notification.data?.path));
+});
+
+// 中身を読めなくても、必ず通知を出す。出さないと、ブラウザが通知の登録を取り消すことがある。
+function readMessage(data) {
+  try {
+    return data?.json() ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** 開いている画面があれば、再読み込みせずにその中で移動する。進行中の処理があれば、画面の側が移動を見送る。 */
+async function openResult(path) {
+  const target =
+    typeof path === "string" && path.startsWith("/organizations/") ? path : "/";
+  const pages = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  // 外部共有の画面は、ログインしていない相手に見せていることがあるので使わない。
+  const page = pages.find(({ url }) => !new URL(url).pathname.startsWith("/share/"));
+  if (!page) return self.clients.openWindow(target);
+  page.postMessage({ type: "open-result", path: target });
+  await page.focus();
+}
+
 /** 常にサーバーを優先する。停止中の 503 の案内も、サーバーの応答のまま見せる。 */
 async function openPage(event) {
   try {

@@ -34,6 +34,10 @@ import {
 } from "../drive/organizationSelection";
 import { useSelectedOrganization } from "../organization/useSelectedOrganization";
 import { organizationManagementPath } from "../organizationManagement/paths";
+import {
+  pausePushNotifications,
+  syncPushNotifications,
+} from "../pwa/pushNotifications";
 import { SidebarStorageUsage } from "../storage/SidebarStorageUsage";
 import {
   applyColorMode,
@@ -75,7 +79,11 @@ export function AppLayout() {
     selectedMembership?.organization.id ??
     (outsideOrganization?.name === undefined ? undefined : outsideOrganization.id);
   const logoutMutation = useMutation({
-    mutationFn: logout,
+    mutationFn: async () => {
+      // ログアウトした端末に、前の利用者への通知を届けない。同じ利用者がログインすると戻す。
+      await pausePushNotifications();
+      return logout();
+    },
     onSettled: async () => {
       clearCsrfToken();
       queryClient.removeQueries({ queryKey: authKeys.me });
@@ -86,6 +94,11 @@ export function AppLayout() {
       toast.show({ tone: "danger", message: "ログアウトに失敗しました。" });
     },
   });
+
+  const userId = auth.user?.id;
+  useEffect(() => {
+    if (userId !== undefined) void syncPushNotifications(userId);
+  }, [userId]);
 
   useEffect(() => {
     applyColorMode(colorMode);
