@@ -77,6 +77,7 @@ import { IconButton } from "../components/IconButton";
 import { MediaThumbnail } from "../components/MediaThumbnail";
 import { Modal } from "../components/Modal";
 import { useToast } from "../components/ToastProvider";
+import { useLeaveConfirmation } from "../hooks/useLeaveConfirmation";
 import { appErrorMessage, normalizeAppError, type AppError } from "../errors/appError";
 import {
   canStartOrganizing,
@@ -367,6 +368,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
   const [uploadPanelPreference, setUploadPanelPreference] =
     useState<UploadPanelPreference>("auto");
   const [isUploading, setIsUploading] = useState(false);
+  useLeaveConfirmation(isUploading);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [nameConflictSnapshots, setNameConflictSnapshots] = useState<
     NameConflictState[]

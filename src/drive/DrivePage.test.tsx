@@ -2832,9 +2832,10 @@ describe("DrivePage drag and drop upload", () => {
     });
     const panel = await screen.findByRole("region", { name: "AI素材整理の進捗" });
     expect(await within(panel).findByText("先の音声")).toBeVisible();
-    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(
-      true,
-    );
+    const confirmsLeaving = () =>
+      !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    // 2件目を送っている間に閉じると、アップロードが失われる。
+    expect(confirmsLeaving()).toBe(true);
     // 工程の内訳は各行の詳細で確認する（一覧は1行に収める）。
     fireEvent.click(
       within(panel).getByRole("button", { name: "先の音声の詳細を表示" }),
@@ -2858,6 +2859,8 @@ describe("DrivePage drag and drop upload", () => {
       ),
     );
     expect(within(panel).getByText("1 / 2 件完了")).toBeVisible();
+    // サーバーでの処理だけが残っていれば、閉じても続く。
+    await waitFor(() => expect(confirmsLeaving()).toBe(false));
     fireEvent.click(within(panel).getByRole("button", { name: "閉じる" }));
     expect(within(panel).getByText("0 / 1 件完了")).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "詳細を表示" }));
