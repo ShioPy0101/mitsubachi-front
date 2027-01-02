@@ -19,3 +19,17 @@ export function readBatchHandoff(state: unknown, organizationId: number) {
   const handoff = handoffSchema.safeParse(state).data?.batchHandoff;
   return handoff?.organizationId === organizationId ? handoff.items : undefined;
 }
+
+// 端末のファイルは、履歴の state には載せられない（大きなファイルの写しを作る）ので、この画面の中だけで渡す。
+let deviceFiles: { organizationId: number; files: File[] } | null = null;
+
+export function handOffDeviceFiles(organizationId: number, files: File[]) {
+  deviceFiles = { organizationId, files };
+}
+
+/** 一度だけ受け取れる。 */
+export function takeDeviceFiles(organizationId: number) {
+  const handoff = deviceFiles;
+  deviceFiles = null;
+  return handoff?.organizationId === organizationId ? handoff.files : [];
+}

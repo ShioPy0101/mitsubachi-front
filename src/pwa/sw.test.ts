@@ -8,7 +8,12 @@ const html = (version: string) =>
 
 type Handler = (event: FetchEventLike) => void;
 type FetchEventLike = {
-  request: { url: string; method: string; mode: string };
+  request: {
+    url: string;
+    method: string;
+    mode: string;
+    formData?: () => Promise<unknown>;
+  };
   respondWith?: (response: Promise<Response>) => void;
   waitUntil: (work: Promise<unknown>) => void;
 };
@@ -51,12 +56,19 @@ beforeEach(() => {
     "self",
     "caches",
     "fetch",
+    "Response",
     readFileSync("public/sw.js", "utf8"),
   ) as (...args: unknown[]) => void;
   run(
     scope,
     { match: cache.match, open: () => Promise.resolve(cache) },
     (input: string | { url: string }) => network(pathOf(input)),
+    // Node の Response.redirect は、ブラウザと違って相対 URL を受け付けない。
+    class extends Response {
+      static redirect(path: string, status: number) {
+        return new Response(null, { status, headers: { Location: path } });
+      }
+    },
   );
 });
 
@@ -125,10 +137,50 @@ describe("Service Worker", () => {
   });
 });
 
+describe("ほかのアプリからの共有", () => {
+  const share = (files: unknown[]) =>
+    send("/share-target", {
+      method: "POST",
+      formData: () => Promise.resolve({ getAll: () => files }),
+    });
+  const take = () => {
+    const postMessage = vi.fn<(message: { sharedFiles: File[] }) => void>();
+    handlers.message({
+      data: { type: "take-shared-files" },
+      source: { postMessage },
+    } as unknown as FetchEventLike);
+    return postMessage.mock.calls[0][0].sharedFiles;
+  };
+
+  it("ファイルをサーバーに送らず、次に開く画面へ一度だけ渡す", async () => {
+    const file = new File(["a"], "録音.m4a");
+    const response = await share([file, "文字列"]);
+    expect([response?.status, response?.headers.get("Location")]).toEqual([
+      303,
+      "/?shared-files",
+    ]);
+    expect(take()).toEqual([file]);
+    expect(take()).toEqual([]);
+    expect(network).not.toHaveBeenCalled();
+    expect(store.size).toBe(0);
+  });
+
+  it("manifest の共有先は、Service Worker が受け取る先と同じ", () => {
+    const manifest = JSON.parse(readFileSync("public/manifest.json", "utf8")) as {
+      share_target: { action: string; params: { files: { name: string }[] } };
+    };
+    expect(manifest.share_target.action).toBe("/share-target");
+    expect(manifest.share_target.params.files[0].name).toBe("files");
+  });
+});
+
 const open = (path: string) => send(path, { mode: "navigate" });
 const load = (path: string) => send(path, {});
 
-async function send(path: string, options: { method?: string; mode?: string }) {
+async function send(
+  path: string,
+  options: { method?: string; mode?: string; formData?: () => Promise<unknown> },
+) {
   let response: Promise<Response> | undefined;
   const work: Promise<unknown>[] = [];
   handlers.fetch({
@@ -136,6 +188,7 @@ async function send(path: string, options: { method?: string; mode?: string }) {
       url: new URL(path, ORIGIN).href,
       method: options.method ?? "GET",
       mode: options.mode ?? "cors",
+      ...(options.formData ? { formData: options.formData } : {}),
     },
     respondWith: (value) => void (response = value),
     waitUntil: (value) => void work.push(value),

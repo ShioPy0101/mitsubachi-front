@@ -1738,6 +1738,37 @@ tr.dragging-row .drive-item-info-action {
   margin-top: var(--space-3);
 }
 
+.shared-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.shared-files li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.shared-files span {
+  overflow-wrap: anywhere;
+}
+
+.shared-files small {
+  flex: 0 0 auto;
+  color: var(--color-text-secondary);
+}
+
+/* 3つの操作が狭い画面で1行に収まらなければ折り返す。 */
+.shared-files ~ .modal-actions {
+  flex-wrap: wrap;
+}
+
 .duplicate-details {
   display: grid;
   gap: 0.75rem;
