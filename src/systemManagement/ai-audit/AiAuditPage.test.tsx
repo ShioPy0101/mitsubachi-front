@@ -339,3 +339,63 @@ it("shows the audio kept at each stage and what was actually sent", async () => 
     screen.getByText("元 2.5秒 / 比較用区間 1.7秒 / AI入力 1.2秒"),
   ).toBeInTheDocument();
 });
+
+it("shows a failed computation with its error, and reads what it was given only when opened", async () => {
+  const row = (id: number, details: object) => ({
+    id,
+    created_at: "2027-01-02T01:00:00Z",
+    organization_id: 9,
+    actor_user_id: 9,
+    audio_job_id: 55,
+    analysis_id: null,
+    event: "computation",
+    operation: "collection_review",
+    provider_posts: [],
+    details,
+  });
+  const computation = {
+    name: "station_correction",
+    outcome: "failed",
+    elapsed_ms: 1200,
+    attempts: 1,
+    failures: [
+      { at: "2027-01-02T01:00:00Z", code: "object_cpu_exceeded", message: "exceeded" },
+    ],
+  };
+  vi.mocked(apiRequest).mockImplementation((path) =>
+    Promise.resolve(
+      String(path).endsWith("/31")
+        ? { data: [], computation_request: "次は鶴ガです" }
+        : {
+            data: [
+              row(31, { computation, request_saved: true, gateway_request_id: "gw-1" }),
+              row(32, { computation, request_expired_at: "2027-01-16T00:00:00Z" }),
+            ],
+            meta: { current_page: 1, per_page: 20, total_count: 2, total_pages: 1 },
+          },
+    ),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AiAuditPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  const [, saved, expired] = await screen.findAllByRole("row");
+  expect(saved).toHaveTextContent("Gateway内の計算");
+  expect(saved).toHaveTextContent("Gatewayの計算がCPU時間の上限を超えました");
+  expect(saved).toHaveTextContent("計算の応答はありません");
+  expect(saved).toHaveTextContent("gw-1");
+  // 外部APIへのPOSTの列には何も出さない。
+  expect(within(saved).getAllByRole("cell")[8]).toHaveTextContent(/^—$/);
+  expect(within(expired).queryByRole("button")).toBeNull();
+  const opened = () =>
+    vi.mocked(apiRequest).mock.calls.filter(([path]) => String(path).endsWith("/31"));
+  expect(opened()).toHaveLength(0);
+
+  fireEvent.click(within(saved).getByRole("button", { name: "計算へ渡した内容" }));
+  expect(await screen.findByText("次は鶴ガです")).toBeInTheDocument();
+  expect(opened()).toHaveLength(1);
+});

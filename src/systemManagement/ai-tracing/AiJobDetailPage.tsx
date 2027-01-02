@@ -150,6 +150,8 @@ function Batches({ batches }: { batches: AiJobDetail["batches"] }) {
 
 function Detail({ job }: { job: AiJobDetail }) {
   const active = job.outcome === "preparing" || job.outcome === "processing";
+  // 経過は件数が多いと閉じているので、計算だけを取り出して外部AIのリクエストの隣に並べる。
+  const computations = job.events.filter(({ event }) => event === "computation");
   return (
     <div className="board-page">
       <section className="board-section" aria-labelledby="job-basics">
@@ -238,6 +240,15 @@ function Detail({ job }: { job: AiJobDetail }) {
           <p className="board-muted">外部AIへのリクエストの記録はありません。</p>
         )}
       </section>
+      {computations.length > 0 && (
+        <section className="board-section" aria-labelledby="job-computations">
+          <div className="board-section-header">
+            <h3 id="job-computations">Gateway内の計算</h3>
+            <span className="board-muted">外部AIへのリクエストには含みません</span>
+          </div>
+          <EventTimeline events={computations} />
+        </section>
+      )}
       <TranscriptComparison jobId={job.id} />
       <AudioLengths job={job} />
       <Materials job={job} />
