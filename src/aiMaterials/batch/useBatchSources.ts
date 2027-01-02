@@ -18,6 +18,7 @@ import {
   UPLOAD_PARALLEL_LIMIT,
   runWithConcurrency,
 } from "../../drive/runWithConcurrency";
+import { useLeaveConfirmation } from "../../hooks/useLeaveConfirmation";
 import { isSupportedAudioFile } from "../audioJobs";
 import { formatAudioBytes } from "../audioLimits";
 
@@ -90,12 +91,7 @@ export function useBatchSources(
   }, []);
 
   const uploading = sources.some(({ upload }) => upload && upload.status !== "failed");
-  useEffect(() => {
-    if (!uploading) return;
-    const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", confirmLeave);
-    return () => window.removeEventListener("beforeunload", confirmLeave);
-  }, [uploading]);
+  useLeaveConfirmation(uploading);
 
   const update = useCallback(
     (key: string, patch: Partial<NonNullable<BatchSource["upload"]>>) =>

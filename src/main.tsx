@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 
 import { applyColorMode, getInitialColorMode } from "./app/colorMode";
 import { App } from "./app/App";
+import { watchInstallPrompt } from "./pwa/install";
+import { registerServiceWorker } from "./pwa/serviceWorker";
 import "./styles/global.css";
 
 const root = document.getElementById("root");
@@ -12,6 +14,8 @@ if (!root) {
 }
 
 applyColorMode(getInitialColorMode());
+watchInstallPrompt();
+registerServiceWorker();
 
 createRoot(root).render(
   <StrictMode>

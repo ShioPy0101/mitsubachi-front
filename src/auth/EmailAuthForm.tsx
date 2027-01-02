@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Mail } from "lucide-react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -9,6 +10,8 @@ import { FieldError } from "../components/FieldError";
 import { useToast } from "../components/ToastProvider";
 import { login, registerByInvite } from "./api";
 import type { AuthFormProps } from "./authForm";
+import { LoginCodeForm } from "./LoginCodeForm";
+import { hasRecentLoginRequest, rememberLoginRequest } from "./loginRequest";
 
 const emailSchema = z.object({
   email: z.string().email("メールアドレスを入力してください。"),
@@ -29,6 +32,9 @@ export function EmailAuthForm({
   sentNotice?: string;
 }) {
   const toast = useToast();
+  const [loginRequested, setLoginRequested] = useState(
+    () => mode === "login" && hasRecentLoginRequest(),
+  );
   const form = useForm<EmailFormValues>({
     resolver: zodResolver(emailSchema),
     defaultValues: { email: "", displayName: "" },
@@ -45,9 +51,16 @@ export function EmailAuthForm({
     // 送った値には招待コードが入る。画面を離れた後もキャッシュに残さない。
     gcTime: 0,
     onSuccess: () => {
+      if (mode === "login") {
+        rememberLoginRequest();
+        setLoginRequested(true);
+      }
       toast.show({
         tone: "success",
-        message: "メールを送信しました。受信したリンクから続行してください。",
+        message:
+          mode === "login"
+            ? "メールを送信しました。受信したリンクか確認コードで続行してください。"
+            : "メールを送信しました。受信したリンクから続行してください。",
       });
     },
     onError: (error) => {
@@ -63,49 +76,52 @@ export function EmailAuthForm({
     mode === "register" && mutation.isSuccess ? mutation.variables.email : null;
 
   return (
-    <form
-      id={id}
-      className="form-stack"
-      noValidate
-      onSubmit={(event) =>
-        void form.handleSubmit((values) => {
-          const inviteCode = resolveInviteCode();
-          if (inviteCode === null) return;
-          mutation.mutate({ ...values, inviteCode });
-        })(event)
-      }
-    >
-      <label className="field">
-        <span>メールアドレス</span>
-        <input
-          type="email"
-          autoComplete="email"
-          aria-invalid={Boolean(form.formState.errors.email)}
-          {...form.register("email")}
-        />
-        <FieldError error={form.formState.errors.email?.message} />
-      </label>
-      {mode === "register" ? (
+    <>
+      <form
+        id={id}
+        className="form-stack"
+        noValidate
+        onSubmit={(event) =>
+          void form.handleSubmit((values) => {
+            const inviteCode = resolveInviteCode();
+            if (inviteCode === null) return;
+            mutation.mutate({ ...values, inviteCode });
+          })(event)
+        }
+      >
         <label className="field">
-          <span>表示名</span>
+          <span>メールアドレス</span>
           <input
-            type="text"
-            autoComplete="name"
-            aria-invalid={Boolean(form.formState.errors.displayName)}
-            {...form.register("displayName")}
+            type="email"
+            autoComplete="email"
+            aria-invalid={Boolean(form.formState.errors.email)}
+            {...form.register("email")}
           />
-          <FieldError error={form.formState.errors.displayName?.message} />
+          <FieldError error={form.formState.errors.email?.message} />
         </label>
-      ) : null}
-      <Button type="submit" loading={mutation.isPending}>
-        <Mail size={16} aria-hidden="true" />
-        {sentEmail ? "メールを再送信" : "メールを送信"}
-      </Button>
-      {sentEmail ? (
-        <p role="status">
-          {sentEmail} {sentNotice}
-        </p>
-      ) : null}
-    </form>
+        {mode === "register" ? (
+          <label className="field">
+            <span>表示名</span>
+            <input
+              type="text"
+              autoComplete="name"
+              aria-invalid={Boolean(form.formState.errors.displayName)}
+              {...form.register("displayName")}
+            />
+            <FieldError error={form.formState.errors.displayName?.message} />
+          </label>
+        ) : null}
+        <Button type="submit" loading={mutation.isPending}>
+          <Mail size={16} aria-hidden="true" />
+          {sentEmail ? "メールを再送信" : "メールを送信"}
+        </Button>
+        {sentEmail ? (
+          <p role="status">
+            {sentEmail} {sentNotice}
+          </p>
+        ) : null}
+      </form>
+      {loginRequested ? <LoginCodeForm /> : null}
+    </>
   );
 }
