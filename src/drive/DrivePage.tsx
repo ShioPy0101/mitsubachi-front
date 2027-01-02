@@ -195,6 +195,8 @@ type UploadTask = {
   // 組織を切り替えてもこの画面が残ることがあるため、保存先の組織と一緒に持つ。
   uploaded?: { organizationId: number | null; item: DriveItem };
   hiddenFromAudioProgress?: boolean;
+  // 送信したが、保存されたか分からないまま失敗・中止した。
+  mayBeStored?: boolean;
 };
 
 type UploadBatch = {
@@ -943,7 +945,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
       const uploadName = nameOverride ?? file.name.replace(/\.[^.]+$/, "");
       return {
         // 同名ファイルは複数同時投入できるため、キューの同一性はファイル名ではなくIDで持つ。
-        id: createUploadOperationId("upload-task"),
+        // 再試行でも同じ値を X-Upload-ID に使う。サーバーは UUID 以外を無視するので、接頭辞を付けない。
+        id: crypto.randomUUID(),
         batchId,
         fileName: file.name,
         file,
@@ -978,11 +981,14 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
         batchId?: string;
         organizeAfterUpload?: boolean;
         audioRun?: AudioUploadRun;
+        mayBeStored?: boolean;
       } = {},
     ) => {
       const sourceFile = file;
+      let mayBeStored = options.mayBeStored ?? false;
+      let sent = false;
       let failureCode = "network_error";
-      const taskId = options.taskId ?? `${Date.now()}-${Math.random()}`;
+      const taskId = options.taskId ?? crypto.randomUUID();
       const abortController = new AbortController();
       const uploadName = nameOverride ?? file.name.replace(/\.[^.]+$/, "");
       setUploadPanelPreference("auto");
@@ -1058,29 +1064,33 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           : file.name.includes(".")
             ? file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase()
             : undefined;
-        const nameCheck = await checkDriveItemName({
-          organizationId,
-          name: uploadName,
-          itemType: "file",
-          parentId,
-          extension,
-        });
-        if (!nameCheck.available) {
-          throw new ApiError(
-            409,
-            "同じ名前のファイルが存在します。",
-            [],
-            "duplicate_name",
-            "/api/v1/drive_items/check_name",
-            "name",
-            nameCheck.filename,
-            undefined,
-            {
-              suggested_name: nameCheck.conflict?.suggested_name ?? uploadName,
-              suggested_filename:
-                nameCheck.conflict?.suggested_filename ?? nameCheck.filename,
-            },
-          );
+        // 応答を失った送信が保存されていると、自分のファイルとの重複になる。同じ upload ID で送り直せば、
+        // 保存済みならサーバーがそのファイルを返し、そうでなければサーバーが重複を確かめる。
+        if (!mayBeStored) {
+          const nameCheck = await checkDriveItemName({
+            organizationId,
+            name: uploadName,
+            itemType: "file",
+            parentId,
+            extension,
+          });
+          if (!nameCheck.available) {
+            throw new ApiError(
+              409,
+              "同じ名前のファイルが存在します。",
+              [],
+              "duplicate_name",
+              "/api/v1/drive_items/check_name",
+              "name",
+              nameCheck.filename,
+              undefined,
+              {
+                suggested_name: nameCheck.conflict?.suggested_name ?? uploadName,
+                suggested_filename:
+                  nameCheck.conflict?.suggested_filename ?? nameCheck.filename,
+              },
+            );
+          }
         }
         abortController.signal.throwIfAborted();
         if (encodes) {
@@ -1108,6 +1118,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           checkAudioSize();
         }
         uploadObservationRef.current?.begin(sourceFile, Boolean(options.sourceTaskId));
+        sent = true;
         const uploaded = await uploadFile({
           organizationId,
           organizeAfterUpload: options.organizeAfterUpload,
@@ -1144,6 +1155,8 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           );
         return "done";
       } catch (error) {
+        // 一度でも分からなくなれば戻さない。後の401などは、前の送信が保存されなかったことを示さない。
+        if (sent) mayBeStored ||= uploadMayBeStored(error);
         handleMp3Rejection(error);
         uploadObservationRef.current?.finish(
           sourceFile,
@@ -1159,6 +1172,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           updateUploadTask(taskId, {
             status: "canceled",
             message: "キャンセルしました",
+            mayBeStored,
           });
           return "failed";
         }
@@ -1200,6 +1214,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           status: "failed",
           message: appError.message,
           error: appError,
+          mayBeStored,
         });
         return "failed";
       }
@@ -1439,7 +1454,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
           name: segment,
           parentId,
           uploadSessionId: uploadObservationRef.current?.uploadSessionId,
-          clientUploadId: createUploadOperationId("directory-create"),
+          clientUploadId: crypto.randomUUID(),
         });
         parentId = created.id;
       }
@@ -2167,6 +2182,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
               organizeAfterUpload: task.organizeAfterUpload,
               audioRun: task.audioRun,
               batchId: task.batchId,
+              mayBeStored: task.mayBeStored,
             })
           }
           onShowDetails={() => setUploadPanelPreference("expanded")}
@@ -3994,6 +4010,15 @@ function nextAvailableUploadName(filename: string, existingFilenames: string[]) 
     index += 1;
   }
   return `${base}（${index}）`;
+}
+
+// 4xx はサーバーが保存を断った応答。通信の切断・中止・5xx と、前の送信を処理中の応答では、保存の有無が分からない。
+function uploadMayBeStored(error: unknown) {
+  return !(
+    error instanceof ApiError &&
+    error.status < 500 &&
+    error.code !== "upload_in_progress"
+  );
 }
 
 function createUploadOperationId(prefix: string) {

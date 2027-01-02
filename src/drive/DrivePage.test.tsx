@@ -28,6 +28,7 @@ type UploadFileInput = {
   parentId: number | null;
   nameConflictAction?: "auto_rename";
   operationId?: string;
+  clientUploadId?: string;
   onProgress?: (progress: { loaded: number; total?: number; percent?: number }) => void;
 };
 
@@ -797,6 +798,93 @@ describe("DrivePage drag and drop upload", () => {
       file,
       name: "retry",
       parentId: 42,
+    });
+  });
+
+  describe("アップロードの再試行", () => {
+    const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+    const saved = { id: 40, parent_id: 42, name: "retry", item_type: "file" };
+    const sentIds = () =>
+      mocks.uploadFile.mock.calls.map(([input]) => input.clientUploadId);
+    const drop = (container: HTMLElement) =>
+      fireEvent.drop(driveDropTarget(container), {
+        dataTransfer: dataTransferWithFiles([
+          new File(["retry"], "retry.txt", { type: "text/plain" }),
+        ]),
+      });
+    const clickRetry = async () => {
+      const progress = await screen.findByRole("region", {
+        name: "アップロード進捗",
+      });
+      if (!within(progress).queryByRole("button", { name: "再試行" }))
+        fireEvent.click(
+          await within(progress).findByRole("button", { name: "詳細を表示" }),
+        );
+      fireEvent.click(within(progress).getAllByRole("button", { name: "再試行" })[0]);
+    };
+
+    it("応答を失った後は、保存済みの自分のファイルを重複とみなさず、同じIDで送り直す", async () => {
+      mocks.uploadFile
+        .mockRejectedValueOnce(new Error("アップロードに失敗しました。"))
+        .mockRejectedValueOnce(
+          new ApiError(409, "処理中です", [], "upload_in_progress"),
+        )
+        .mockRejectedValueOnce(new ApiError(401, "ログインしてください"))
+        .mockResolvedValueOnce(saved);
+      const { container } = renderDrivePage("/drive/folder/42");
+      await screen.findByText("Reports");
+      drop(container);
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
+      // 1回目の送信は保存されていて、名前を確かめると自分のファイルに当たる。
+      mocks.checkDriveItemName.mockResolvedValue({
+        available: false,
+        name: "retry",
+        filename: "retry.txt",
+        parent_id: 42,
+        extension: "txt",
+        conflict: { suggested_name: "retry（1）" },
+      });
+      await clickRetry();
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(2));
+      await clickRetry();
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(3));
+      await clickRetry();
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(4));
+
+      const [id] = sentIds();
+      expect(id).toMatch(uuid);
+      expect(sentIds()).toEqual([id, id, id, id]);
+      expect(screen.queryByText("名前を変更して再試行")).not.toBeInTheDocument();
+      expect(mocks.checkDriveItemName).toHaveBeenCalledTimes(1);
+    });
+
+    it("サーバーが保存を断った後の再試行では、送る前に名前を確かめる", async () => {
+      mocks.uploadFile
+        .mockRejectedValueOnce(new ApiError(422, "容量不足", [], "storage_limit"))
+        .mockResolvedValueOnce(saved);
+      const { container } = renderDrivePage("/drive/folder/42");
+      await screen.findByText("Reports");
+      drop(container);
+      await clickRetry();
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(2));
+      expect(mocks.checkDriveItemName).toHaveBeenCalledTimes(2);
+      expect(sentIds()[1]).toBe(sentIds()[0]);
+    });
+
+    it("同じファイルを選び直したときは、別のアップロードとして名前から確かめる", async () => {
+      mocks.uploadFile
+        .mockRejectedValueOnce(new Error("アップロードに失敗しました。"))
+        .mockResolvedValueOnce(saved);
+      const { container } = renderDrivePage("/drive/folder/42");
+      await screen.findByText("Reports");
+      drop(container);
+      await screen.findByText("1件のアップロード処理が完了しました");
+      drop(container);
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(2));
+      const [first, second] = sentIds();
+      expect(second).toMatch(uuid);
+      expect(second).not.toBe(first);
+      expect(mocks.checkDriveItemName).toHaveBeenCalledTimes(2);
     });
   });
 
