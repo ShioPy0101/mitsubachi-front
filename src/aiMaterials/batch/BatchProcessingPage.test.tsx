@@ -106,6 +106,7 @@ const nameCheck = (url: string) => {
   };
 };
 
+let maxSources: number;
 let modes: { drive: boolean; batch: boolean };
 let contentPlacement: boolean | undefined;
 let naming: { naming_examples?: string[]; can_manage?: boolean };
@@ -132,6 +133,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   takenNames = [];
+  maxSources = 3;
   modes = { drive: false, batch: true };
   contentPlacement = true;
   naming = {};
@@ -175,7 +177,7 @@ beforeEach(() => {
                 }
               : null,
             processing_modes: modes,
-            batch_max_sources: 3,
+            batch_max_sources: maxSources,
             ...naming,
           },
         };
@@ -699,6 +701,57 @@ it("同名の音声があれば番号を付けて保存し、その名前で処�
     expect.objectContaining({ name: "朝（1）" }),
   );
   expect(await startButton()).toBeEnabled();
+});
+
+it("続けて追加しても、画面全体で同時に4件までしか送らない", async () => {
+  maxSources = 10;
+  const finish: (() => void)[] = [];
+  vi.mocked(uploadFile).mockImplementation(
+    ({ name }) =>
+      new Promise((resolve) => {
+        const id = 50 + finish.length;
+        finish.push(() => resolve(audio(id, name)));
+      }),
+  );
+  renderPage();
+  const input = await screen.findByLabelText("一括処理する音声ファイル");
+  for (const names of [
+    ["一", "二", "三"],
+    ["四", "五", "六"],
+  ])
+    fireEvent.change(input, {
+      target: { files: names.map((name) => new File(["a"], `${name}.mp3`)) },
+    });
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(4));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(uploadFile).toHaveBeenCalledTimes(4);
+  expect(screen.getAllByText("アップロード待ち")).toHaveLength(2);
+
+  // 待っている間に外した音声は送らず、次の音声が空いた枠を使う。
+  fireEvent.click(screen.getByRole("button", { name: "五.mp3を一覧から外す" }));
+  finish[0]();
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(5));
+  expect(vi.mocked(uploadFile).mock.lastCall?.[0].name).toBe("六");
+  finish.forEach((done) => done());
+  await waitFor(async () => expect(await startButton()).toBeEnabled());
+});
+
+it("枠が空くまで待つ再試行は、重ねて始められない", async () => {
+  maxSources = 10;
+  vi.mocked(uploadFile)
+    .mockImplementation(() => new Promise(() => {}))
+    .mockRejectedValueOnce(new Error("アップロードに失敗しました。"));
+  renderPage();
+  fireEvent.change(await screen.findByLabelText("一括処理する音声ファイル"), {
+    target: {
+      files: [1, 2, 3, 4, 5].map((n) => new File(["a"], `${n}.mp3`)),
+    },
+  });
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(5));
+  fireEvent.click(await screen.findByRole("button", { name: "再試行" }));
+  expect(screen.queryByRole("button", { name: "再試行" })).toBeNull();
+  expect(screen.getByText("アップロード待ち")).toBeVisible();
+  expect(uploadFile).toHaveBeenCalledTimes(5);
 });
 
 const dropZone = () => screen.findByRole("group", { name: "音声の追加" });
