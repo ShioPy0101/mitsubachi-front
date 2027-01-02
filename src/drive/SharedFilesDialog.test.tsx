@@ -89,12 +89,13 @@ it("次の画面で確かめられない組織では、設定を確かめるま�
   renderDialog({
     hint: "次に設定を確かめます。",
     maxSources: 3,
-    confirm: { settings: <p>素材ごとに分割する</p> },
+    confirm: { summary: "素材に分割", settings: <p>素材ごとに分割する</p> },
   });
   share([mp3]);
   expect(screen.queryByText("素材ごとに分割する")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "AIで素材整理" }));
   expect(screen.getByText("素材ごとに分割する")).toBeVisible();
+  expect(screen.getByText("処理内容：素材に分割")).toBeVisible();
   expect(screen.getByText("保存先：制作部 / ドライブ")).toBeVisible();
   expect(screen.getByText("素材ごとに分割する").parentElement).toHaveFocus();
   expect(onOrganize).not.toHaveBeenCalled();
@@ -112,7 +113,11 @@ it("何も処理しない設定では始められず、確認中に別の共有�
   renderDialog({
     hint: "次に設定を確かめます。",
     maxSources: 3,
-    confirm: { settings: <p>設定</p>, blocked: "処理内容を選んでください。" },
+    confirm: {
+      summary: "なし",
+      settings: <p>設定</p>,
+      blocked: "処理内容を選んでください。",
+    },
   });
   share([mp3]);
   await userEvent.click(screen.getByRole("button", { name: "AIで素材整理" }));

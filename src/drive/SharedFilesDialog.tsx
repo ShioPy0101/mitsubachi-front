@@ -22,7 +22,7 @@ export function SharedFilesDialog({
     /**
      * 選んだ後に設定を確かめる画面が無い組織で渡す。以前に自分で選んだ設定でも、始める前にこのダイアログで確かめる。
      */
-    confirm?: { settings: React.ReactNode; blocked?: string };
+    confirm?: { summary: string; settings: React.ReactNode; blocked?: string };
   };
   onUpload: (files: File[]) => void;
   onOrganize: (files: File[]) => void;
@@ -56,6 +56,8 @@ export function SharedFilesDialog({
         <div ref={settingsRef} tabIndex={-1} className="shared-files-settings">
           <p>{files.length}件の音声をアップロードし、この設定で処理します。</p>
           <p>保存先：{destination}</p>
+          {/* 狭い画面では設定の一部がスクロールの外に出るので、全体を先に文章で示す。 */}
+          <p>処理内容：{confirm.summary}</p>
           {confirm.settings}
         </div>
         {confirm.blocked && (

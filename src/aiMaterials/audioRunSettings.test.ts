@@ -4,6 +4,7 @@ import {
   canPlaceByContent,
   folderModeFor,
   normalizeAudioRunSettings,
+  audioRunSummary,
 } from "./audioRunSettings";
 
 const options = { transcription: "cloud", gemini: true } as Parameters<
@@ -170,4 +171,17 @@ it("既存のフォルダへの振り分けは、組織の設定で使えると�
   expect(
     canPlaceByContent({ ...options, content_placement: true, gemini: false }),
   ).toBe(false);
+});
+
+it("確認用の1行に、保存形式・解析・名前の変更をすべて示す", () => {
+  const settings = normalizeAudioRunSettings(
+    { detection: "silence", transcription: "cloud", gemini: true },
+    "available",
+  );
+  expect(audioRunSummary(settings)).toBe(
+    "元ファイルのまま保存・内容を解析・内容に合わせて名前を変更",
+  );
+  expect(
+    audioRunSummary({ ...settings, output: "split", scope: "split", rename: false }),
+  ).toBe("個別の素材ファイルに分割・内容の解析なし・名前の変更なし");
 });

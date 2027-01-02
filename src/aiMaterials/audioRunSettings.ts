@@ -183,3 +183,12 @@ export function audioRunDoesNothing(settings: AudioRunSettings) {
     folderModeFor(settings) === "none"
   );
 }
+
+/** 始める前の確認で、設定の全体を1行で示す。 */
+export function audioRunSummary({ output, scope, rename }: AudioRunSettings) {
+  return [
+    output === "split" ? "個別の素材ファイルに分割" : "元ファイルのまま保存",
+    scope === "split" ? "内容の解析なし" : "内容を解析",
+    rename ? "内容に合わせて名前を変更" : "名前の変更なし",
+  ].join("・");
+}

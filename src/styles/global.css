@@ -1764,6 +1764,12 @@ tr.dragging-row .drive-item-info-action {
   color: var(--color-text-secondary);
 }
 
+/* 設定の選択肢を、広い画面では横に並べて見比べられるようにする。 */
+.modal:has(.shared-files-settings) {
+  width: min(720px, calc(100% - 32px));
+  max-width: none;
+}
+
 .shared-files-settings {
   max-height: 60vh;
   overflow-y: auto;

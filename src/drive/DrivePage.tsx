@@ -50,6 +50,7 @@ import { AudioOrganizingProgress } from "../aiMaterials/AudioOrganizingProgress"
 import { audioJobFailure } from "../aiMaterials/audioJobFailure";
 import {
   audioRunDoesNothing,
+  audioRunSummary,
   normalizeAudioRunSettings,
   useBrowserCapability,
   useStoredAudioRunSettings,
@@ -2179,6 +2180,7 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
                     hint: "「AIで素材整理」では、次に設定を確かめてから開始します。",
                     maxSources: audioLimits.max_sources,
                     confirm: {
+                      summary: audioRunSummary(audioSettings),
                       settings: (
                         <AudioRunSettingsPanel
                           options={audioOptions}
