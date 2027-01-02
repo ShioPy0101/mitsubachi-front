@@ -16,6 +16,7 @@ import { useAuth } from "./auth/useAuth";
 import { Button } from "./components/Button";
 import { FieldError } from "./components/FieldError";
 import { useToast } from "./components/ToastProvider";
+import { DevicePanel } from "./pwa/DevicePanel";
 
 const DISPLAY_NAME_MAX_LENGTH = 100;
 
@@ -231,6 +232,7 @@ function UserSettingsForm({ user }: { user: CurrentUser }) {
         </section>
 
         <DiscordAccountPanel user={user} />
+        <DevicePanel />
       </div>
     </section>
   );
