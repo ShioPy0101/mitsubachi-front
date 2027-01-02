@@ -24,7 +24,7 @@ import { AuthContext, type AuthContextValue } from "../../auth/AuthContext";
 import { ToastProvider } from "../../components/ToastProvider";
 import { uploadFile } from "../../drive/api";
 import { encodeUploadMp3 } from "../../drive/mp3Encoding";
-import { batchHandoffState } from "./batchHandoff";
+import { batchHandoffState, handOffDeviceFiles } from "./batchHandoff";
 import { BatchProcessingPage } from "./BatchProcessingPage";
 
 vi.mock("../../api/client");
@@ -624,6 +624,21 @@ it("restores running work and the unsent selection after a reload", async () => 
     `${org}/ai_audio_jobs?processing_mode=batch`,
     expect.anything(),
   );
+});
+
+it("ほかのアプリから共有された音声を一度だけ受け取り、開始は利用者が選ぶまで待つ", async () => {
+  vi.mocked(uploadFile).mockResolvedValue(audio(50, "共有"));
+  handOffDeviceFiles(13, [new File(["a"], "共有.mp3")]);
+  const { unmount } = renderPage();
+  const list = await screen.findByRole("list", { name: "処理する音声" });
+  expect(await within(list).findByText("共有.mp3")).toBeVisible();
+  await waitFor(async () => expect(await startButton()).toBeEnabled());
+  expect(uploadFile).toHaveBeenCalledOnce();
+  expect(starts()).toEqual([]);
+  unmount();
+  renderPage();
+  await startButton();
+  expect(uploadFile).toHaveBeenCalledOnce();
 });
 
 it("blocks the start on a failed upload until it is retried", async () => {

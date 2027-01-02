@@ -55,7 +55,10 @@ import {
   useStoredAudioRunSettings,
   type AudioRunSettings,
 } from "../aiMaterials/audioRunSettings";
-import { batchHandoffState } from "../aiMaterials/batch/batchHandoff";
+import {
+  batchHandoffState,
+  handOffDeviceFiles,
+} from "../aiMaterials/batch/batchHandoff";
 import { AudioAnalysisDetails } from "../aiMaterials/AudioAnalysisDetails";
 import { audioJobActive, useAudioOrganizing } from "../aiMaterials/useAudioOrganizing";
 import {
@@ -141,6 +144,7 @@ import { DriveItemActionDialogs } from "./DriveItemActionDialogs";
 import { useDriveItemActions } from "./useDriveItemActions";
 import { NameForm } from "./NameForm";
 import { PreviewFileActions } from "./PreviewFileActions";
+import { SharedFilesDialog } from "./SharedFilesDialog";
 import { TranscriptSearchResults } from "./TranscriptSearchResults";
 import { useTranscriptSearch } from "./transcriptSearch";
 import { UPLOAD_PARALLEL_LIMIT, runWithConcurrency } from "./runWithConcurrency";
@@ -557,8 +561,9 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
     uploadTasks.every((task) =>
       ["done", "restored", "failed", "canceled"].includes(task.status),
     );
+  const canBatch = canStartOrganizing(audioPreferences, "batch");
   const batchCandidates =
-    uploadsSettled && canStartOrganizing(audioPreferences, "batch")
+    uploadsSettled && canBatch
       ? uploadTasks.flatMap(({ audioRun, uploaded }) =>
           uploaded &&
           uploaded.organizationId === organizationId &&
@@ -2149,6 +2154,43 @@ export function DrivePage({ mode = "drive" }: { mode?: DriveMode }) {
             )}
           </div>
         </div>
+      ) : null}
+      {mode === "drive" &&
+      organizationId !== null &&
+      !audioPreferencesQuery.isPending ? (
+        <SharedFilesDialog
+          destination={[
+            auth?.user?.memberships.find(
+              ({ organization }) => organization.id === organizationId,
+            )?.organization.name,
+            ...breadcrumbs.map(({ name }) => name),
+          ]
+            .filter(Boolean)
+            .join(" / ")}
+          organizing={
+            canBatch
+              ? {
+                  hint: "「AIで素材整理」では、次の画面で設定を確かめてから処理を開始します。音声はドライブの直下に保存します。",
+                  maxSources:
+                    audioPreferences?.batch_max_sources ?? audioLimits.max_sources,
+                }
+              : canOrganize && audioSettings && !audioRunDoesNothing(audioSettings)
+                ? {
+                    hint: "「AIで素材整理」を選ぶと、アップロードの後に処理を開始します。",
+                    maxSources: audioLimits.max_sources,
+                  }
+                : undefined
+          }
+          onUpload={(files) => void uploadFiles(files)}
+          onOrganize={(files) => {
+            if (!canBatch) {
+              void uploadFiles(files, undefined, true);
+              return;
+            }
+            handOffDeviceFiles(organizationId, files);
+            void navigate(`/organizations/${organizationId}/ai-batch`);
+          }}
+        />
       ) : null}
       {uploadTasks.length > 0 || uploadBatch ? (
         <UploadProgressPanel

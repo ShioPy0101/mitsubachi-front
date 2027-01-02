@@ -45,7 +45,7 @@ import {
   SameFolderFigure,
 } from "../optionFigures";
 import { useAudioOrganizing } from "../useAudioOrganizing";
-import { readBatchHandoff } from "./batchHandoff";
+import { readBatchHandoff, takeDeviceFiles } from "./batchHandoff";
 import { DriveJobHistory } from "./DriveJobHistory";
 import { DrivePicker, type FolderChoice } from "./DrivePicker";
 import {
@@ -329,6 +329,14 @@ function BatchForm({
     if (files.length) batch.addFiles(files, folder?.id ?? null);
   };
   const drop = useFileDrop(addDeviceFiles, start.isPending);
+  const receiveFiles = useRef(addDeviceFiles);
+  useEffect(() => {
+    // StrictMode の確認用の取り外しで、始めたアップロードが止まらないよう、画面が落ち着いてから受け取る。
+    const timer = window.setTimeout(() =>
+      receiveFiles.current(takeDeviceFiles(organizationId)),
+    );
+    return () => window.clearTimeout(timer);
+  }, [organizationId]);
 
   return (
     <div className="batch-form">
