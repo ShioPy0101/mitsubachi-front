@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
+import { ApiError } from "../../api/errors";
 import { driveItemSchema, type DriveItem } from "../../api/schemas";
 import { useToast } from "../../components/ToastProvider";
 import { driveKeys } from "../../drive/api";
@@ -18,6 +19,7 @@ import {
   UPLOAD_PARALLEL_LIMIT,
   createConcurrencyLimiter,
 } from "../../drive/runWithConcurrency";
+import { UploadObservation } from "../../drive/uploadObservation";
 import { uploadWithAutoRename } from "../../drive/uploadWithAutoRename";
 import { isSupportedAudioFile } from "../audioJobs";
 import { formatAudioBytes } from "../audioLimits";
@@ -125,13 +127,30 @@ export function useBatchSources(
   );
 
   const runUploads = useCallback(
-    async (targets: UploadTarget[]) => {
+    async (targets: UploadTarget[], retry = false) => {
       for (const { key } of targets) {
         uploads.current.set(key, new AbortController());
         // 枠が空くまで「失敗」のままだと、再試行を重ねて押して二重に送れてしまう。
         update(key, { status: "waiting", percent: 0, message: undefined });
       }
-      let stored = false;
+      let stored = 0;
+      const cancelled: File[] = [];
+      // ほかの追加分の完了を待つ時間を速度に含めないよう、最初の1件の枠が空いてから計測を始める。
+      let observation: UploadObservation | undefined;
+      const observe = () => {
+        if (!observation) {
+          observation = new UploadObservation(
+            targets.map(({ file }) => file),
+            UPLOAD_PARALLEL_LIMIT,
+            targets.length === 1 ? "single" : "multiple",
+            org,
+          );
+          // 枠を待つ間に外された分は、計測を始める前に中止が決まっている。
+          for (const file of cancelled) observation.finish(file, 0, "cancelled");
+          void observation.start();
+        }
+        return observation;
+      };
       const uploadOne = async ({
         key,
         file,
@@ -140,15 +159,31 @@ export function useBatchSources(
       }: UploadTarget) => {
         const abort = uploads.current.get(key);
         // 順番を待つ間に一覧から外された。
-        if (!abort || abort.signal.aborted) return;
+        if (!abort || abort.signal.aborted) {
+          cancelled.push(file);
+          observation?.finish(file, 0, "cancelled");
+          return;
+        }
+        const metrics = observe();
+        // 計測は選んだファイルで識別する。変換で file が置き換わっても変えない。
+        const sourceFile = file;
+        let failureCode = "network_error";
         update(key, { status: "uploading", percent: 0, message: undefined });
         try {
           if (isMp3EncodingTarget(file) && (await resolveForcedMp3())) {
             abort.signal.throwIfAborted();
             update(key, { message: "MP3に変換中" });
-            file = await encodeUploadMp3(file, abort.signal, (percent) =>
-              update(key, { percent }),
-            );
+            failureCode = "mp3_encoding_failed";
+            metrics.beginEncoding(sourceFile);
+            try {
+              file = await encodeUploadMp3(file, abort.signal, (percent) =>
+                update(key, { percent }),
+              );
+            } finally {
+              metrics.finishEncoding(sourceFile);
+            }
+            failureCode = "network_error";
+            metrics.resize(sourceFile, file.size);
             // 通信の失敗から再試行するとき、変換をやり直さない。
             update(key, { file, percent: 0, message: undefined });
           }
@@ -157,6 +192,7 @@ export function useBatchSources(
               `音声は1ファイル${formatAudioBytes(limits.maxBytes)}までです。`,
             );
           abort.signal.throwIfAborted();
+          metrics.begin(sourceFile, retry);
           const item = await uploadWithAutoRename({
             organizationId: org,
             file,
@@ -164,17 +200,32 @@ export function useBatchSources(
             parentId,
             organizeAfterUpload: true,
             clientUploadId,
+            uploadSessionId: metrics.uploadSessionId,
+            onRequestId: (requestId) => metrics.recordRequestId(requestId),
             signal: abort.signal,
-            onProgress: ({ percent }) => update(key, { percent: percent ?? 0 }),
+            onProgress: ({ percent }) => {
+              metrics.progress(sourceFile);
+              update(key, { percent: percent ?? 0 });
+            },
           });
-          stored = true;
+          metrics.finish(sourceFile, 201);
+          stored += 1;
           setSources((current) =>
             current.map((source) =>
               source.key === key ? { ...fromItem(item), key } : source,
             ),
           );
         } catch (error) {
-          if (abort.signal.aborted) return;
+          if (abort.signal.aborted) {
+            cancelled.push(sourceFile);
+            metrics.finish(sourceFile, 0, "cancelled");
+            return;
+          }
+          metrics.finish(
+            sourceFile,
+            error instanceof ApiError ? error.status : 0,
+            error instanceof ApiError ? error.code : failureCode,
+          );
           handleMp3Rejection(error);
           update(key, {
             status: "failed",
@@ -187,6 +238,15 @@ export function useBatchSources(
       };
       await Promise.all(
         targets.map((target) => withUploadSlot(() => uploadOne(target))),
+      );
+      void observation?.complete(
+        stored === targets.length
+          ? "completed"
+          : stored > 0
+            ? "completed_with_errors"
+            : cancelled.length === targets.length
+              ? "cancelled"
+              : "failed",
       );
       if (stored) void client.invalidateQueries({ queryKey: driveKeys.all(org) });
     },
@@ -257,7 +317,7 @@ export function useBatchSources(
 
   const retry = (key: string) => {
     const upload = sources.find((source) => source.key === key)?.upload;
-    if (upload) void runUploads([{ key, ...upload }]);
+    if (upload) void runUploads([{ key, ...upload }], true);
   };
 
   // 始めた音声・移した音声だけを反映する。通信の間に足された音声は触らない。
