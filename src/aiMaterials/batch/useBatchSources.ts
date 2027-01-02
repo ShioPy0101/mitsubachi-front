@@ -16,7 +16,7 @@ import {
 } from "../../organization/uploadPolicy";
 import {
   UPLOAD_PARALLEL_LIMIT,
-  runWithConcurrency,
+  createConcurrencyLimiter,
 } from "../../drive/runWithConcurrency";
 import { uploadWithAutoRename } from "../../drive/uploadWithAutoRename";
 import { isSupportedAudioFile } from "../audioJobs";
@@ -83,6 +83,10 @@ export function useBatchSources(
     useForcedMp3Policy(org);
   const [sources, setSources] = useState(() => readSources(org, actor));
   const uploads = useRef(new Map<string, AbortController>());
+  // 追加や再試行のたびに分けると、その回数だけ同時に進むため、この画面のすべてのアップロードで1つの上限を使う。
+  const [withUploadSlot] = useState(() =>
+    createConcurrencyLimiter(UPLOAD_PARALLEL_LIMIT),
+  );
 
   useEffect(() => {
     try {
@@ -122,63 +126,79 @@ export function useBatchSources(
 
   const runUploads = useCallback(
     async (targets: UploadTarget[]) => {
-      for (const { key } of targets) uploads.current.set(key, new AbortController());
+      for (const { key } of targets) {
+        uploads.current.set(key, new AbortController());
+        // 枠が空くまで「失敗」のままだと、再試行を重ねて押して二重に送れてしまう。
+        update(key, { status: "waiting", percent: 0, message: undefined });
+      }
       let stored = false;
-      await runWithConcurrency(
-        targets,
-        UPLOAD_PARALLEL_LIMIT,
-        async ({ key, file, parentId, clientUploadId }) => {
-          const abort = uploads.current.get(key);
-          // 順番を待つ間に一覧から外された。
-          if (!abort || abort.signal.aborted) return;
-          update(key, { status: "uploading", percent: 0, message: undefined });
-          try {
-            if (isMp3EncodingTarget(file) && (await resolveForcedMp3())) {
-              abort.signal.throwIfAborted();
-              update(key, { message: "MP3に変換中" });
-              file = await encodeUploadMp3(file, abort.signal, (percent) =>
-                update(key, { percent }),
-              );
-              // 通信の失敗から再試行するとき、変換をやり直さない。
-              update(key, { file, percent: 0, message: undefined });
-            }
-            if (file.size > limits.maxBytes)
-              throw new Error(
-                `音声は1ファイル${formatAudioBytes(limits.maxBytes)}までです。`,
-              );
+      const uploadOne = async ({
+        key,
+        file,
+        parentId,
+        clientUploadId,
+      }: UploadTarget) => {
+        const abort = uploads.current.get(key);
+        // 順番を待つ間に一覧から外された。
+        if (!abort || abort.signal.aborted) return;
+        update(key, { status: "uploading", percent: 0, message: undefined });
+        try {
+          if (isMp3EncodingTarget(file) && (await resolveForcedMp3())) {
             abort.signal.throwIfAborted();
-            const item = await uploadWithAutoRename({
-              organizationId: org,
-              file,
-              name: file.name.replace(/\.[^.]+$/, ""),
-              parentId,
-              organizeAfterUpload: true,
-              clientUploadId,
-              signal: abort.signal,
-              onProgress: ({ percent }) => update(key, { percent: percent ?? 0 }),
-            });
-            stored = true;
-            setSources((current) =>
-              current.map((source) =>
-                source.key === key ? { ...fromItem(item), key } : source,
-              ),
+            update(key, { message: "MP3に変換中" });
+            file = await encodeUploadMp3(file, abort.signal, (percent) =>
+              update(key, { percent }),
             );
-          } catch (error) {
-            if (abort.signal.aborted) return;
-            handleMp3Rejection(error);
-            update(key, {
-              status: "failed",
-              message:
-                error instanceof Error ? error.message : "アップロードに失敗しました。",
-            });
-          } finally {
-            uploads.current.delete(key);
+            // 通信の失敗から再試行するとき、変換をやり直さない。
+            update(key, { file, percent: 0, message: undefined });
           }
-        },
+          if (file.size > limits.maxBytes)
+            throw new Error(
+              `音声は1ファイル${formatAudioBytes(limits.maxBytes)}までです。`,
+            );
+          abort.signal.throwIfAborted();
+          const item = await uploadWithAutoRename({
+            organizationId: org,
+            file,
+            name: file.name.replace(/\.[^.]+$/, ""),
+            parentId,
+            organizeAfterUpload: true,
+            clientUploadId,
+            signal: abort.signal,
+            onProgress: ({ percent }) => update(key, { percent: percent ?? 0 }),
+          });
+          stored = true;
+          setSources((current) =>
+            current.map((source) =>
+              source.key === key ? { ...fromItem(item), key } : source,
+            ),
+          );
+        } catch (error) {
+          if (abort.signal.aborted) return;
+          handleMp3Rejection(error);
+          update(key, {
+            status: "failed",
+            message:
+              error instanceof Error ? error.message : "アップロードに失敗しました。",
+          });
+        } finally {
+          uploads.current.delete(key);
+        }
+      };
+      await Promise.all(
+        targets.map((target) => withUploadSlot(() => uploadOne(target))),
       );
       if (stored) void client.invalidateQueries({ queryKey: driveKeys.all(org) });
     },
-    [client, org, update, resolveForcedMp3, handleMp3Rejection, limits.maxBytes],
+    [
+      client,
+      org,
+      update,
+      resolveForcedMp3,
+      handleMp3Rejection,
+      limits.maxBytes,
+      withUploadSlot,
+    ],
   );
 
   const accept = (count: number) => {
