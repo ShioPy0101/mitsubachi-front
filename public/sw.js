@@ -6,6 +6,8 @@ const SHELL = "/index.html";
 // 画面を開くのに要る小さなファイルだけを残す。音声認識の WASM（約33MB）は入れない。
 const CACHEABLE_ASSET = /^\/assets\/[^/]+\.(?:js|css|webp|png|svg|woff2)$/;
 const MAX_ASSETS = 60;
+// manifest.json の share_target と同じ。サーバーには届かない。
+const SHARE_PATH = "/share-target";
 
 self.addEventListener("install", (event) => {
   // すぐに切り替えても、開いている画面は再読み込みしない。キャッシュも版で分けていないので、
@@ -22,6 +24,14 @@ self.addEventListener("install", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
+  if (
+    request.method === "POST" &&
+    url.origin === self.location.origin &&
+    url.pathname === SHARE_PATH
+  ) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
@@ -103,3 +113,24 @@ async function pruneAssets(cache, current) {
 function isSavable(response) {
   return response.ok && response.type === "basic";
 }
+
+// ほかのアプリから共有されたファイル。中身は複製も保存もせず、次に開く画面へ参照だけを渡す。
+// 渡す前にブラウザが Service Worker を止めたら失われ、画面がもう一度の共有を案内する。
+let sharedFiles = [];
+
+async function receiveShare(request) {
+  try {
+    sharedFiles = (await request.formData())
+      .getAll("files")
+      .filter((entry) => typeof entry !== "string");
+  } catch {
+    sharedFiles = [];
+  }
+  return Response.redirect("/?shared-files", 303);
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "take-shared-files") return;
+  event.source?.postMessage({ sharedFiles });
+  sharedFiles = [];
+});
