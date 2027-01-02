@@ -36,5 +36,18 @@ export default tseslint.config(
       },
     },
   },
+  {
+    files: ["public/sw.js"],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      globals: {
+        Response: "readonly",
+        URL: "readonly",
+        caches: "readonly",
+        fetch: "readonly",
+        self: "readonly",
+      },
+    },
+  },
   prettier,
 );
