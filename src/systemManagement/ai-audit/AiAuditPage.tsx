@@ -11,6 +11,8 @@ import {
 } from "../components/AdminScaffold";
 import { formatCompactDateTime } from "../components/logFormat";
 import { AiProcessingTabs } from "../ai-tracing/AiProcessingTabs";
+import { readComputation } from "../ai-tracing/computation";
+import { ComputationRecord } from "../ai-tracing/ComputationRecord";
 import {
   events,
   failureClasses,
@@ -309,6 +311,75 @@ function ProviderPostCell({
   );
 }
 
+const computationDetail = z.object({ computation_request: z.string().nullish() });
+
+// 計算へ渡した内容には文字起こしが入る。開いたときだけ読み、その閲覧がサーバーに記録される。
+function ComputationRequest({ path }: { path: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const query = useQuery({
+    queryKey: ["ai-audit-computation-request", path],
+    queryFn: async ({ signal }) =>
+      computationDetail.parse(await apiRequest(path, { signal })).computation_request ??
+      null,
+    enabled: expanded,
+    gcTime: 0,
+  });
+  return (
+    <div className="ai-audit-post">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        計算へ渡した内容
+      </button>
+      {expanded && query.isPending && <p role="status">内容を読み込み中</p>}
+      {expanded && query.isError && (
+        <p role="alert">
+          内容を読み込めませんでした。
+          <button type="button" onClick={() => void query.refetch()}>
+            再試行
+          </button>
+        </p>
+      )}
+      {expanded && query.isSuccess && (
+        <pre aria-label="計算へ渡した内容" tabIndex={0}>
+          {query.data ?? missingReasons.expired}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+function ComputationCell({
+  path,
+  details,
+}: {
+  path: string;
+  details: Record<string, unknown>;
+}) {
+  const value = readComputation(details);
+  if (!value) return null;
+  return (
+    <>
+      <ComputationRecord value={value} />
+      {typeof details.gateway_request_id === "string" && (
+        <div>GatewayリクエストID {details.gateway_request_id}</div>
+      )}
+      {value.outcome === "failed" && (
+        <div className="board-muted">失敗したため、計算の応答はありません</div>
+      )}
+      {details.request_saved === true ? (
+        <ComputationRequest path={path} />
+      ) : details.request_expired_at ? (
+        <div className="board-muted">計算へ渡した内容：{missingReasons.expired}</div>
+      ) : value.request_omitted ? (
+        <div className="board-muted">計算へ渡した内容は大きいため保存していません</div>
+      ) : null}
+    </>
+  );
+}
+
 export function AiAuditPage() {
   const [params] = useSearchParams();
   const filters = adminQueryString(params);
@@ -407,13 +478,15 @@ export function AiAuditPage() {
                       <td>
                         {failure.success
                           ? failureSources[failure.data.failure_source]
-                          : typeof row.details.execution_mode === "string"
-                            ? "ブラウザ"
-                            : budgetRejection
-                              ? "Mitsubachi"
-                              : row.event === "failed"
-                                ? "未記録"
-                                : "—"}
+                          : row.event === "computation"
+                            ? "AI Gateway"
+                            : typeof row.details.execution_mode === "string"
+                              ? "ブラウザ"
+                              : budgetRejection
+                                ? "Mitsubachi"
+                                : row.event === "failed"
+                                  ? "未記録"
+                                  : "—"}
                       </td>
                       <td className="admin-table-number">
                         {row.audio_job_id ? (
@@ -441,7 +514,12 @@ export function AiAuditPage() {
                             <AudioLengthSummary lengths={lengths.data} />
                           ) : null;
                         })()}
-                        {failure.success ? (
+                        {row.event === "computation" && readComputation(row.details) ? (
+                          <ComputationCell
+                            path={`${path}/${row.id}`}
+                            details={row.details}
+                          />
+                        ) : failure.success ? (
                           <InferenceFailureDetail
                             failure={failure.data}
                             limit={
